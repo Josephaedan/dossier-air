@@ -15,12 +15,13 @@ import { providerOption } from "@/lib/ai/provider-options";
 import { retry } from "@/lib/jobs/actions";
 import type { ImportProfileResult } from "@/lib/jobs/import-profile";
 import { messages } from "@/lib/messages";
+import type { EntryChange, ImportChanges, SectionChanges } from "@/lib/profile-import-changes";
 import { citationText } from "@/lib/citation";
 import { BASICS_FIELDS, formatDateRange, formatMonthYear, languageLevelLabel, type BasicsField } from "@/lib/profile";
 import { BASICS_LABELS, IMPORT_PROFILE_STEPS, importCounts, type ImportedProfile, type ImportMode } from "@/lib/profile-import";
 
 import { JobProgress, jobStep } from "../../new/job-progress";
-import { applyProfileImport, discardProfileImport } from "../actions";
+import { applyProfileImport, discardProfileImport, profileImportChanges } from "../actions";
 import { levelRange } from "@/lib/profile-levels";
 import { LevelsPicker, type LevelChoice } from "../levels-field";
 
@@ -62,6 +63,8 @@ export function ProfileImport({
   const [applying, setApplying] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [chosenLevels, setLevels] = useState<LevelChoice | null>(null);
+  // What the reading would change in this profile (D2), kept with the reading it's for.
+  const [changes, setChanges] = useState<{ jobId: string; changes: ImportChanges | null } | null>(null);
   const job = useJob<ImportProfileResult>(jobId, revision);
   // The reading's guess fills the picker (E24-3) until the user changes it.
   const guessed = job?.status === "DONE" ? job.result?.profile.levels : null;
@@ -69,6 +72,18 @@ export function ProfileImport({
   const fileId = useId();
 
   const phase = !jobId ? "choose" : job?.status === "DONE" && job.result ? "preview" : "reading";
+
+  // Compared with the profile once the reading is done: what the merge would change, as the server works it out (D2).
+  useEffect(() => {
+    if (phase !== "preview" || !jobId) return;
+    let current = true;
+    void profileImportChanges({ profileId, jobId }).then((result) => {
+      if (current && result.ok) setChanges({ jobId, changes: result.data });
+    });
+    return () => {
+      current = false;
+    };
+  }, [phase, profileId, jobId]);
 
   // E11-3: each phase replaces the last one's controls, so focus goes to its heading.
   const area = useRef<HTMLDivElement>(null);
@@ -184,6 +199,7 @@ export function ProfileImport({
         {phase === "preview" && job?.result && (
           <>
             <Preview profile={job.result.profile} />
+            {changes?.jobId === jobId && changes.changes && <Changes changes={changes.changes} />}
             {needsLevels && (
               <Card className="flex flex-col gap-3">
                 <h3 className="text-[15px] font-medium">The levels this profile is for</h3>
@@ -223,6 +239,84 @@ export function ProfileImport({
         )}
       </div>
     </>
+  );
+}
+
+/** What the import would change in the profile, entry by entry (D2): new, changed, and what the resume lacks. */
+function Changes({ changes }: { changes: ImportChanges }) {
+  const sections: [string, SectionChanges][] = [
+    ["Experience", changes.experience],
+    ["Projects", changes.projects],
+    ["Education", changes.education],
+    ["Certifications", changes.certifications],
+    ["Publications", changes.publications],
+    ["References", changes.references],
+  ];
+  const shown = sections.filter(([, section]) => section.added.length + section.changed.length + section.missing.length > 0);
+  return (
+    <Card className="flex flex-col gap-7">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-serif text-section">What would change in your profile</h2>
+        <p className="text-meta text-muted">
+          Compared with the profile this goes into. A merge adds the new entries and changes the changed ones; a replace also removes the entries the
+          resume doesn&apos;t have.
+        </p>
+      </div>
+      {shown.length === 0 && <p className="text-sm text-muted">Every entry in the resume is already in your profile as it is.</p>}
+      {/* Plain labels rather than headings: the preview above already has a heading per section. */}
+      {shown.map(([title, section]) => (
+        <div key={title} className="flex flex-col gap-4 border-t border-line pt-5">
+          <p className="text-[15px] font-medium">{title}</p>
+          {section.added.length > 0 && (
+            <div className="flex flex-col gap-1.5 text-sm">
+              <p className="font-medium">New</p>
+              <ul className="flex list-disc flex-col gap-1 pl-5">
+                {section.added.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {section.changed.length > 0 && (
+            <div className="flex flex-col gap-3 text-sm">
+              <p className="font-medium">Changed</p>
+              {section.changed.map((entry) => (
+                <ChangedEntry key={entry.title} entry={entry} />
+              ))}
+            </div>
+          )}
+          {section.missing.length > 0 && (
+            <div className="flex flex-col gap-1.5 text-sm">
+              <p className="font-medium">Not in the resume</p>
+              <p className="text-meta text-muted">A merge keeps these; a replace removes them.</p>
+              <ul className="flex list-disc flex-col gap-1 pl-5">
+                {section.missing.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+function ChangedEntry({ entry }: { entry: EntryChange }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p>{entry.title}</p>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 pl-2 text-meta">
+        {entry.fields.map((field) => (
+          <div key={field.label} className="contents">
+            <dt className="text-muted">{field.label}</dt>
+            <dd>
+              {field.before ? `was “${field.before}”` : "was empty"} → now “{field.after}”
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

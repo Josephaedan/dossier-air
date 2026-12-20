@@ -13,8 +13,9 @@ import { findOrCreateSkill, firstSort, nextSort } from "@/lib/profile-entries";
 import { discardProfileImports, importProfileJob } from "@/lib/jobs/import-profile";
 import { isPhotoDataUrl, PHOTO_KEY, PHOTO_MAX_LENGTH, PHOTO_ON_RESUMES_KEY } from "@/lib/photo";
 import { loadProfileName } from "@/lib/profile-data";
-import { importCounts } from "@/lib/profile-import";
+import { importCounts, type ImportedProfile } from "@/lib/profile-import";
 import { applyImportedProfile } from "@/lib/profile-import-apply";
+import { importChanges } from "@/lib/profile-import-changes";
 import { levelRangeSchema } from "@/lib/profile-levels";
 import { loadProfileLevels, loadProfileSettings, profileIdOr, saveProfileLevels, saveProfileSettings } from "@/lib/profiles";
 
@@ -750,14 +751,24 @@ export const sortEntriesByDate = action(z.object({ profileId, section }), async 
  * job, and is taken from there rather than from the browser. Then the job is
  * deleted, with the resume's text.
  */
+/** The profile a finished resume reading holds: what the preview shows and the import applies. */
+async function finishedReading(jobId: string): Promise<ImportedProfile> {
+  const job = await prisma.job.findUnique({ where: { id: jobId }, select: { type: true, status: true, result: true } });
+  if (job?.type !== importProfileJob.type || job.status !== JobStatus.DONE) {
+    throw new ActionError("That resume isn't read yet, or it's no longer there. Choose the file again.");
+  }
+  return importProfileJob.result.parse(job.result).profile;
+}
+
+/** What a reading would change in a profile, entry by entry (D2); nothing for a profile with no entries yet. */
+export const profileImportChanges = action(z.object({ profileId, jobId: id }), async ({ profileId, jobId }) =>
+  importChanges(prisma, await ownProfile(profileId), await finishedReading(jobId)),
+);
+
 export const applyProfileImport = action(
   z.object({ profileId, jobId: id, mode: z.enum(["merge", "replace"]), levels: levelRangeSchema.optional() }),
   async ({ profileId, jobId, mode, levels }, { toast }) => {
-    const job = await prisma.job.findUnique({ where: { id: jobId }, select: { type: true, status: true, result: true } });
-    if (job?.type !== importProfileJob.type || job.status !== JobStatus.DONE) {
-      throw new ActionError("That resume isn't read yet, or it's no longer there. Choose the file again.");
-    }
-    const { profile } = importProfileJob.result.parse(job.result);
+    const profile = await finishedReading(jobId);
     await applyImportedProfile(prisma, await ownProfile(profileId), profile, mode);
     // The levels confirmed with the reading go to a profile that has none yet (E24-3).
     if (levels && !(await loadProfileLevels(profileId))) await saveProfileLevels(profileId, levels);
