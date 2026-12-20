@@ -4,7 +4,7 @@ import { z } from "zod";
 import { AiError } from "@/lib/ai/errors";
 import { createTestClient, resetDatabase } from "@/test/db";
 
-import { cancelApplicationJobs, cancelJob, defineJob, getJob, recoverInterruptedJobs, retryJob, startJob } from "./runner";
+import { cancelApplicationJobs, cancelJob, defineJob, findUnfinishedJobs, getJob, retryJob, STALLED_AFTER_MS, startJob } from "./runner";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 vi.mock("@/lib/prisma", async () => {
@@ -46,6 +46,8 @@ async function eventually(check: () => Promise<void>, timeout = 3000) {
   }
 }
 const status = async (id: string) => expect((await getJob(id))?.status);
+/** Sets a job's last update to `ageMs` ago, as if nothing had happened to it since. */
+const makeStale = (id: string, ageMs: number) => prisma().$executeRaw`UPDATE "Job" SET "updatedAt" = ${new Date(Date.now() - ageMs)} WHERE id = ${id}`;
 
 // A job whose run waits until the test lets it go.
 const gates = new Map<string, () => void>();
@@ -264,15 +266,47 @@ describe("the job runner", () => {
     });
   });
 
-  it("marks jobs a previous process left unfinished as failed, so they can be retried", async () => {
+  it("fails a running job that made no progress past the limit, and retries it from its input", async () => {
+    const id = await startJob(gated, { name: "Stalled", fail: "no" });
+    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    await makeStale(id, STALLED_AFTER_MS + 1000);
+    expect(await getJob(id)).toMatchObject({ status: "FAILED", error: "Stopped without finishing. Try again." });
+    expect(await retryJob(id)).toBe(true);
+    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    await release("Stalled");
+    await eventually(async () => (await status(id)).toBe("DONE"));
+    expect(await getJob(id)).toMatchObject({ error: null, result: { greeting: "Hello, Stalled" } });
+    expect(await prisma().job.count()).toBe(1);
+  });
+
+  it("lists a stalled job as failed, not as unfinished", async () => {
+    const id = await startJob(gated, { name: "Listed", fail: "no" }, { key: "stall:list" });
+    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    await makeStale(id, STALLED_AFTER_MS + 1000);
+    expect(await findUnfinishedJobs("stall:list")).toEqual([]);
+    expect(await prisma().job.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "FAILED", error: "Stopped without finishing. Try again." });
+  });
+
+  it("does not fail a running job that made progress within the limit", async () => {
+    const id = await startJob(gated, { name: "Progressing", fail: "no" }, { key: "progress:1" });
+    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    await makeStale(id, STALLED_AFTER_MS - 60_000);
+    expect(await getJob(id)).toMatchObject({ status: "RUNNING" });
+    expect(await findUnfinishedJobs("progress:1")).toHaveLength(1);
+    await release("Progressing");
+    await eventually(async () => (await status(id)).toBe("DONE"));
+  });
+
+  it("does not let stalled jobs hold the hosted slots", async () => {
+    ai.provider = "ANTHROPIC";
     await prisma().job.createMany({
-      data: [
-        { type: "test-gated", status: "RUNNING", input: {} },
-        { type: "test-gated", status: "QUEUED", input: {} },
-        { type: "test-gated", status: "DONE", input: {} },
-      ],
+      data: [1, 2, 3].map(() => ({ type: "test-gated", status: "RUNNING" as const, input: { name: "Old", fail: "no" } })),
     });
-    expect(await recoverInterruptedJobs()).toBe(2);
-    expect(await prisma().job.count({ where: { status: "FAILED", error: "Dossier restarted before this finished. Try again." } })).toBe(2);
+    const stale = await prisma().job.findMany({ where: { status: "RUNNING" }, select: { id: true } });
+    for (const { id } of stale) await makeStale(id, STALLED_AFTER_MS + 1000);
+    const id = await startJob(gated, { name: "Fresh", fail: "no" });
+    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    await release("Fresh");
+    await eventually(async () => (await status(id)).toBe("DONE"));
   });
 });
