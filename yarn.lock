@@ -5185,9 +5185,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dossier.aien.me@workspace:.":
+"dossier-air@workspace:.":
   version: 0.0.0-use.local
-  resolution: "dossier.aien.me@workspace:."
+  resolution: "dossier-air@workspace:."
   dependencies:
     "@anthropic-ai/sdk": "npm:^1.8.0"
     "@axe-core/playwright": "npm:^4.14.0"

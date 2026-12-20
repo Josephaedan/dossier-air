@@ -2,7 +2,9 @@
   <img src="src/app/icon.svg" alt="" width="80" height="80">
 </p>
 
-<h1 align="center">Dossier</h1>
+<h1 align="center">Dossier Air</h1>
+
+> **Dossier Air is a fork of [Dossier](https://github.com/AienTech/dossier)** that runs without a server of your own: it deploys to Vercel (or any Next.js host) with any Postgres. It keeps Dossier's licence (AGPL-3.0) and upstream notices.
 
 <p align="center">
   Your job search, on your own server: one profile, a tailored resume and cover letter for every job, and every application tracked from draft to offer.

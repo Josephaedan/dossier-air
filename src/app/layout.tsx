@@ -4,12 +4,13 @@ import { connection } from "next/server";
 
 import { Toaster } from "@/components/toast";
 import { fontVariables } from "@/fonts";
+import { rootTitle } from "@/lib/product-name";
 import { COLOR_SCHEME_COOKIE, parseColorScheme } from "@/lib/ui-preferences";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Dossier", template: "%s · Dossier" },
+  title: rootTitle,
   description: "Your job search, on your server.",
 };
 
