@@ -62,7 +62,7 @@ export function ScoringSection({ initial, scoringModel = null }: { initial: Scor
     <>
       <SettingsSectionIntro title="Scoring">
         Which model judges how well a posting fits a profile, for Score in Positions, New application and the job agent. Every model answers the same questions,
-        and Dossier adds the answers up the same way. Drafts are always written by your AI model. What it finds shows as the requirements a posting covers, which
+        and Dossier Air adds the answers up the same way. Drafts are always written by your AI model. What it finds shows as the requirements a posting covers, which
         sorts and filters, and as a fit estimate out of 100 beside it: the answers added up, with the part each gave. It&apos;s the model&apos;s estimate of
         the fit, nothing more.
       </SettingsSectionIntro>

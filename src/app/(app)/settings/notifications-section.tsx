@@ -43,7 +43,7 @@ export function NotificationsSection({ initial }: { initial: NotificationsView }
   return (
     <>
       <SettingsSectionIntro title="Notifications">
-        Dossier tells you when something happens, such as the job agent finishing a run, by email, a webhook or ntfy. Messages never carry your profile, documents, postings&apos; text or mail.
+        Dossier Air tells you when something happens, such as the job agent finishing a run, by email, a webhook or ntfy. Messages never carry your profile, documents, postings&apos; text or mail.
       </SettingsSectionIntro>
 
       <section aria-labelledby="channels-heading" className="flex flex-col gap-3">
@@ -170,7 +170,7 @@ function ChannelForm({ channel, onSaved, onCancel }: { channel: ChannelView | nu
           <Input
             label="Address"
             placeholder="https://n8n.example.com/webhook/…"
-            hint="Each event goes there as JSON, with an X-Dossier-Signature header made with a secret Dossier makes. Addresses on your own network work too."
+            hint="Each event goes there as JSON, with an X-Dossier-Signature header made with a secret Dossier Air makes. Addresses on your own network work too."
             value={draft.url}
             onChange={(event) => patch({ url: event.target.value })}
           />

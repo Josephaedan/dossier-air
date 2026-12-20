@@ -48,14 +48,14 @@ describe("loadSettingsStatus (E34-1)", () => {
     const status = await loadSettingsStatus(now);
     expect(Object.keys(status)).toEqual(["ai", "documents", "prompts", "scoring", "jobs", "agent", "google", "notifications", "connector", "data", "about"]);
     expect(status.documents.state).toBe("A4 · The posting's language · warm tone");
-    expect(status.prompts.state).toBe("Dossier's own guidance");
+    expect(status.prompts.state).toBe("Dossier Air's own guidance");
     expect(status.jobs.tone).toBe("off");
     expect(status.agent.tone).toBe("off");
     expect(status.notifications.tone).toBe("off");
   });
 
   it("doesn't say Scoring is on while its model couldn't be reached at the last score (E37-2)", async () => {
-    const message = "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.";
+    const message = "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier Air's server can reach the internet, or pick another provider in Settings → AI provider.";
     // With a model chosen, so scoring is set up: one that isn't says that first.
     await saveSettings({ provider: "AI_GATEWAY", baseUrl: "https://ai-gateway.vercel.sh/v1", model: "anthropic/claude-sonnet-5-5", scoringUnreachable: { at: "2026-11-16T09:00:00.000Z", message } });
     expect((await loadSettingsStatus(now)).scoring).toMatchObject({ tone: "look", note: "Couldn't reach it", meta: message });

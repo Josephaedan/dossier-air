@@ -66,7 +66,7 @@ beforeEach(async () => {
 afterAll(() => prisma().$disconnect());
 
 describe("the portal catalog (E23-2)", () => {
-  it("leaves out an entry that doesn't fit, or whose config this Dossier can't read", () => {
+  it("leaves out an entry that doesn't fit, or whose config this Dossier Air can't read", () => {
     const parsed = parseCatalog({
       portals: [entry(sample), { ...entry(sample), id: "OTHER" }, { id: "HALF" }, entry({ ...sample, id: "NEWER", format: 2 })],
       withdrawn: [{ id: "GONE", reason: "Broken.", withdrawnAt: "2026-11-16T09:00:00Z" }, { id: 1 }],
@@ -78,7 +78,7 @@ describe("the portal catalog (E23-2)", () => {
     expect(parseCatalog({ nope: [] })).toBeNull();
   });
 
-  it("leaves out a portal Dossier retired, so the catalog can't bring the Bundesagentur für Arbeit back", () => {
+  it("leaves out a portal Dossier Air retired, so the catalog can't bring the Bundesagentur für Arbeit back", () => {
     const parsed = parseCatalog({ portals: [entry({ ...sample, id: "ARBEITSAGENTUR" }), entry(sample)], withdrawn: [], commit: "abc" });
     expect(parsed?.portals.map((portal) => portal.id)).toEqual(["SAMPLE_JSON"]);
   });

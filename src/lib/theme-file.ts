@@ -32,7 +32,7 @@ const THEME_FILE_FORMAT = "dossier-theme";
  */
 const THEME_FILE_VERSION = 4;
 
-const font = z.enum(ThemeFont, { error: (issue) => `That theme uses a font Dossier doesn't have (${String(issue.input)}).` });
+const font = z.enum(ThemeFont, { error: (issue) => `That theme uses a font Dossier Air doesn't have (${String(issue.input)}).` });
 
 /**
  * The looks added in 1.16 (E35-2), each with what every theme had before as
@@ -121,10 +121,10 @@ export function themeFileName(theme: Pick<ThemeData, "name">): string {
 export function parseThemeFile(json: unknown): { ok: true; theme: ThemeFields } | { ok: false; error: string } {
   const header = json as { format?: unknown; version?: unknown } | null;
   if (typeof json !== "object" || json === null || header?.format !== THEME_FILE_FORMAT) {
-    return { ok: false, error: "That file isn't a Dossier theme." };
+    return { ok: false, error: "That file isn't a Dossier Air theme." };
   }
   if (typeof header.version !== "number" || header.version > THEME_FILE_VERSION) {
-    return { ok: false, error: "That theme comes from a newer version of Dossier. Update this server first." };
+    return { ok: false, error: "That theme comes from a newer version of Dossier Air. Update this server first." };
   }
   const parsed = themeFileSchema.safeParse(json);
   if (!parsed.success) {

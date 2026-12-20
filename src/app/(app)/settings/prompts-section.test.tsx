@@ -56,11 +56,11 @@ describe("PromptsSection (E39-3)", () => {
     const details = await open("The cover letter");
     const box = within(details).getByRole("textbox", { name: "How to write it" });
     expect(box).toHaveValue("Three or four paragraphs, about 300 words.");
-    expect(within(details).getByText(/This is Dossier’s own text\./)).toBeInTheDocument();
+    expect(within(details).getByText(/This is Dossier Air’s own text\./)).toBeInTheDocument();
     const fixed = within(details).getByRole("group", { name: "The fixed part of The cover letter" });
     expect(fixed).toHaveTextContent("Answer with the letter's paragraphs. Never invent a fact.");
     expect(within(fixed).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(details).getByText(/^Stays as it is: the answer has to fit what Dossier reads/)).toBeInTheDocument();
+    expect(within(details).getByText(/^Stays as it is: the answer has to fit what Dossier Air reads/)).toBeInTheDocument();
     // Nothing to save or to restore yet.
     expect(within(details).getByRole("button", { name: "Save" })).toBeDisabled();
     expect(within(details).getByRole("button", { name: "Restore default" })).toBeDisabled();
@@ -87,7 +87,7 @@ describe("PromptsSection (E39-3)", () => {
     expect(within(details).getByRole("button", { name: "Restore default" })).toBeEnabled();
   });
 
-  it("goes back to Dossier's own when that's what is saved", async () => {
+  it("goes back to Dossier Air's own when that's what is saved", async () => {
     vi.mocked(saveGuidanceText).mockResolvedValue({ ok: true, data: { changed: false } });
     render(<PromptsSection prompts={[mine("Two paragraphs.")]} />);
     const details = await open("The cover letter");
@@ -121,12 +121,12 @@ describe("PromptsSection (E39-3)", () => {
     expect(within(details).getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("restores Dossier's own only after a confirmation that says what happens", async () => {
+  it("restores Dossier Air's own only after a confirmation that says what happens", async () => {
     render(<PromptsSection prompts={[mine("Two paragraphs.")]} />);
     const details = await open("The cover letter");
     await userEvent.click(within(details).getByRole("button", { name: "Restore default" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Restore Dossier’s own text?" });
-    expect(dialog).toHaveTextContent("Your text for “The cover letter” is replaced by Dossier’s own, as this version has it.");
+    const dialog = screen.getByRole("alertdialog", { name: "Restore Dossier Air’s own text?" });
+    expect(dialog).toHaveTextContent("Your text for “The cover letter” is replaced by Dossier Air’s own, as this version has it.");
     expect(restoreGuidanceText).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(restoreGuidanceText).not.toHaveBeenCalled();
@@ -137,15 +137,15 @@ describe("PromptsSection (E39-3)", () => {
     expect(restoreGuidanceText).toHaveBeenCalledWith({ key: "write-cover-letter" });
     await waitFor(() => expect(within(details).getByRole("textbox", { name: "How to write it" })).toHaveValue("Three or four paragraphs, about 300 words."));
     expect(within(details).queryByText("Changed")).not.toBeInTheDocument();
-    expect(toast).toHaveBeenCalledWith("Restored Dossier's own text.");
+    expect(toast).toHaveBeenCalledWith("Restored Dossier Air's own text.");
   });
 
   it("marks a prompt whose default changed since, shows the new one next to the user's, and Restore default takes it (P5)", async () => {
     render(<PromptsSection prompts={[mine("Two paragraphs.", 1)]} />);
     const details = await open("The cover letter");
-    expect(within(details).getByText("Changed · Dossier’s has changed since")).toBeInTheDocument();
+    expect(within(details).getByText("Changed · Dossier Air’s has changed since")).toBeInTheDocument();
     const note = within(details).getByRole("note");
-    expect(note).toHaveTextContent("Dossier's own text for this has changed since you edited it. Yours is still the one in use.");
+    expect(note).toHaveTextContent("Dossier Air's own text for this has changed since you edited it. Yours is still the one in use.");
     expect(note).toHaveTextContent("Three or four paragraphs, about 300 words.");
     expect(within(details).getByRole("textbox", { name: "How to write it" })).toHaveValue("Two paragraphs.");
 

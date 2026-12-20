@@ -58,7 +58,7 @@ describe("Settings → MCP connector (#221, #281)", () => {
 
   it("says Claude on the web and cloud apps need a public HTTPS address, which a local one isn't", () => {
     render(<ConnectorSection initial={{ on: true, redirects: [], tokens: [] }} address="http://localhost:3000/api/mcp" />);
-    expect(screen.getByRole("note")).toHaveTextContent(/This is a local address\. Claude on the web, Desktop and mobile, and apps in the cloud such as n8n Cloud, reach Dossier from their own servers/);
+    expect(screen.getByRole("note")).toHaveTextContent(/This is a local address\. Claude on the web, Desktop and mobile, and apps in the cloud such as n8n Cloud, reach Dossier Air from their own servers/);
   });
 
   it("adds and removes other apps' callback addresses", async () => {

@@ -22,7 +22,7 @@ describe("the guidance the user can change (E39-1)", () => {
     }
   });
 
-  it("is the user's text where they changed it, and Dossier's own otherwise", () => {
+  it("is the user's text where they changed it, and Dossier Air's own otherwise", () => {
     expect(guidanceFor("house-style")).toBe(GUIDANCE["house-style"].text);
     expect(guidanceFor("house-style", {})).toBe(GUIDANCE["house-style"].text);
     expect(guidanceFor("house-style", { "house-style": "  British spelling.  " })).toBe("British spelling.");

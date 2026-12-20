@@ -403,7 +403,7 @@ describe("the MCP connector (#221, #281)", () => {
     // Disconnect all apps: a new time, so every token stops working, and every personal token is revoked (E38-5).
     await prisma().personalToken.create({ data: { name: "Script", hash: "a".repeat(64), passwordFingerprint: "fingerprint" } });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(await disconnectApps({})).toMatchObject({ ok: true, toast: "Every app is disconnected, and every personal token revoked. Connect again from an app to use Dossier there." });
+    expect(await disconnectApps({})).toMatchObject({ ok: true, toast: "Every app is disconnected, and every personal token revoked. Connect again from an app to use Dossier Air there." });
     expect((await settings()).connectorEnabledAt).not.toBe(since);
     expect(await prisma().personalToken.count()).toBe(0);
 
@@ -458,7 +458,7 @@ describe("a prompt's guidance (E39-3)", () => {
     expect(Object.keys((await settings()).guidance).sort()).toEqual(["tone:WARM", "write-cover-letter"]);
   });
 
-  it("goes back to Dossier's own for its own text, or none", async () => {
+  it("goes back to Dossier Air's own for its own text, or none", async () => {
     await saveGuidanceText({ key: "house-style", text: "British spelling." });
     expect(await saveGuidanceText({ key: "house-style", text: ` ${GUIDANCE["house-style"].text} ` })).toEqual({ ok: true, data: { changed: false } });
     expect((await settings()).guidance).toEqual({});

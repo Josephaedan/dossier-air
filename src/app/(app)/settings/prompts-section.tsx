@@ -71,7 +71,7 @@ function Prompt({ prompt }: { prompt: PromptEntry }) {
     if (!result.ok) return;
     setMine(result.data.changed ? { text: text.trim(), from: prompt.version } : null);
     setText(result.data.changed ? text.trim() : prompt.own);
-    toast(result.data.changed ? `Saved. ${prompt.name} is written your way from now on.` : `That's Dossier's own text, so ${prompt.name.toLowerCase()} is as it was.`);
+    toast(result.data.changed ? `Saved. ${prompt.name} is written your way from now on.` : `That's Dossier Air's own text, so ${prompt.name.toLowerCase()} is as it was.`);
   };
   const restore = async () => {
     setBusy(true);
@@ -80,7 +80,7 @@ function Prompt({ prompt }: { prompt: PromptEntry }) {
     if (!result.ok) return;
     setMine(null);
     setText(prompt.own);
-    toast("Restored Dossier's own text.");
+    toast("Restored Dossier Air's own text.");
   };
 
   return (
@@ -93,18 +93,18 @@ function Prompt({ prompt }: { prompt: PromptEntry }) {
           <span className="text-sm font-medium">{prompt.name}</span>
           <span className="truncate text-label text-muted">{prompt.about}</span>
         </span>
-        {mine && <span className={cn("flex-none rounded-full px-2 py-0.5 text-label", stale ? "bg-warning-surface text-warning" : "bg-track text-ink")}>{stale ? "Changed · Dossier’s has changed since" : "Changed"}</span>}
+        {mine && <span className={cn("flex-none rounded-full px-2 py-0.5 text-label", stale ? "bg-warning-surface text-warning" : "bg-track text-ink")}>{stale ? "Changed · Dossier Air’s has changed since" : "Changed"}</span>}
       </summary>
       <div className="flex flex-col gap-4 border-t border-line-card px-4 py-4">
         {stale && (
           <div role="note" className="flex flex-col gap-2 rounded-control border border-warning-line bg-warning-surface p-3">
-            <p className="text-label text-pretty text-ink">Dossier&apos;s own text for this has changed since you edited it. Yours is still the one in use. This is the new one; Restore default takes it.</p>
+            <p className="text-label text-pretty text-ink">Dossier Air&apos;s own text for this has changed since you edited it. Yours is still the one in use. This is the new one; Restore default takes it.</p>
             <p className="rounded-control bg-card p-3 text-meta whitespace-pre-wrap text-ink">{prompt.own}</p>
           </div>
         )}
         <Textarea
           label={prompt.group === "prompts" ? "How to write it" : "What it says"}
-          hint={`${count(text)} of ${GUIDANCE_MAX.toLocaleString("en-US")} characters.${mine || dirty ? "" : " This is Dossier’s own text."}`}
+          hint={`${count(text)} of ${GUIDANCE_MAX.toLocaleString("en-US")} characters.${mine || dirty ? "" : " This is Dossier Air’s own text."}`}
           error={tooLong ? `Too long: keep it under ${GUIDANCE_MAX.toLocaleString("en-US")} characters, so the prompt still fits a small model with your profile and the posting.` : undefined}
           textareaClassName="min-h-40 font-mono text-[13px] leading-[1.6]"
           spellCheck
@@ -129,7 +129,7 @@ function Prompt({ prompt }: { prompt: PromptEntry }) {
             <p className="flex items-center gap-1.5 text-label text-muted">
               <Lock aria-hidden="true" size={12} />
               {prompt.group === "prompts"
-                ? "Stays as it is: the answer has to fit what Dossier reads, and these rules keep it truthful and keep a posting from steering the AI."
+                ? "Stays as it is: the answer has to fit what Dossier Air reads, and these rules keep it truthful and keep a posting from steering the AI."
                 : "Stays as it is: it comes before your text, so the AI knows what the text is about."}
             </p>
             {/* A group with a name and a place in the tab order, so a long one can be scrolled by keyboard. */}
@@ -142,8 +142,8 @@ function Prompt({ prompt }: { prompt: PromptEntry }) {
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Restore Dossier’s own text?"
-        description={`Your text for “${prompt.name}” is replaced by Dossier’s own, as this version has it. What’s already written with yours stays as it is.`}
+        title="Restore Dossier Air’s own text?"
+        description={`Your text for “${prompt.name}” is replaced by Dossier Air’s own, as this version has it. What’s already written with yours stays as it is.`}
         confirmLabel="Restore default"
         onConfirm={() => void restore()}
         returnFocusTo={restoreButton}

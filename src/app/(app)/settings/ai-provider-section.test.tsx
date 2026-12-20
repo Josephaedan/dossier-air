@@ -257,7 +257,7 @@ describe("Thinking (E37-7, public issue 181)", () => {
     await waitFor(() => expect(thinking).toHaveValue("off"));
   });
 
-  it("isn't offered where Dossier asks in the provider's own way, or for the scoring model, which shares it", () => {
+  it("isn't offered where Dossier Air asks in the provider's own way, or for the scoring model, which shares it", () => {
     for (const provider of ["AI_GATEWAY", "ANTHROPIC", "MISTRAL"] as const) {
       const { unmount } = render(<AiProviderSection initial={{ ...gateway, provider, baseUrl: "https://example.com", model: "m" }} />);
       expect(screen.queryByLabelText("Thinking")).not.toBeInTheDocument();

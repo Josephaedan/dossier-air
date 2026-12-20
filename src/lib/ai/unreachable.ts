@@ -17,10 +17,10 @@ export function shownAddress(baseUrl: string): string {
 }
 
 const WHAT_TO_CHECK: Record<AiProvider, string> = {
-  [AiProvider.AI_GATEWAY]: "Check that Dossier's server can reach the internet",
+  [AiProvider.AI_GATEWAY]: "Check that Dossier Air's server can reach the internet",
   [AiProvider.OPENAI]: "Check the address and that the server is running",
-  [AiProvider.ANTHROPIC]: "Check that Dossier's server can reach the internet",
-  [AiProvider.MISTRAL]: "Check that Dossier's server can reach the internet",
+  [AiProvider.ANTHROPIC]: "Check that Dossier Air's server can reach the internet",
+  [AiProvider.MISTRAL]: "Check that Dossier Air's server can reach the internet",
 };
 
 /** "Vercel AI Gateway", "the OpenAI-compatible server", "Anthropic". */

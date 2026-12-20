@@ -59,23 +59,23 @@ describe("settingsStatus (E34-1)", () => {
     expect(problemsBanner(status)).toBeNull();
   });
 
-  it("says how many prompts are changed, and how many Dossier's own has moved on from (E39-3)", () => {
-    expect(settingsStatus(healthy).prompts).toMatchObject({ tone: "on", state: "Dossier's own guidance", note: "Dossier's own" });
-    expect(settingsStatus({ ...healthy, prompts: { changed: 1, stale: 0 } }).prompts).toMatchObject({ tone: "on", state: "1 prompt changed", meta: "The rest are Dossier's own", note: "1 changed" });
+  it("says how many prompts are changed, and how many Dossier Air's own has moved on from (E39-3)", () => {
+    expect(settingsStatus(healthy).prompts).toMatchObject({ tone: "on", state: "Dossier Air's own guidance", note: "Dossier Air's own" });
+    expect(settingsStatus({ ...healthy, prompts: { changed: 1, stale: 0 } }).prompts).toMatchObject({ tone: "on", state: "1 prompt changed", meta: "The rest are Dossier Air's own", note: "1 changed" });
     expect(settingsStatus({ ...healthy, prompts: { changed: 3, stale: 0 } }).prompts.state).toBe("3 prompts changed");
     expect(settingsStatus({ ...healthy, prompts: { changed: 3, stale: 1 } }).prompts).toMatchObject({
       tone: "on",
-      state: "3 prompts changed · Dossier's own text for one of them has changed since",
+      state: "3 prompts changed · Dossier Air's own text for one of them has changed since",
       meta: "Yours is still used. See what's new, or restore it",
       note: "3 changed · 1 to look at",
     });
-    expect(settingsStatus({ ...healthy, prompts: { changed: 3, stale: 2 } }).prompts.state).toBe("3 prompts changed · Dossier's own text for 2 of them has changed since");
+    expect(settingsStatus({ ...healthy, prompts: { changed: 3, stale: 2 } }).prompts.state).toBe("3 prompts changed · Dossier Air's own text for 2 of them has changed since");
     // A prompt that's changed is the user's choice, not something to fix.
     expect(problemsBanner(settingsStatus({ ...healthy, prompts: { changed: 3, stale: 2 } }))).toBeNull();
   });
 
   it("doesn't say Scoring is on after its model couldn't be reached, until a score works again (E37-2)", () => {
-    const message = "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.";
+    const message = "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier Air's server can reach the internet, or pick another provider in Settings → AI provider.";
     const status = settingsStatus({ ...healthy, scoring: { ...healthy.scoring, unreachable: { at: daysAgo(1), message } } });
     expect(status.scoring).toMatchObject({ tone: "look", state: "Your AI model", meta: message, note: "Couldn't reach it", problem: { summary: "scoring couldn't reach its model", fix: "See scoring" } });
     expect(problemsBanner(status)).not.toBeNull();
