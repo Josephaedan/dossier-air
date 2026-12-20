@@ -2,7 +2,7 @@ import type { BlobStore, StoredFile } from "@/lib/blob-store";
 
 /** An in-memory stand-in for the private Blob store, for tests. */
 export class MemoryBlobStore implements BlobStore {
-  private files = new Map<string, { body: Uint8Array; uploadedAt: Date }>();
+  private files = new Map<string, { body: Uint8Array; uploadedAt: Date; contentType?: string }>();
   private failure: Error | null = null;
 
   /** Makes the next write fail with `error`. */
@@ -10,13 +10,13 @@ export class MemoryBlobStore implements BlobStore {
     this.failure = error;
   }
 
-  async put(pathname: string, body: string | Uint8Array) {
+  async put(pathname: string, body: string | Uint8Array, options?: { contentType?: string }) {
     if (this.failure) {
       const error = this.failure;
       this.failure = null;
       throw error;
     }
-    this.files.set(pathname, { body: typeof body === "string" ? new TextEncoder().encode(body) : body, uploadedAt: new Date() });
+    this.files.set(pathname, { body: typeof body === "string" ? new TextEncoder().encode(body) : body, uploadedAt: new Date(), contentType: options?.contentType });
   }
 
   async get(pathname: string) {
