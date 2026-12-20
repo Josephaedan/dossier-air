@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -62,6 +62,21 @@ describe("Your time zone (A5)", () => {
     expect(zone).toHaveValue("Europe/Lisbon");
     await user.selectOptions(zone, "America/Denver");
     expect(updateSettings).toHaveBeenCalledWith({ timeZone: "America/Denver" });
+  });
+
+  it("takes the browser's own zone when none is saved yet, opened before any other page told the server", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Asia/Tokyo" } as Intl.ResolvedDateTimeFormatOptions);
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} timeZone="UTC" ownerTimeZone={null} />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Your time zone" })).toHaveValue("Asia/Tokyo"));
+    expect(updateSettings).toHaveBeenCalledWith({ timeZone: "Asia/Tokyo" });
+    vi.restoreAllMocks();
+  });
+
+  it("keeps a saved zone, whatever the browser's", () => {
+    vi.mocked(updateSettings).mockClear();
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} timeZone="Europe/Lisbon" ownerTimeZone="Europe/Lisbon" />);
+    expect(screen.getByRole("combobox", { name: "Your time zone" })).toHaveValue("Europe/Lisbon");
+    expect(updateSettings).not.toHaveBeenCalledWith(expect.objectContaining({ timeZone: expect.any(String) }));
   });
 });
 

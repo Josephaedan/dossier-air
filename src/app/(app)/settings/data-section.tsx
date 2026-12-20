@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DownloadPdfButton } from "@/components/documents/download-pdf-button";
 import { toast } from "@/components/toast";
@@ -78,6 +78,7 @@ export function DataSection({
   backups,
   jobRetentionHours,
   timeZone,
+  ownerTimeZone,
 }: {
   hasApiKey: boolean;
   exportName: string;
@@ -86,6 +87,8 @@ export function DataSection({
   jobRetentionHours: number;
   /** The Owner's time zone, where "at night" is worked out (A5). */
   timeZone: string;
+  /** The zone saved in Settings, or null when the Owner has none yet: then the browser's is taken. */
+  ownerTimeZone?: string | null;
 }) {
   const [includeKey, setIncludeKey] = useState(false);
   const router = useRouter();
@@ -163,6 +166,18 @@ export function DataSection({
       }
     });
   };
+
+  // Opened before any page told the server the browser's zone: take it now, the first time (A5).
+  useEffect(() => {
+    if (ownerTimeZone !== null) return;
+    const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!browser) return;
+    void updateSettings({ timeZone: browser }).then((result) => {
+      if (result.ok) setZone(browser);
+    });
+    // Once, on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const zipAll = async () => {
     setStarting(true);
