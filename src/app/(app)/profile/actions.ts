@@ -745,12 +745,6 @@ export const sortEntriesByDate = action(z.object({ profileId, section }), async 
 
 // ─── Import from a resume (E4-10) ───────────────────────────────────────────
 
-/**
- * Merges the profile read from a resume into the profile, or replaces it.
- * Nothing goes into the profile before this: the read profile waits in its
- * job, and is taken from there rather than from the browser. Then the job is
- * deleted, with the resume's text.
- */
 /** The profile a finished resume reading holds: what the preview shows and the import applies. */
 async function finishedReading(jobId: string): Promise<ImportedProfile> {
   const job = await prisma.job.findUnique({ where: { id: jobId }, select: { type: true, status: true, result: true } });
@@ -765,6 +759,12 @@ export const profileImportChanges = action(z.object({ profileId, jobId: id }), a
   importChanges(prisma, await ownProfile(profileId), await finishedReading(jobId)),
 );
 
+/**
+ * Merges the profile read from a resume into the profile, or replaces it.
+ * Nothing goes into the profile before this: the read profile waits in its
+ * job, and is taken from there rather than from the browser. Then the job is
+ * deleted, with the resume's text.
+ */
 export const applyProfileImport = action(
   z.object({ profileId, jobId: id, mode: z.enum(["merge", "replace"]), levels: levelRangeSchema.optional() }),
   async ({ profileId, jobId, mode, levels }, { toast }) => {
