@@ -10,6 +10,7 @@ import { loadAiConfig } from "@/lib/ai/config";
 import { AiError } from "@/lib/ai/errors";
 import { providerOption } from "@/lib/ai/provider-options";
 import { logServerError, logServerWarning } from "@/lib/log";
+import { lockForTransaction } from "@/lib/db-lock";
 import { prisma } from "@/lib/prisma";
 import { withoutNul } from "@/lib/without-nul";
 
@@ -229,23 +230,27 @@ async function concurrency(): Promise<number> {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Whether a job of this type may start now: beside the others always, else while fewer than the limit run here and elsewhere. */
-async function hasRoom(type: string): Promise<boolean> {
-  if (state.definitions.get(type)?.beside) return true;
-  const beside = [...state.definitions.values()].filter((definition) => definition.beside).map((definition) => definition.type);
-  // Counted from the rows, so every instance sees the same jobs running. Two starting at once can
-  // still briefly pass the limit; for one person's jobs that's harmless.
-  const running = await prisma.job.count({ where: { status: JobStatus.RUNNING, type: { notIn: beside } } });
-  return running < (await concurrency());
-}
+/** Makes claims wait for each other, so two jobs can't both take the last free slot. */
+const CLAIM_LOCK = 621746011;
 
-/** Marks a queued job as running, if it still is queued. */
-async function claim(id: string): Promise<boolean> {
-  const { count } = await prisma.job.updateMany({
-    where: { id, status: JobStatus.QUEUED },
-    data: { status: JobStatus.RUNNING, startedAt: new Date() },
+/**
+ * Marks a queued job as running, if it still is queued and there's room for it: beside the others
+ * always, else while fewer than the limit run here and elsewhere. Counted from the rows, under a
+ * lock, so every instance sees the same jobs running and none passes the limit.
+ */
+async function claim(id: string, type: string): Promise<boolean> {
+  const free = Boolean(state.definitions.get(type)?.beside);
+  const limit = free ? Infinity : await concurrency();
+  const beside = [...state.definitions.values()].filter((definition) => definition.beside).map((definition) => definition.type);
+  return prisma.$transaction(async (tx) => {
+    await lockForTransaction(tx, CLAIM_LOCK);
+    if (!free && (await tx.job.count({ where: { status: JobStatus.RUNNING, type: { notIn: beside } } })) >= limit) return false;
+    const { count } = await tx.job.updateMany({
+      where: { id, status: JobStatus.QUEUED },
+      data: { status: JobStatus.RUNNING, startedAt: new Date() },
+    });
+    return count > 0;
   });
-  return count > 0;
 }
 
 /** Runs a queued job once there's room for it; stops as soon as the row says it's no longer queued. */
@@ -255,7 +260,8 @@ async function runJob(id: string): Promise<void> {
   for (;;) {
     const job = await prisma.job.findUnique({ where: { id }, select: { type: true, status: true } });
     if (job?.status !== JobStatus.QUEUED) return;
-    if ((await hasRoom(job.type)) && (await claim(id))) return execute(id);
+    // A claim that can't get a connection or the lock in time just tries again.
+    if (await claim(id, job.type).catch(() => false)) return execute(id);
     await sleep(WAIT_MS);
   }
 }
