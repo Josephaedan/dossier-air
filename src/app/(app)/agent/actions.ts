@@ -95,7 +95,9 @@ export const runAgentNow = action(z.object({}), async () => {
   if (setup) throw new ActionError(setup);
   const [unfinished] = await findUnfinishedJobs(AGENT_JOB_KEY);
   if (unfinished) return { jobId: unfinished.id, reused: true };
-  const limit = runLimitProblem(settings.agentRuns, new Date(), { manual: true, slots: await agentSlots(), timeZone: await lastKnownTimeZone() });
+  // A run begun and not finished goes on: its budget was reserved when it began (#11).
+  const open = settings.agentRuns.find((run) => run.message === null && run.plan);
+  const limit = open ? null : runLimitProblem(settings.agentRuns, new Date(), { manual: true, slots: await agentSlots(), timeZone: await lastKnownTimeZone() });
   if (limit) throw new ActionError(limit);
   const jobId = await startJob(agentScanJob, { manual: true }, { key: AGENT_JOB_KEY });
   revalidatePath("/agent");

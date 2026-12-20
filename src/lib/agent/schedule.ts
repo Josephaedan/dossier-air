@@ -59,6 +59,9 @@ export function nextAgentRun(now: Date, hour: number, timeZone: string, runs: re
 export async function startDueRun(now = new Date()): Promise<string | null> {
   const settings = await loadSettings();
   if (!settings.agentEnabled) return null;
+  // A run begun and not finished takes its next step at once, whatever the hour (#11).
+  const open = settings.agentRuns.find((run) => run.message === null && run.plan);
+  if (open) return (await findUnfinishedJobs(AGENT_JOB_KEY)).length > 0 ? null : startJob(agentScanJob, { manual: open.manual }, { key: AGENT_JOB_KEY });
   if (!scheduledRunDue(now, settings.agentHour, await lastKnownTimeZone(), settings.agentRuns)) return null;
   const slots = await agentSlots();
   if (slots.length === 0 || runLimitProblem(settings.agentRuns, now, { manual: false, slots })) return null;

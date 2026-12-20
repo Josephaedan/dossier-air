@@ -71,20 +71,24 @@ export function nextSourceBudgetAt(runs: readonly AgentRun[], now: Date, slots: 
   return free;
 }
 
-/** Call only while owning the session scan lock: null messages can otherwise
- * belong to a live scan. Retain all reservations after a crash, even unused
- * ones, because source dispatch and database writes cannot be one transaction.
+/** A run begun and not finished for this long is stopped for good: a day's resumes must fit inside it (#11). */
+export const STALE_RUN_MS = 2 * DAY_MS;
+
+/**
+ * Call only while owning the session scan lock: null messages can otherwise
+ * belong to a live scan. A run that can resume (one with a plan, begun within
+ * STALE_RUN_MS) is left to its next step (#11). Any other run that never
+ * finished is stamped interrupted. Reservations are kept either way, even
+ * unused ones, because source dispatch and database writes cannot be one transaction.
  */
-export async function reconcileInterruptedRuns(): Promise<void> {
+export async function reconcileInterruptedRuns(now = new Date()): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, RUNS_LOCK);
     const runs = settingsFromRows(await tx.setting.findMany({ where: { key: "agentRuns" } })).agentRuns;
-    if (!runs.some((run) => run.message === null)) return;
-    for (const run of runs) {
-      if (run.message !== null) continue;
-      run.message = interruptedRunMessage(run);
-    }
-    await tx.setting.update({ where: { key: "agentRuns" }, data: { value: JSON.stringify(runs) } });
+    const unresumable = (run: AgentRun) => !run.plan || Date.parse(run.at) + STALE_RUN_MS <= now.getTime();
+    if (!runs.some((run) => run.message === null && unresumable(run))) return;
+    const next = runs.map((run) => (run.message !== null || !unresumable(run) ? run : finished({ ...run, message: interruptedRunMessage(run) })));
+    await tx.setting.update({ where: { key: "agentRuns" }, data: { value: JSON.stringify(next) } });
   });
 }
 
@@ -107,7 +111,7 @@ export function runLimitProblem(runs: readonly AgentRun[], now: Date, { manual, 
  * Dispatch advances each slot to the actual attempt time. The scheduler
  * wakes at expiry so a daily run doesn't drift by a tick per day.
  */
-export async function reserveRun(now: Date, manual: boolean, slots: readonly string[], timeZone = "UTC"): Promise<AgentRun | string> {
+export async function reserveRun(now: Date, manual: boolean, slots: readonly string[], timeZone = "UTC", plan?: AgentRun["plan"]): Promise<AgentRun | string> {
   if (slots.length < 1 || slots.length > AGENT_MAX_SLOTS_PER_RUN || [...perPortal(slots).values()].some((count) => count > AGENT_MAX_SOURCE_REQUESTS_PER_DAY)) {
     throw new Error("Invalid Agent source reservation");
   }
@@ -124,6 +128,7 @@ export async function reserveRun(now: Date, manual: boolean, slots: readonly str
       sourceRequestAts: Array(slots.length).fill(now.toISOString()),
       sourceRequestPortals: [...slots],
       searches: [],
+      ...(plan ? { plan } : {}),
     };
     const value = JSON.stringify([run, ...runs].slice(0, AGENT_RUNS_KEPT));
     await tx.setting.upsert({ where: { key: "agentRuns" }, create: { key: "agentRuns", value }, update: { value } });
@@ -145,12 +150,31 @@ export async function recordSourceRequest(run: AgentRun, index: number, now: Dat
   });
 }
 
+/** A run's record once it has ended: the fields that let it resume are dropped, so it reads as it always did (#11). */
+function finished(run: AgentRun): AgentRun {
+  const rest: AgentRun = { ...run };
+  delete rest.plan;
+  delete rest.pendingSearch;
+  delete rest.scoring;
+  return rest;
+}
+
 /** Update under the same lock as admission so concurrent writers can't lose slots. */
 export async function recordRunEnd(run: AgentRun, message: string | null, searches?: AgentSearchRun[]): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, RUNS_LOCK);
     const runs = settingsFromRows(await tx.setting.findMany({ where: { key: "agentRuns" } })).agentRuns;
-    const value = JSON.stringify(runs.map((entry) => entry.at === run.at ? { ...entry, message, ...(searches ? { searches } : {}) } : entry));
+    const value = JSON.stringify(runs.map((entry) => entry.at === run.at ? { ...finished(entry), message, ...(searches ? { searches } : {}) } : entry));
+    await tx.setting.upsert({ where: { key: "agentRuns" }, create: { key: "agentRuns", value }, update: { value } });
+  });
+}
+
+/** Changes one run's entry under the ledger's lock: how a step records its progress (#11). */
+export async function updateRun(at: string, change: (run: AgentRun) => AgentRun): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockForTransaction(tx, RUNS_LOCK);
+    const runs = settingsFromRows(await tx.setting.findMany({ where: { key: "agentRuns" } })).agentRuns;
+    const value = JSON.stringify(runs.map((entry) => (entry.at === at ? change(entry) : entry)));
     await tx.setting.upsert({ where: { key: "agentRuns" }, create: { key: "agentRuns", value }, update: { value } });
   });
 }

@@ -28,13 +28,13 @@ import { breakdownOf, type PostingFit } from "@/lib/fit";
 import { loadPostingScorer, loadScoringProfile, scoringProblem } from "@/lib/scoring";
 import type { ScoringProfile } from "@/lib/scoring/questions";
 import { loadSettings } from "@/lib/settings-data";
-import { agentCoversOf, type SettingsData, type AgentSearchRun } from "@/lib/settings";
+import { agentCoversOf, type AgentRun, type SettingsData, type AgentSearchRun } from "@/lib/settings";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
 import { attributeAgentCandidates } from "./attribution";
 import { agentDedupeKey, candidateCoverage, candidateData, stringsOf, type SkipReason } from "./candidates";
 import { agentDraftJob, draftJobKey } from "./draft";
-import { reconcileInterruptedRuns, recordRunEnd, recordSourceRequest, reserveRun } from "./runs";
+import { reconcileInterruptedRuns, recordRunEnd, recordSourceRequest, reserveRun, updateRun } from "./runs";
 import { listAgentSearches } from "./searches";
 import { withAgentScanLock } from "./scan-lock";
 import { agentSearchSetupProblem, type SavedAgentSearch } from "./search";
@@ -57,10 +57,12 @@ export const agentScanResultSchema = z.object({
   skipped: z.number().int().min(0),
   /** What to tell the user. */
   message: z.string(),
+  /** The run isn't finished: its next step is due, at the next call or at once (#11). */
+  more: z.boolean(),
 });
 export type AgentScanResult = z.infer<typeof agentScanResultSchema>;
 
-const stopped = (message: string): AgentScanResult => ({ found: 0, fresh: 0, scored: 0, drafted: 0, skipped: 0, message });
+const stopped = (message: string): AgentScanResult => ({ found: 0, fresh: 0, scored: 0, drafted: 0, skipped: 0, message, more: false });
 
 /** " 2 left out by your employer list." for a run's message (#236): they were dropped before scoring, so no AI call was spent on them. */
 function employersNote(results: readonly { portals?: readonly { employers?: number }[] }[]): string {
@@ -152,116 +154,370 @@ async function newPostings(postings: readonly FoundPosting[]): Promise<FoundPost
 const newestFirst = (a: FoundPosting, b: FoundPosting) => (b.postedAt ? Date.parse(b.postedAt) : 0) - (a.postedAt ? Date.parse(a.postedAt) : 0);
 
 /**
- * One run: each enabled search's first page only, then round-robin newest
- * new postings within each search, up to agentMaxScores. Each is kept as a
- * candidate, so it doesn't come back; one below agentMinScore stays out of
- * the queue. With auto-draft on, the best of them get a draft each, up to
- * agentMaxDrafts, each its own job. A scheduled run does nothing while the
- * agent is off.
+ * Runs the job agent one step at a time (#11). A step is one search, the
+ * start of scoring, one batch of at most AGENT_SCORE_BATCH postings the AI
+ * scores, or the finish. Each step reads what the database says is left
+ * and writes its result before it returns, so a call that ends early, or
+ * is late, skipped or doubled, costs nothing but the step in progress. It
+ * never sends anything.
  */
-export async function runAgentScan({ manual }: { manual: boolean }, context: JobContext, now = new Date()): Promise<AgentScanResult> {
+export async function runAgentStep({ manual }: { manual: boolean }, context: JobContext, now = new Date()): Promise<AgentScanResult> {
   const startedAt = Date.now();
   const requestNow = () => new Date(now.getTime() + Date.now() - startedAt);
   const result = await withAgentScanLock(async (signal) => {
-    await reconcileInterruptedRuns();
-    return scan(manual, { ...context, signal: AbortSignal.any([context.signal, signal]) }, now, requestNow);
+    await reconcileInterruptedRuns(now);
+    return advance(manual, { ...context, signal: AbortSignal.any([context.signal, signal]) }, now, requestNow);
   });
-  return result ?? stopped("An agent scan is already running.");
+  return result ?? { ...stopped("An agent scan is already running."), more: false };
 }
 
-async function scan(manual: boolean, context: JobContext, now: Date, requestNow: () => Date): Promise<AgentScanResult> {
+/** Every step of a run, one after another: what a run that can't wait for its schedule does. */
+export async function runAgentScan({ manual }: { manual: boolean }, context: JobContext, now = new Date()): Promise<Omit<AgentScanResult, "more">> {
+  let result = await runAgentStep({ manual }, context, now);
+  while (result.more && !context.signal.aborted) result = await runAgentStep({ manual }, context, now);
+  return { found: result.found, fresh: result.fresh, scored: result.scored, drafted: result.drafted, skipped: result.skipped, message: result.message };
+}
+
+/** Postings the AI scores in one step, so a step finishes within the function's duration (#11). */
+export const AGENT_SCORE_BATCH = 5;
+
+/** The requests a plan's searches reserved before the given one, as slot numbers. */
+const slotsBefore = (plan: readonly { portals: readonly string[] }[]) => plan.reduce((sum, entry) => sum + entry.portals.length, 0);
+
+/** The agent's searches, in the order of a run's plan; a search since deleted is undefined. */
+async function searchesOf(plan: readonly { searchId: string }[]): Promise<(SavedAgentSearch | undefined)[]> {
+  const all = await listAgentSearches();
+  return plan.map((entry) => all.find((search) => search.id === entry.searchId));
+}
+
+/** Each search's posting search, as the run recorded it: its postings, or none. */
+async function pagesOf(results: readonly AgentSearchRun[]): Promise<FoundPosting[][]> {
+  return Promise.all(results.map((result) => (result.postingSearchId ? postingsOfSearch(result.postingSearchId) : Promise.resolve([]))));
+}
+
+const counts = (found: number, fresh: number, scored: number, drafted: number, message: string, more: boolean): AgentScanResult => ({
+  found,
+  fresh,
+  scored,
+  drafted,
+  skipped: found - fresh,
+  message,
+  more,
+});
+
+/** Where a run's step stands: starts it when none is open, else takes its next step. */
+async function advance(manual: boolean, context: JobContext, now: Date, requestNow: () => Date): Promise<AgentScanResult> {
   const settings = await loadSettings();
-  if (!settings.agentEnabled && !manual) return stopped("The job agent is off.");
+  const open = settings.agentRuns.find((run) => run.message === null && run.plan);
+  if (!open) return startRun(manual, context, settings, now, requestNow);
+  if (!settings.agentEnabled && !manual) return { ...stopped("The job agent is off."), more: false };
+  if (context.signal.aborted) return { ...stopped("The agent scan stopped early. It goes on at its next run."), more: false };
+  return takeStep(open.at, manual, context, settings, requestNow);
+}
+
+/** Admits a new run (the same checks as before, once per run), then takes its first step. */
+async function startRun(manual: boolean, context: JobContext, settings: SettingsData, now: Date, requestNow: () => Date): Promise<AgentScanResult> {
+  if (!settings.agentEnabled && !manual) return { ...stopped("The job agent is off."), more: false };
   // Two scheduler checks can queue work before either starts (and the local
   // AI runner may serialize those jobs). Recheck the day under scan ownership.
   if (!manual) {
     const timeZone = await lastKnownTimeZone();
-    if (settings.agentRuns.some((run) => dayOf(new Date(run.at), timeZone) === dayOf(now, timeZone))) return stopped("The agent already ran today.");
+    if (settings.agentRuns.some((run) => dayOf(new Date(run.at), timeZone) === dayOf(now, timeZone))) return { ...stopped("The agent already ran today."), more: false };
   }
   // Validate and execute one configuration snapshot. Concurrent source/key
   // edits apply to the next run, not to slots already admitted for this one.
   const [allSearches, config] = await Promise.all([listAgentSearches(), loadJobSearchConfig()]);
   const setup = await setupProblemFor(allSearches, config);
-  if (setup) return stopped(setup);
+  if (setup) return { ...stopped(setup), more: false };
   const plan = agentPlan(allSearches, config);
-  const searches = plan.map((entry) => entry.search);
-  const run = await reserveRun(now, manual, planSlots(plan), await lastKnownTimeZone());
-  if (typeof run === "string") return stopped(run);
-  const results: AgentSearchRun[] = [];
-  const pages: FoundPosting[][] = [];
-  let slot = 0;
-  try {
-    for (const { search, portals } of plan) {
-      if (context.signal.aborted) break;
-      await context.step(searches.length === 1 ? "Searching for new postings" : `Searching ${search.name}`);
-      if (context.signal.aborted) break;
-      // Kept as a search, so what it finds is in Positions, "Found by the agent · <name>" (E22-8).
-      const country = countryName(search.query.country);
-      const skipped = (id: JobSource, message: string): SearchPortal => ({ id, status: "skipped", found: 0, next: null, message });
-      const asked: SearchPortal[] = [
-        ...portals.map((id): SearchPortal => ({ id, status: "waiting", found: 0, next: null, message: null })),
-        ...enabledPortals(config).filter((id) => !portals.includes(id)).map((id) => skipped(id, sourceCovers(id, search.query.country) ? (portalProblem(config, id) ?? "") : `${sourceInfo(id).name} doesn't cover ${country}.`)),
-      ];
-      const kept = await prisma.postingSearch.create({ data: { query: search.query, portals: asked, found: 0, agentSearchId: search.id, agentSearchName: search.name }, select: { id: true } });
-      // Each request counts before it's sent, failed ones too; first page only, the portals four at a time.
-      for (let index = 0; index < portals.length; index++) await recordSourceRequest(run, slot++, requestNow());
-      if (portals.length > 0) await runPortals(kept.id, portals, { signal: context.signal });
-      const answered = portalsOf((await prisma.postingSearch.findUniqueOrThrow({ where: { id: kept.id }, select: { portals: true } })).portals);
-      const postings = await postingsOfSearch(kept.id);
-      pages.push(postings);
-      const failed = answered.filter((portal) => portals.includes(portal.id as JobSource) && (portal.status === "failed" || portal.status === "skipped"));
-      results.push({
-        searchId: search.id,
-        searchName: search.name,
-        found: postings.length,
-        fresh: 0,
-        error:
-          portals.length === 0
-            ? `None of the portals the agent uses lists jobs in ${country}.`
-            : failed.length > 0
-              ? failed.map((portal) => withName(portal.id, portal.message ?? "It didn't answer.")).join(" ")
-              : null,
-        postingSearchId: kept.id,
-        portals: answered.map(({ id, status, found, message, employers }) => ({ id, status, found, message, ...(employers ? { employers } : {}) })),
-      });
-      // Pass one links already-kept, non-dismissed candidates before dedupe
-      // removes them from evaluation.
-      await attributeAgentCandidates(search, postings);
-      await recordRunEnd(run, null, results);
-    }
-    const freshPages: FoundPosting[][] = [];
-    for (let i = 0; i < pages.length; i++) {
-      const fresh = await newPostings(pages[i]);
-      freshPages.push(fresh);
-      results[i].fresh = fresh.length;
-    }
-    // What the user already had in Positions waits under Skipped (E32-5), saying why.
-    await skipKnown(pages.flat());
-    const ordered = roundRobinPostings(freshPages);
-    // Each posting is scored with the profile of the first search that found it (E24-6), or every profile (E25-5).
-    const profiles = new Map<string, string | null | "all">();
-    freshPages.forEach((page, index) => {
-      for (const posting of page) if (!profiles.has(postingKey(posting))) profiles.set(postingKey(posting), searches[index].allProfiles ? "all" : searches[index].profileId);
-    });
-    const result = await evaluateAgentPostings(ordered, context, settings, (posting) => profiles.get(postingKey(posting)) ?? null);
-    result.found = pages.reduce((sum, page) => sum + page.length, 0);
-    result.skipped = result.found - result.fresh;
-    if (!result.fresh && result.found) result.message = "No new postings this time.";
-    // Pass two links newly created candidates to EVERY matching search,
-    // including overlaps whose duplicate posting was never scored separately.
-    for (let i = 0; i < pages.length; i++) await attributeAgentCandidates(searches[i], pages[i]);
-    const failures = results.filter((search) => search.error);
-    if (failures.length) result.message += ` ${failures.map((search) => `${search.searchName}: ${search.error}`).join(" ")}`;
-    // And how many the employer list kept out before anything was scored (#236).
-    result.message += employersNote(results);
-    await recordRunEnd(run, result.message, results);
-    // One message per scheduled run (E26-4); Run now and Positions' searches never send one.
-    if (!manual && !context.signal.aborted) await emit("agent.run.finished", await runSummary(results, freshPages));
-    return result;
-  } catch (error) {
-    await recordRunEnd(run, "The agent scan was interrupted. Try again.", results);
-    throw error;
+  const run = await reserveRun(
+    now,
+    manual,
+    planSlots(plan),
+    await lastKnownTimeZone(),
+    plan.map((entry) => ({ searchId: entry.search.id, portals: entry.portals })),
+  );
+  if (typeof run === "string") return { ...stopped(run), more: false };
+  return takeStep(run.at, manual, context, settings, requestNow);
+}
+
+/** Takes the next step of the open run at `at`, reading what's left from its record. */
+async function takeStep(at: string, manual: boolean, context: JobContext, settings: SettingsData, requestNow: () => Date): Promise<AgentScanResult> {
+  const run = (await loadSettings()).agentRuns.find((entry) => entry.at === at);
+  if (!run?.plan) return { ...stopped("The agent scan was interrupted. Try again."), more: false };
+  const searched = run.searches?.length ?? 0;
+  if (searched < run.plan.length) return searchStep(run, searched, context, requestNow);
+  if (!run.scoring) return startScoring(run);
+  return scoreStep(run, manual, context, settings);
+}
+
+/** One search of the plan: its portals asked, its postings kept, and the run's record written before the next step. */
+async function searchStep(run: AgentRun, index: number, context: JobContext, requestNow: () => Date): Promise<AgentScanResult> {
+  const plan = run.plan!;
+  const entry = plan[index];
+  const [search] = (await searchesOf([entry]));
+  if (!search) {
+    const result: AgentSearchRun = { searchId: entry.searchId, searchName: "Deleted search", found: 0, fresh: 0, error: "This search was deleted before the run reached it.", portals: [] };
+    await updateRun(run.at, (current) => ({ ...current, searches: [...(current.searches ?? []), result] }));
+    return counts(0, 0, 0, 0, `Skipped a search that was deleted.`, true);
   }
+  await context.step(plan.length === 1 ? "Searching for new postings" : `Searching ${search.name}`);
+  if (context.signal.aborted) return { ...stopped("The agent scan stopped early. It goes on at its next run."), more: false };
+  const config = await loadJobSearchConfig();
+  const portals = entry.portals as JobSource[];
+  // Kept as a search, so what it finds is in Positions, "Found by the agent · <name>" (E22-8).
+  const country = countryName(search.query.country);
+  const skipped = (id: JobSource, message: string): SearchPortal => ({ id, status: "skipped", found: 0, next: null, message });
+  // A search step begun and not finished (the run was cut off) reuses its posting search.
+  let postingSearchId = run.pendingSearch;
+  if (!postingSearchId) {
+    const asked: SearchPortal[] = [
+      ...portals.map((id): SearchPortal => ({ id, status: "waiting", found: 0, next: null, message: null })),
+      ...enabledPortals(config).filter((id) => !portals.includes(id)).map((id) => skipped(id, sourceCovers(id, search.query.country) ? (portalProblem(config, id) ?? "") : `${sourceInfo(id).name} doesn't cover ${country}.`)),
+    ];
+    const kept = await prisma.postingSearch.create({ data: { query: search.query, portals: asked, found: 0, agentSearchId: search.id, agentSearchName: search.name }, select: { id: true } });
+    postingSearchId = kept.id;
+    await updateRun(run.at, (current) => ({ ...current, pendingSearch: postingSearchId }));
+  }
+  // Each request counts before it's sent, failed ones too; first page only, the portals four at a time.
+  const offset = slotsBefore(plan.slice(0, index));
+  for (let index = 0; index < portals.length; index++) await recordSourceRequest(run, offset + index, requestNow());
+  if (portals.length > 0) await runPortals(postingSearchId, portals, { signal: context.signal });
+  if (context.signal.aborted) return { ...stopped("The agent scan stopped early. It goes on at its next run."), more: false };
+  const answered = portalsOf((await prisma.postingSearch.findUniqueOrThrow({ where: { id: postingSearchId }, select: { portals: true } })).portals);
+  const postings = await postingsOfSearch(postingSearchId);
+  const failed = answered.filter((portal) => portals.includes(portal.id as JobSource) && (portal.status === "failed" || portal.status === "skipped"));
+  const result: AgentSearchRun = {
+    searchId: search.id,
+    searchName: search.name,
+    found: postings.length,
+    fresh: 0,
+    error:
+      portals.length === 0
+        ? `None of the portals the agent uses lists jobs in ${country}.`
+        : failed.length > 0
+          ? failed.map((portal) => withName(portal.id, portal.message ?? "It didn't answer.")).join(" ")
+          : null,
+    postingSearchId,
+    portals: answered.map(({ id, status, found, message, employers }) => ({ id, status, found, message, ...(employers ? { employers } : {}) })),
+  };
+  // Pass one links already-kept, non-dismissed candidates before dedupe removes them from evaluation.
+  await attributeAgentCandidates(search, postings);
+  await updateRun(run.at, (current) => ({ ...current, pendingSearch: undefined, searches: [...(current.searches ?? []), result] }));
+  return counts(postings.length, 0, 0, 0, `Searched ${search.name}.`, true);
+}
+
+/** Each posting's profile: that of the first search that found it (E24-6), or every profile (E25-5). */
+function profilesOf(freshPages: readonly (readonly FoundPosting[])[], searches: readonly (SavedAgentSearch | undefined)[]) {
+  const profiles = new Map<string, string | null | "all">();
+  freshPages.forEach((page, index) => {
+    for (const posting of page) if (!profiles.has(postingKey(posting))) profiles.set(postingKey(posting), searches[index]?.allProfiles ? "all" : (searches[index]?.profileId ?? null));
+  });
+  return (posting: FoundPosting) => profiles.get(postingKey(posting)) ?? null;
+}
+
+/** What a run's postings are once every search is done: the new ones, in the order they're scored (E16-3). */
+async function orderedPostings(run: AgentRun) {
+  const scoring = run.scoring!;
+  const pages = await pagesOf(run.searches ?? []);
+  const freshPages = pages.map((page, index) => {
+    const keys = new Set(scoring.freshKeys[index] ?? []);
+    return page.filter((posting) => keys.has(postingKey(posting)));
+  });
+  const profileOf = profilesOf(freshPages, await searchesOf(run.plan!));
+  return { pages, freshPages, ordered: roundRobinPostings(freshPages), profileOf };
+}
+
+/**
+ * Which profiles each posting is scored against (E24-3, E24-6, E25-5), and
+ * the profile whose levels aren't chosen yet, if one is why postings wait.
+ */
+async function targetsFor(postings: readonly FoundPosting[], profileOf: (posting: FoundPosting) => string | null | "all") {
+  const all = await listProfiles();
+  const levelsWait = new Map<string, LevelsProblem | null>();
+  for (const { id } of all) levelsWait.set(id, await levelsProblem(id));
+  const asked = new Map<string | null | "all", string[]>();
+  for (const posting of postings) {
+    const wanted = profileOf(posting);
+    if (!asked.has(wanted)) asked.set(wanted, wanted === "all" ? all.map((profile) => profile.id) : [await profileIdOr(wanted)]);
+  }
+  const targetsOf = (posting: FoundPosting) => (asked.get(profileOf(posting)) ?? []).filter((id) => !levelsWait.get(id));
+  const blockedId = postings.flatMap((posting) => (targetsOf(posting).length === 0 ? (asked.get(profileOf(posting)) ?? []) : [])).find((id) => levelsWait.get(id));
+  const waiting = blockedId ? levelsWait.get(blockedId) : null;
+  return { targetsOf, blocked: waiting ? { name: waiting.name, message: waiting.message } : null };
+}
+
+/** Once every search is done: what's new to the agent, skipping what the user already has, and where scoring starts. */
+async function startScoring(run: AgentRun): Promise<AgentScanResult> {
+  const pages = await pagesOf(run.searches ?? []);
+  const freshPages: FoundPosting[][] = [];
+  for (const page of pages) freshPages.push(await newPostings(page));
+  // What the user already had in Positions waits under Skipped (E32-5), saying why.
+  await skipKnown(pages.flat());
+  const profileOf = profilesOf(freshPages, await searchesOf(run.plan!));
+  const { blocked } = await targetsFor(freshPages.flat(), profileOf);
+  const freshKeys = freshPages.map((page) => page.map(postingKey));
+  const fresh = freshPages.reduce((sum, page) => sum + page.length, 0);
+  const found = pages.reduce((sum, page) => sum + page.length, 0);
+  await updateRun(run.at, (current) => ({
+    ...current,
+    searches: (current.searches ?? []).map((result, index) => ({ ...result, fresh: freshPages[index]?.length ?? 0 })),
+    scoring: {
+      cursor: 0,
+      scored: 0,
+      queued: 0,
+      spent: 0,
+      kept: [],
+      freshKeys,
+      problem: blocked ? `${blocked.message} Choose them in Profile → Jobs it's for.` : null,
+      blocked,
+    },
+  }));
+  return counts(found, fresh, 0, 0, "Choosing the postings to score.", true);
+}
+
+/**
+ * One batch of scoring (E16-3, E25-5): the next postings in the run's order,
+ * until AGENT_SCORE_BATCH of them have needed the AI. Scores within
+ * agentMaxScores; past it, a posting is kept in the library unscored (E32-5).
+ * No source calls. A posting scored before keeps its score and costs nothing.
+ */
+async function scoreStep(run: AgentRun, manual: boolean, context: JobContext, settings: SettingsData): Promise<AgentScanResult> {
+  const { ordered, profileOf } = await orderedPostings(run);
+  const start = run.scoring!;
+  if (start.cursor >= ordered.length) return finishRun(run, manual, context, settings);
+  const { targetsOf } = await targetsFor(ordered, profileOf);
+  const fresh = new Set((await newPostings(ordered.slice(start.cursor))).map(postingKey));
+  const scoreKeyOf = (posting: Pick<FoundPosting, "source" | "externalId">, profileId: string) => `${postingKey(posting)}|${profileId}`;
+  const rest = ordered.slice(start.cursor).filter((posting) => fresh.has(postingKey(posting)) && targetsOf(posting).length > 0);
+  // Scores kept before, per profile (E25-5): they cost nothing again.
+  const known = new Map(
+    (await inBatches(rest, (batch) => prisma.postingScore.findMany({ where: { OR: batch.map(({ source, externalId }) => ({ source, externalId })) } }))).map((row) => [
+      scoreKeyOf(row, row.profileId),
+      { data: { score: row.score, reasons: stringsOf(row.reasons), redFlags: stringsOf(row.redFlags), breakdown: breakdownOf(row.breakdown) }, scoredWith: row.scoredWith },
+    ]),
+  );
+  // What this batch will ask the AI about, named as the step is (the progress a run shows).
+  const toScore = Math.min(AGENT_SCORE_BATCH, Math.max(0, settings.agentMaxScores - start.spent), rest.filter((posting) => targetsOf(posting).some((id) => !known.has(scoreKeyOf(posting, id)))).length);
+  await context.step(`Scoring ${toScore} ${toScore === 1 ? "posting" : "postings"}`);
+  const score = await loadPostingScorer();
+  const loaded = new Map<string, ScoringProfile>();
+  const profileData = async (id: string) => loaded.get(id) ?? loaded.set(id, await loadScoringProfile(id)).get(id)!;
+  let { scored, queued, spent, problem } = start;
+  const kept = [...start.kept];
+  const covers = agentCoversOf(settings);
+  let aiPostings = 0;
+  let cursor = start.cursor;
+  for (; cursor < ordered.length; cursor++) {
+    if (context.signal.aborted) break;
+    const posting = ordered[cursor];
+    if (!fresh.has(postingKey(posting))) continue;
+    const targets = targetsOf(posting);
+    // Waits for its profile's levels: left for a later run, as before.
+    if (targets.length === 0) continue;
+    const needsAi = targets.some((id) => !known.has(scoreKeyOf(posting, id)));
+    if (needsAi) {
+      if (aiPostings >= AGENT_SCORE_BATCH) break;
+      if (spent >= settings.agentMaxScores) {
+        await skipCandidates([posting], "budget");
+        continue;
+      }
+      spent += 1;
+      aiPostings += 1;
+    }
+    try {
+      // Each profile it's scored against; the candidate keeps the best.
+      let best: { data: PostingFit; scoredWith: string } | null = null;
+      for (const id of targets) {
+        const answer = known.get(scoreKeyOf(posting, id)) ?? (await score(posting, await profileData(id), context.signal));
+        if (context.signal.aborted) break;
+        // Positions shows it too (#208).
+        if (!known.has(scoreKeyOf(posting, id))) await saveScore(posting, answer.data, answer.scoredWith, id);
+        // The best coverage (E32-2), as Best fit orders it.
+        if (!best || byBestFit({ coverage: coverageOf(answer.data), at: 0 }, { coverage: coverageOf(best.data), at: 0 }) < 0) best = answer;
+      }
+      if (!best) continue;
+      const { data } = best;
+      // A source/model may finish after cancellation (notably a data wipe).
+      if (context.signal.aborted) break;
+      const candidate = await keepCandidate(posting, data);
+      kept.push(candidate.id);
+      scored += 1;
+      if (passes(coverageOf(data), covers)) queued += 1;
+    } catch (error) {
+      // Another run kept it first: it's seen either way.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") continue;
+      // One posting that fails doesn't stop the rest.
+      if (error instanceof AiError) problem = error.message;
+      else if (!context.signal.aborted) logServerError("job agent scoring", error);
+    }
+  }
+  // Written before the step returns, so the next one starts where this one stopped.
+  await updateRun(run.at, (current) => ({ ...current, scoring: { ...current.scoring!, cursor, scored, queued, spent, kept, problem } }));
+  const found = (run.searches ?? []).reduce((sum, result) => sum + result.found, 0);
+  return counts(found, ordered.length, scored, 0, `Scored ${scored} so far.`, !context.signal.aborted);
+}
+
+/**
+ * The run's last step: the drafts for the best of what it kept (#197, E26-6),
+ * the message the run ends with, and the one message a scheduled run sends.
+ */
+async function finishRun(run: AgentRun, manual: boolean, context: JobContext, settings: SettingsData): Promise<AgentScanResult> {
+  const scoring = run.scoring!;
+  const results = run.searches ?? [];
+  const searches = await searchesOf(run.plan!);
+  const pages = await pagesOf(results);
+  // Pass two links newly created candidates to EVERY matching search, including overlaps whose duplicate posting was never scored separately.
+  for (const [index, page] of pages.entries()) if (searches[index]) await attributeAgentCandidates(searches[index], page);
+  const freshPages = pages.map((page, index) => {
+    const keys = new Set(scoring.freshKeys[index] ?? []);
+    return page.filter((posting) => keys.has(postingKey(posting)));
+  });
+  const covers = agentCoversOf(settings);
+  // Auto-draft (#197, off by default): the best of this run's, one job each.
+  let drafted = 0;
+  if (settings.agentAutoDraft && settings.agentMaxDrafts > 0 && !context.signal.aborted) {
+    await context.step("Preparing drafts");
+    // Best fit first; one with no requirements is never drafted on its own (decided 17 November).
+    const best = (
+      await prisma.agentCandidate.findMany({
+        where: { id: { in: scoring.kept }, status: AgentCandidateStatus.SCORED, skipReason: null, requirements: { gt: 0 } },
+        select: { id: true, covered: true, requirements: true, mustMissing: true, createdAt: true },
+      })
+    )
+      .map((candidate) => ({ id: candidate.id, coverage: candidateCoverage(candidate), at: candidate.createdAt.getTime() }))
+      .filter((candidate) => passes(candidate.coverage, covers))
+      .sort(byBestFit)
+      .slice(0, settings.agentMaxDrafts);
+    // Drafts it prepares on its own say so when they're ready (E26-6).
+    for (const { id } of best) await startJob(agentDraftJob, { candidateId: id, auto: true }, { key: draftJobKey(id) });
+    drafted = best.length;
+  }
+  const found = pages.reduce((sum, page) => sum + page.length, 0);
+  // Unique postings: one found by two searches counts once, as the round-robin counts it.
+  const fresh = roundRobinPostings(freshPages).length;
+  const { scored, queued } = scoring;
+  const waiting = `${queued} new ${queued === 1 ? "posting is" : "postings are"} waiting for a look.`;
+  const scoredMessage =
+    scored === 0
+      ? (scoring.problem ?? "No postings could be scored this time.")
+      : queued === 0
+        ? `Scored ${scored} new ${scored === 1 ? "posting" : "postings"}; none ${coversLine(covers) ?? "covers enough of the requirements"}.`
+        : drafted > 0
+          ? `${waiting} Preparing ${drafted === 1 ? "a draft for the best one" : `drafts for the best ${drafted}`}.`
+          : waiting;
+  // Some were scored, but a profile's postings wait for its levels (E24-6).
+  const waitingFor = scored > 0 && scoring.blocked ? ` Postings found for “${scoring.blocked.name}” wait until its levels are chosen in Profile → Jobs it's for.` : "";
+  // Nothing new: the message says so, whatever was scored before.
+  let message = fresh === 0 ? (found === 0 ? "The search found no postings this time." : "No new postings this time.") : scoredMessage + waitingFor;
+  const failures = results.filter((search) => search.error);
+  if (failures.length) message += ` ${failures.map((search) => `${search.searchName}: ${search.error}`).join(" ")}`;
+  // And how many the employer list kept out before anything was scored (#236).
+  message += employersNote(results);
+  await recordRunEnd(run, message, results);
+  // One message per scheduled run (E26-4); Run now and Positions' searches never send one.
+  if (!manual && !context.signal.aborted) await emit("agent.run.finished", await runSummary(results, freshPages));
+  return counts(found, fresh, scored, drafted, message, false);
 }
 
 /**
@@ -330,127 +586,6 @@ export function roundRobinPostings(pages: readonly (readonly FoundPosting[])[]):
     }
   }
   return ordered;
-}
-
-/**
- * Evaluate one ordered collection with shared score/draft caps. No source
- * calls. One scored before (Score in Positions) keeps its score and costs
- * nothing; the rest are scored up to agentMaxScores, and those past it stay
- * in the library unscored.
- */
-async function evaluateAgentPostings(
-  postings: readonly FoundPosting[],
-  context: JobContext,
-  settings: SettingsData,
-  /** The profile a posting is scored with (E24-6): its search's, "all" for every profile (E25-5); the first when none is given. */
-  profileOf: (posting: FoundPosting) => string | null | "all" = () => null,
-): Promise<AgentScanResult> {
-  const fresh = await newPostings(postings);
-  const counts = { found: postings.length, fresh: fresh.length, skipped: postings.length - fresh.length, drafted: 0 };
-  // The queue's cut-off (E32-2).
-  const covers = agentCoversOf(settings);
-  if (fresh.length === 0) return { ...counts, scored: 0, message: postings.length === 0 ? "The search found no postings this time." : "No new postings this time." };
-
-  // Scores kept before, per profile (E25-5): they cost nothing again.
-  const scoreKey = (posting: Pick<FoundPosting, "source" | "externalId">, profileId: string) => `${postingKey(posting)}|${profileId}`;
-  const known = new Map(
-    (await inBatches(fresh, (batch) => prisma.postingScore.findMany({ where: { OR: batch.map(({ source, externalId }) => ({ source, externalId })) } }))).map((row) => [
-      scoreKey(row, row.profileId),
-      { data: { score: row.score, reasons: stringsOf(row.reasons), redFlags: stringsOf(row.redFlags), breakdown: breakdownOf(row.breakdown) }, scoredWith: row.scoredWith },
-    ]),
-  );
-  // Each profile, read once: its levels must be chosen before anything is scored with it (E24-3), and nothing guesses them.
-  const all = await listProfiles();
-  const levelsWait = new Map<string, LevelsProblem | null>();
-  for (const { id } of all) levelsWait.set(id, await levelsProblem(id));
-  const asked = new Map<string | null, string[]>();
-  for (const posting of fresh) {
-    const wanted = profileOf(posting);
-    if (!asked.has(wanted)) asked.set(wanted, wanted === "all" ? all.map((profile) => profile.id) : [await profileIdOr(wanted)]);
-  }
-  /** The profiles a posting is scored against: those asked for whose levels are chosen. */
-  const targetsOf = (posting: FoundPosting) => asked.get(profileOf(posting))!.filter((id) => !levelsWait.get(id));
-  const unscored = fresh.filter((posting) => targetsOf(posting).some((id) => !known.has(scoreKey(posting, id))));
-  // The cap counts postings, whatever number of profiles each is scored against (M1c).
-  const toScore = new Set(unscored.slice(0, settings.agentMaxScores));
-  const evaluated = fresh.filter((posting) => targetsOf(posting).length > 0 && (toScore.has(posting) || targetsOf(posting).every((id) => known.has(scoreKey(posting, id)))));
-  await context.step(`Scoring ${toScore.size} ${toScore.size === 1 ? "posting" : "postings"}`);
-  const score = await loadPostingScorer();
-  const loaded = new Map<string, ScoringProfile>();
-  const profileData = async (id: string) => loaded.get(id) ?? loaded.set(id, await loadScoringProfile(id)).get(id)!;
-  let scored = 0;
-  let queued = 0;
-  const kept: string[] = [];
-  // A profile whose postings wait for its levels: the first asked for and left out.
-  const blockedId = fresh.flatMap((posting) => (targetsOf(posting).length === 0 ? asked.get(profileOf(posting))! : [])).find((id) => levelsWait.get(id));
-  const blocked = blockedId ? levelsWait.get(blockedId)! : null;
-  let problem: string | null = blocked ? `${blocked.message} Choose them in Profile → Jobs it's for.` : null;
-  for (const posting of evaluated) {
-    if (context.signal.aborted) break;
-    try {
-      // Each profile it's scored against; the candidate keeps the best.
-      let best: { data: PostingFit; scoredWith: string } | null = null;
-      for (const id of targetsOf(posting)) {
-        const answer = known.get(scoreKey(posting, id)) ?? (await score(posting, await profileData(id), context.signal));
-        if (context.signal.aborted) break;
-        // Positions shows it too (#208).
-        if (!known.has(scoreKey(posting, id))) await saveScore(posting, answer.data, answer.scoredWith, id);
-        // The best coverage (E32-2), as Best fit orders it.
-        if (!best || byBestFit({ coverage: coverageOf(answer.data), at: 0 }, { coverage: coverageOf(best.data), at: 0 }) < 0) best = answer;
-      }
-      if (!best) continue;
-      const { data } = best;
-      // A source/model may finish after cancellation (notably a data wipe).
-      // Respect cancellation before writing, but this is not an atomic fence
-      // against imports/wipes; that needs the broader background-job lifecycle.
-      if (context.signal.aborted) break;
-      const candidate = await keepCandidate(posting, data);
-      kept.push(candidate.id);
-      scored += 1;
-      if (passes(coverageOf(data), covers)) queued += 1;
-    } catch (error) {
-      // Another run kept it first: it's seen either way.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") continue;
-      // One posting that fails doesn't stop the rest.
-      if (error instanceof AiError) problem = error.message;
-      else if (!context.signal.aborted) logServerError("job agent scoring", error);
-    }
-  }
-
-  // What the scoring limit left out waits under Skipped (E32-5), still new to a later run.
-  if (!context.signal.aborted) await skipCandidates(fresh.filter((posting) => targetsOf(posting).length > 0 && !evaluated.includes(posting)), "budget");
-
-  // Auto-draft (#197, off by default): the best of this run's, one job each.
-  let drafted = 0;
-  if (settings.agentAutoDraft && settings.agentMaxDrafts > 0 && !context.signal.aborted) {
-    // Best fit first; one with no requirements is never drafted on its own (decided 17 November).
-    const best = (
-      await prisma.agentCandidate.findMany({
-        where: { id: { in: kept }, status: AgentCandidateStatus.SCORED, skipReason: null, requirements: { gt: 0 } },
-        select: { id: true, covered: true, requirements: true, mustMissing: true, createdAt: true },
-      })
-    )
-      .map((candidate) => ({ id: candidate.id, coverage: candidateCoverage(candidate), at: candidate.createdAt.getTime() }))
-      .filter((candidate) => passes(candidate.coverage, covers))
-      .sort(byBestFit)
-      .slice(0, settings.agentMaxDrafts);
-    // Drafts it prepares on its own say so when they're ready (E26-6).
-    for (const { id } of best) await startJob(agentDraftJob, { candidateId: id, auto: true }, { key: draftJobKey(id) });
-    drafted = best.length;
-  }
-
-  const waiting = `${queued} new ${queued === 1 ? "posting is" : "postings are"} waiting for a look.`;
-  const message =
-    scored === 0
-      ? (problem ?? "No postings could be scored this time.")
-      : queued === 0
-        ? `Scored ${scored} new ${scored === 1 ? "posting" : "postings"}; none ${coversLine(covers) ?? "covers enough of the requirements"}.`
-        : drafted > 0
-          ? `${waiting} Preparing ${drafted === 1 ? "a draft for the best one" : `drafts for the best ${drafted}`}.`
-          : waiting;
-  // Some were scored, but a profile's postings wait for its levels (E24-6).
-  const waitingFor = scored > 0 && blocked ? ` Postings found for “${blocked.name}” wait until its levels are chosen in Profile → Jobs it's for.` : "";
-  return { ...counts, scored, drafted, message: message + waitingFor };
 }
 
 /**
