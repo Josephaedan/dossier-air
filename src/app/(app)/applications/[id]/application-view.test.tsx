@@ -758,6 +758,9 @@ describe("an entry's skills and its place in its section (E36-6)", () => {
   });
 
   it("moves a role up and down among the roles with the arrows, shown at once", async () => {
+    // Saves stay pending, so the moved order is what's shown, not the order the props had (until the page reloads).
+    const pending = () => new Promise<never>(() => {});
+    vi.mocked(moveUnit).mockImplementationOnce(pending).mockImplementationOnce(pending);
     const user = userEvent.setup();
     render(<ApplicationView {...props} />);
     const roles = () => [...screen.getByRole("article", { name: "Resume" }).querySelectorAll('[data-unit^="experience:"]')].map((role) => role.getAttribute("data-unit"));
@@ -769,9 +772,11 @@ describe("an entry's skills and its place in its section (E36-6)", () => {
     await user.click(within(top).getByRole("button", { name: "Move “Northwind Logistics role” down" }));
     expect(moveUnit).toHaveBeenLastCalledWith({ id: "app-1", document: "RESUME", unitId: `experience:${first.id}`, before: `experience:${third.id}` });
     expect(screen.getByText("“Northwind Logistics role” moved to position 2 of 3.")).toBeInTheDocument();
+    expect(roles()).toEqual([second, first, third].map((role) => `experience:${role.id}`));
 
     await user.click(within(screen.getByRole("group", { name: "Studio Brik role" })).getByRole("button", { name: "Move “Studio Brik role” up" }));
-    expect(moveUnit).toHaveBeenLastCalledWith({ id: "app-1", document: "RESUME", unitId: `experience:${third.id}`, before: `experience:${second.id}` });
+    expect(moveUnit).toHaveBeenLastCalledWith({ id: "app-1", document: "RESUME", unitId: `experience:${third.id}`, before: `experience:${first.id}` });
+    expect(roles()).toEqual([second, third, first].map((role) => `experience:${role.id}`));
   });
 
   it("has a handle to drag an entry by, and neither arrows nor handle on a part that's alone in its section", () => {
