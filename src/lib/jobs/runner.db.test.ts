@@ -4,7 +4,7 @@ import { z } from "zod";
 import { AiError } from "@/lib/ai/errors";
 import { createTestClient, resetDatabase } from "@/test/db";
 
-import { cancelApplicationJobs, cancelJob, defineJob, getJob, recoverInterruptedJobs, retryJob, startJob, subscribeJob } from "./runner";
+import { cancelApplicationJobs, cancelJob, defineJob, getJob, recoverInterruptedJobs, retryJob, startJob } from "./runner";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 vi.mock("@/lib/prisma", async () => {
@@ -84,13 +84,10 @@ afterAll(() => prisma().$disconnect());
 
 describe("the job runner", () => {
   it("runs a job in the background with named steps and keeps its result (E6-7)", async () => {
-    const seen: string[] = [];
     const id = await startJob(gated, { name: "Jane", fail: "no" }, { key: "application:1" });
-    const stop = subscribeJob(id, (job) => seen.push(`${job.status}${job.step ? ` · ${job.step}` : ""}`));
-    await eventually(async () => expect(seen).toContain("RUNNING · Waiting"));
+    await eventually(async () => expect(await getJob(id)).toMatchObject({ status: "RUNNING", step: "Waiting" }));
     await release("Jane");
-    await eventually(async () => expect(seen.at(-1)).toBe("DONE · Greeting"));
-    stop();
+    await eventually(async () => expect(await getJob(id)).toMatchObject({ status: "DONE", step: "Greeting" }));
     expect(await getJob(id)).toMatchObject({ step: "Greeting", error: null, result: { greeting: "Hello, Jane" } });
     const row = await prisma().job.findUniqueOrThrow({ where: { id } });
     expect(row).toMatchObject({ type: "test-gated", key: "application:1", input: { name: "Jane", fail: "no" } });
@@ -198,16 +195,14 @@ describe("the job runner", () => {
     expect(await getJob(id)).toMatchObject({ status: "FAILED", error: "Cancelled." });
   });
 
-  it("follows a job's progress from another instance, through its row (A6a)", async () => {
+  it("reads a job's progress from another instance, through its row (A6a)", async () => {
     const id = await startJob(gated, { name: "Followed", fail: "no" });
     await eventually(async () => (await status(id)).toBe("RUNNING"));
     vi.resetModules();
     const another = await import("./runner");
-    const seen: string[] = [];
-    const stop = another.subscribeJob(id, (job) => seen.push(job.status));
+    expect(await another.getJob(id)).toMatchObject({ status: "RUNNING" });
     await release("Followed");
-    await eventually(async () => expect(seen.at(-1)).toBe("DONE"));
-    stop();
+    await eventually(async () => expect((await another.getJob(id))?.status).toBe("DONE"));
   });
 
   it("runs up to three jobs at once, with a hosted provider, and queues the fourth (ADR-0005)", async () => {

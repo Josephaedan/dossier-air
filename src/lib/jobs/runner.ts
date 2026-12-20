@@ -62,11 +62,8 @@ const JOB_MESSAGES = {
 
 /** Jobs at once, whichever hosted provider (ADR-0005). */
 const HOSTED_CONCURRENCY = 3;
-/** How often a job waiting for a free slot looks again, and a follower reads the row. */
+/** How often a job waiting for a free slot looks again. */
 const WAIT_MS = 200;
-const FOLLOW_MS = 500;
-
-type Listener = (job: JobView) => void;
 
 type RunnerState = {
   definitions: Map<string, JobDefinition<unknown, unknown>>;
@@ -106,10 +103,6 @@ export async function findUnfinishedJobs(key: string): Promise<{ id: string; typ
     orderBy: { createdAt: "asc" },
     select: { id: true, type: true, input: true },
   });
-}
-
-export function isFinished(job: Pick<JobView, "status">): boolean {
-  return job.status === JobStatus.DONE || job.status === JobStatus.FAILED;
 }
 
 /**
@@ -177,36 +170,6 @@ export async function cancelApplicationJobs(applicationId: string): Promise<void
     select: { id: true },
   });
   for (const job of unfinished) await cancelJob(job.id);
-}
-
-/** Calls `listener` with the job's state whenever it changes, until it's finished; returns how to stop. Reads the row, so any instance can follow it. */
-export function subscribeJob(id: string, listener: Listener): () => void {
-  let stopped = false;
-  let last: string | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const stop = () => {
-    stopped = true;
-    clearTimeout(timer);
-  };
-  const check = async (): Promise<void> => {
-    try {
-      const job = await getJob(id);
-      if (stopped) return;
-      // Gone (deleted, or its application with it): nothing more will come.
-      if (!job) return stop();
-      const json = JSON.stringify(job);
-      if (json !== last) {
-        last = json;
-        listener(job);
-      }
-      if (isFinished(job)) return stop();
-    } catch {
-      // Offline for a moment: try again.
-    }
-    if (!stopped) timer = setTimeout(check, FOLLOW_MS);
-  };
-  void check();
-  return stop;
 }
 
 /** Ends a job's row, unless it was ended meanwhile (cancelled, or deleted with its application). */
