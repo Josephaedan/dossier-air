@@ -54,7 +54,7 @@ export function Sidebar({
       brand={
         <>
           <BrandMark className="size-[30px]" />
-          <span className="font-serif text-[22px] leading-none font-medium tracking-[-0.01em] group-data-collapsed/sidebar:hidden">Dossier</span>
+          <span className="font-serif text-[22px] leading-none font-medium tracking-[-0.01em] group-data-collapsed/sidebar:hidden">Dossier Air</span>
         </>
       }
     >

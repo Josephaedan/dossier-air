@@ -19,7 +19,7 @@ beforeEach(() => resetDatabase(prisma()));
 afterAll(() => prisma().$disconnect());
 
 describe("changed guidance (E39-2)", () => {
-  it("is a setting, one set for the install, with the version of Dossier's own text it was made from", async () => {
+  it("is a setting, one set for the install, with the version of Dossier Air's own text it was made from", async () => {
     expect(await saveGuidance("write-cover-letter", "  Two short paragraphs, no more.  ")).toBe(true);
     expect(await saveGuidance("house-style", "British spelling.")).toBe(true);
     expect((await loadSettings()).guidance).toEqual({
@@ -47,7 +47,7 @@ describe("changed guidance (E39-2)", () => {
     expect(await saveGuidance("write-email", "x".repeat(GUIDANCE_MAX))).toBe(true);
   });
 
-  it("goes back to Dossier's own for a text that's empty or says the same, and with Restore default", async () => {
+  it("goes back to Dossier Air's own for a text that's empty or says the same, and with Restore default", async () => {
     await saveGuidance("daily-note", "Three words at most.");
     expect(await saveGuidance("daily-note", "   ")).toBe(false);
     expect((await loadSettings()).guidance).toEqual({});

@@ -332,7 +332,7 @@ describe("errors", () => {
     expect(jobSearchError("country", "ADZUNA", { country: "jp" }).message).toBe(
       "Adzuna doesn't list jobs in Japan. Choose another country, or another source in Settings → Job search.",
     );
-    expect(jobSearchError("changed", "ADZUNA").message).toBe("Adzuna answered in a way Dossier doesn't understand; its service may have changed. Try again later.");
+    expect(jobSearchError("changed", "ADZUNA").message).toBe("Adzuna answered in a way Dossier Air doesn't understand; its service may have changed. Try again later.");
     expect(jobSearchError("key", "JSEARCH", { detail: "HTTP 401" }).detail).toBe("JSEARCH: HTTP 401");
   });
 });

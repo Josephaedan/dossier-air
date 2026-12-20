@@ -4,7 +4,6 @@ import { AgentCandidateStatus } from "@/generated/prisma/enums";
 import { addDays, dayOf } from "@/lib/calendar-view";
 import { zonedTime } from "@/lib/google/slots";
 import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
-import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 import type { AgentRun } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
@@ -14,11 +13,12 @@ import { AGENT_JOB_KEY, agentScanJob } from "./jobs";
 import { agentSlots } from "./run";
 import { nextSourceBudgetAt, runLimitProblem } from "./runs";
 
-// The job agent's daily run (E16-4): a timer in this process, like the
-// nightly backups and the inbox check, so it's only right with one instance.
-// Every 15 minutes it starts the day's run once the chosen hour has come, in
-// the user's time zone, not the server's (usually UTC in Docker).
+// The job agent's daily run (E16-4). The schedule endpoint calls it every
+// 15 minutes or so (ADR-0003): it starts the day's run once the chosen hour
+// has come, in the Owner's time zone, not the server's (usually UTC in Docker).
+// Calls after that, today, start nothing.
 
+/** How often the endpoint is called, at most: the next check rounds up to it. */
 const EVERY_MS = 15 * 60 * 1000;
 
 /** The moment the run is due on `day`, at `hour` in `timeZone`. */
@@ -75,34 +75,12 @@ export async function resetInterruptedDrafts(): Promise<number> {
   return count;
 }
 
-const globalForAgent = globalThis as unknown as {
-  agentTimer?: ReturnType<typeof setInterval>;
-  agentBudgetTimer?: ReturnType<typeof setTimeout>;
-};
-
-/** Wake at quota expiry too: a run starting seconds after yesterday's tick
- * must not push every subsequent daily run another 15 minutes later.
+/**
+ * The schedule endpoint's work for the job agent: starts the day's run when
+ * it's due, after putting back any candidate a restart left drafting with no
+ * job to finish it. Nothing while a run is under way.
  */
-export async function checkAgentSchedule(): Promise<void> {
-  await startDueRun();
-  if (globalForAgent.agentBudgetTimer) clearTimeout(globalForAgent.agentBudgetTimer);
-  const now = new Date();
-  const settings = await loadSettings();
-  if (!settings.agentEnabled || !scheduledRunDue(now, settings.agentHour, await lastKnownTimeZone(), settings.agentRuns)) return;
-  const wait = nextSourceBudgetAt(settings.agentRuns, now, await agentSlots()).getTime() - now.getTime();
-  if (wait > 0 && wait <= EVERY_MS) {
-    globalForAgent.agentBudgetTimer = setTimeout(() => void checkAgentSchedule().catch((error: unknown) => logServerError("job agent schedule", error)), wait);
-    globalForAgent.agentBudgetTimer.unref?.();
-  }
-}
-
-/** Starts the timer, once per process (dev reloads keep the one they have). */
-export function startAgentSchedule(): void {
-  if (globalForAgent.agentTimer) return;
-  void resetInterruptedDrafts().catch((error: unknown) => logServerError("job agent", error));
-  const check = () => void checkAgentSchedule().catch((error: unknown) => logServerError("job agent schedule", error));
-  globalForAgent.agentTimer = setInterval(check, EVERY_MS);
-  // Don't keep the process alive just for this.
-  globalForAgent.agentTimer.unref?.();
-  check();
+export async function runJobAgentCheck(now = new Date()): Promise<string | null> {
+  if ((await findUnfinishedJobs(AGENT_JOB_KEY)).length === 0) await resetInterruptedDrafts();
+  return startDueRun(now);
 }

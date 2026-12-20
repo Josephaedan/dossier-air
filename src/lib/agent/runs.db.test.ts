@@ -1,10 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { startJob } from "@/lib/jobs/runner";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { nextSourceBudgetAt, recordRunEnd, recordSourceRequest, reserveRun, runLimitProblem, sourceRequestsInPastDay } from "./runs";
-import { checkAgentSchedule, nextAgentRun, startDueRun } from "./schedule";
+import { nextAgentRun, runJobAgentCheck, startDueRun } from "./schedule";
 import { saveAgentSearch } from "./searches";
 import { EMPTY_QUERY } from "@/lib/job-search/search";
 
@@ -93,22 +94,24 @@ describe("durable source-request budget", () => {
     expect(await startDueRun(tomorrow)).toBe("scheduled");
   });
 
-  it("wakes at budget expiry seconds after a daily tick, rather than drifting another 15 minutes", async () => {
+  it("starts the day's run once, however often the endpoint is called (ADR-0003)", async () => {
     await saveAgentSearch({ name: "Search", query: { ...EMPTY_QUERY, keywords: "Designer", country: "nl" }, sort: 0, enabled: true });
-    await saveSettings({ agentEnabled: true, agentHour: 7, portals: FREEHIRE_ON, agentRuns: [{ at: new Date(now.getTime() - day + 5_000).toISOString(), sourceRequests: 3, manual: false, message: "Finished" }] });
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
-    const timer = vi.spyOn(globalThis, "setTimeout");
-    try {
-      const runs = (await loadSettings()).agentRuns;
-      expect(nextAgentRun(now, 7, "UTC", runs, slots(1, "FREEHIRE"))).toEqual(new Date(now.getTime() + 5_000));
-      await checkAgentSchedule();
-      expect(timer).toHaveBeenCalledWith(expect.any(Function), 5_000);
-    } finally {
-      for (const result of timer.mock.results) if (result.type === "return") clearTimeout(result.value);
-      timer.mockRestore();
-      vi.useRealTimers();
-    }
+    await saveSettings({ agentEnabled: true, agentHour: 7, portals: FREEHIRE_ON });
+    // The runner queues a job row for the run; a call while it's unfinished starts nothing.
+    vi.mocked(startJob).mockClear();
+    vi.mocked(startJob).mockImplementationOnce(async (_definition, _input, options) => {
+      const job = await prisma().job.create({ data: { type: "agent-scan", key: options?.key, input: {} } });
+      return job.id;
+    });
+    expect(await runJobAgentCheck(now)).toEqual(expect.any(String));
+    expect(await runJobAgentCheck(new Date(now.getTime() + 60_000))).toBeNull();
+    expect(startJob).toHaveBeenCalledTimes(1);
+    // The run that started reserves its requests when it runs; a call after that starts nothing more today.
+    const run = await reserveRun(now, false, slots(1, "FREEHIRE"));
+    if (typeof run === "string") throw new Error(run);
+    await recordRunEnd(run, "Finished");
+    expect(await runJobAgentCheck(new Date(now.getTime() + 120_000))).toBeNull();
+    expect(startJob).toHaveBeenCalledTimes(1);
   });
 
   it("counts each portal's requests apart (E22-8)", async () => {

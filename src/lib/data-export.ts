@@ -45,6 +45,8 @@ export const INSTALL_SETTINGS: readonly string[] = [
   // When Startups was last opened and what its last refresh found (#222).
   "startupsViewedAt",
   "startupsLastRefresh",
+  // When the last nightly backup was written (E10-7): this install's schedule, not data.
+  "lastNightlyBackup",
   // The AI connection test's last result (E34-1): this server's, against its own provider.
   "aiTest",
   // When scoring last couldn't reach its model (E37-2): this server's trouble, not the data's.

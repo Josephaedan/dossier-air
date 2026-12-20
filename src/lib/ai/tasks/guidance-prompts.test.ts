@@ -78,7 +78,7 @@ describe("the ten writing prompts, in two parts (E39-1)", () => {
     expect(system.indexOf(FORMATS[task])).toBeLessThan(system.indexOf("How to write it:"));
   });
 
-  it.each(WRITING_TASKS)("%s: changed guidance takes the place of Dossier's, and the format stays", async (task) => {
+  it.each(WRITING_TASKS)("%s: changed guidance takes the place of Dossier Air's, and the format stays", async (task) => {
     const system = await RUN[task](using({ [task]: "  Write it as a haiku.  " }));
     expect(system).toContain("How to write it:\nWrite it as a haiku.");
     expect(system).not.toContain(GUIDANCE[task].text);
@@ -146,7 +146,7 @@ describe("what wrote it (E39-4)", () => {
   const letterWith = async (guidance: Guidance | undefined, tone: "WARM" | "FORMAL" = "WARM") =>
     (await writeCoverLetter(new MockProvider({ reply: () => letterAnswer }), { ...common, match: null, tone }, { ...options, guidance })).promptVersion;
 
-  it("is the prompt's version, as ever, while the guidance is Dossier's own", async () => {
+  it("is the prompt's version, as ever, while the guidance is Dossier Air's own", async () => {
     expect(await letterWith(undefined)).toMatch(/^write-cover-letter@\d+$/);
     expect(await letterWith({})).toMatch(/^write-cover-letter@\d+$/);
     // A text that says what Dossier's says, or nothing, is no change.

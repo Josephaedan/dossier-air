@@ -13,7 +13,7 @@ import { WIKI, type Instruction } from "./instructions";
 export type AiPriority = "simple" | "writing" | "cost" | "other";
 
 export const AI_PRIORITIES: readonly { value: AiPriority; name: string; description: string }[] = [
-  { value: "simple", name: "One key for many models", description: "Vercel's AI Gateway: one key reaches models from many companies, and you pay Vercel for what you use. Dossier's default." },
+  { value: "simple", name: "One key for many models", description: "Vercel's AI Gateway: one key reaches models from many companies, and you pay Vercel for what you use. Dossier Air's default." },
   { value: "writing", name: "Best writing", description: "The best-known AI companies. You buy a little credit, and pay for what you use." },
   { value: "cost", name: "Lowest cost", description: "Smaller models from Google and Mistral that cost less. You buy a little credit, and pay for what you use." },
   { value: "other", name: "Something else", description: "OpenRouter, which reaches many companies' models with one key, or an AI server you already have." },
@@ -47,7 +47,7 @@ export const AI_CHOICES: readonly AiChoice[] = [
     id: "ai-gateway",
     priority: "simple",
     name: "Vercel AI Gateway",
-    about: "Models from many companies behind one key, billed by Vercel. Dossier's default.",
+    about: "Models from many companies behind one key, billed by Vercel. Dossier Air's default.",
     provider: AiProvider.AI_GATEWAY,
     baseUrl: "https://ai-gateway.vercel.sh/v1",
     models: ["anthropic/claude-sonnet-5-5", "openai/gpt-6.1-terra", "google/gemini-3.8-flash"],
@@ -152,12 +152,12 @@ export const AI_CHOICES: readonly AiChoice[] = [
     id: "openrouter",
     priority: "other",
     name: "OpenRouter",
-    about: "One key for many companies' models. Dossier starts on an OpenAI model.",
+    about: "One key for many companies' models. Dossier Air starts on an OpenAI model.",
     provider: AiProvider.OPENAI,
     baseUrl: "https://openrouter.ai/api/v1",
     models: ["openai/gpt-6.1-terra", "google/gemini-3.8-flash"],
     cost: "You buy credit first, at least $5, plus OpenRouter's fee of about 5.5%.",
-    data: "Your profile without your contact details, and the postings you add, go to OpenRouter and on to the model's company. Dossier asks OpenRouter to skip companies that train on what they're sent.",
+    data: "Your profile without your contact details, and the postings you add, go to OpenRouter and on to the model's company. Dossier Air asks OpenRouter to skip companies that train on what they're sent.",
     steps: [
       { text: "Sign up or sign in on OpenRouter.", link: { href: "https://openrouter.ai/", label: "OpenRouter" } },
       { text: "Buy at least $5 of credit.", link: { href: "https://openrouter.ai/settings/credits", label: "OpenRouter's credits" } },

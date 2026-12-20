@@ -71,7 +71,7 @@ export function PersonalTokens({ initial }: { initial: PersonalTokenView[] }) {
         <p className="text-sm text-pretty text-muted">
           For a script, or an app that can&apos;t sign in the way Claude does. It sends the token to the address above with each request, as{" "}
           <code className="font-mono text-label">Authorization: Bearer</code> and the token. A read-only token can use only the tools that read. Each token is
-          shown once, and Dossier keeps only a hash of it.
+          shown once, and Dossier Air keeps only a hash of it.
         </p>
       </div>
 
@@ -147,7 +147,7 @@ export function PersonalTokens({ initial }: { initial: PersonalTokenView[] }) {
           if (!open) setRevoking(null);
         }}
         title={`Revoke “${revoking?.name ?? ""}”?`}
-        description="Whatever uses it can't connect to Dossier with it any more. A revoked token can't be brought back: make a new one instead."
+        description="Whatever uses it can't connect to Dossier Air with it any more. A revoked token can't be brought back: make a new one instead."
         confirmLabel="Revoke token"
         onConfirm={() => {
           if (revoking) void revoke(revoking);

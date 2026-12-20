@@ -12,13 +12,13 @@ const on = (note: string, state = note, meta = ""): SectionStatus => ({ tone: "o
 const status: SettingsStatus = {
   ai: on("Anthropic · claude-sonnet-5-5", "Anthropic · claude-sonnet-5-5 · tested 1.4 s", "Your profile leaves the server when it writes"),
   documents: on("A4 · English"),
-  prompts: on("Dossier's own"),
+  prompts: on("Dossier Air's own"),
   scoring: on("Your AI model"),
   jobs: { tone: "look", state: "1 of 2 portals working. Adzuna has failed since 12 Nov.", meta: "JSearch", note: "Adzuna stopped working", problem: { summary: "Adzuna has failed since 12 Nov", fix: "Fix Adzuna" } },
   agent: on("On · daily at 07:00"),
   google: on("Gmail and Calendar"),
   notifications: on("1 channel"),
-  connector: { tone: "off", state: "Use Dossier from Claude and other MCP apps", meta: "Off", note: "Off", problem: null },
+  connector: { tone: "off", state: "Use Dossier Air from Claude and other MCP apps", meta: "Off", note: "Off", problem: null },
   data: on("Backed up today at 02:00"),
   about: { tone: "look", state: "You have 1.15.0 · 1.16.0 is out", meta: "PostgreSQL · 11 applications", note: "1.16.0 is out", problem: { summary: "Dossier 1.16.0 is out", fix: "See what's new" } },
 };
@@ -66,7 +66,7 @@ describe("SettingsOverview (E34-2)", () => {
     expect(within(writing).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "AI provider On Anthropic · claude-sonnet-5-5 · tested 1.4 s Your profile leaves the server when it writes",
       "Documents On A4 · English ",
-      "Prompts On Dossier's own ",
+      "Prompts On Dossier Air's own ",
       "Scoring On Your AI model ",
     ]);
     expect(within(writing).getByRole("link", { name: /^AI provider/ })).toHaveAttribute("href", "/settings?section=ai");

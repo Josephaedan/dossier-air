@@ -68,9 +68,10 @@ function pass(request: NextRequest): NextResponse {
 
 export const config = {
   matcher: [
-    // Everything except the health check, Next.js' own assets (scripts,
-    // styles, fonts, images), the dev server's hot-reload socket and public
-    // files.
-    "/((?!api/health(?:/|$)|_next/static/|_next/image|_next/hmr|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)",
+    // Everything except the health check, the schedule endpoints (they check
+    // the CRON_SECRET themselves, with no session: ADR-0003), Next.js' own
+    // assets (scripts, styles, fonts, images), the dev server's hot-reload
+    // socket and public files.
+    "/((?!api/health(?:/|$)|api/schedule/|_next/static/|_next/image|_next/hmr|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)",
   ],
 };

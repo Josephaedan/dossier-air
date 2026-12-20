@@ -9,7 +9,7 @@ import { importExport, parseExport } from "@/lib/data-import";
 import { EMPTY_QUERY } from "@/lib/job-search/search";
 import { createTestClient, resetDatabase } from "@/test/db";
 
-import { catchUpBackup, lastNightlyBackup, nextRun, pruneBackups, runNightlyBackup } from "./backup-schedule";
+import { backupDue, lastNightlyBackup, pruneBackups, runDueNightlyBackup, runNightlyBackup } from "./backup-schedule";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 vi.mock("@/lib/prisma", async () => {
@@ -37,10 +37,35 @@ afterAll(async () => {
 });
 
 describe("nightly backups (E10-7)", () => {
-  it("run at the next 03:00", () => {
-    expect(nextRun(new Date(2026, 8, 28, 1, 30))).toEqual(new Date(2026, 8, 28, 3, 0));
-    expect(nextRun(new Date(2026, 8, 28, 3, 0))).toEqual(new Date(2026, 8, 29, 3, 0));
-    expect(nextRun(new Date(2026, 8, 28, 22, 0))).toEqual(new Date(2026, 8, 29, 3, 0));
+  it("is due once a night, in the Owner's time zone, when the last one is from an earlier day there", () => {
+    const amsterdam = "Europe/Amsterdam";
+    const at = (iso: string) => new Date(iso);
+    // 03:30 in Amsterdam (CEST, UTC+2) on 28 September 2026.
+    expect(backupDue(at("2026-09-28T01:30:00Z"), amsterdam, null)).toBe(true);
+    // Mid-afternoon, two hours after the last: not night, and not a day yet.
+    expect(backupDue(at("2026-09-28T12:00:00Z"), amsterdam, at("2026-09-28T10:00:00Z"))).toBe(false);
+    // Already written on this Amsterdam day: not again tonight.
+    expect(backupDue(at("2026-09-28T01:45:00Z"), amsterdam, at("2026-09-28T01:30:00Z"))).toBe(false);
+    // Yesterday's, written at 22:30 there: due again.
+    expect(backupDue(at("2026-09-28T01:30:00Z"), amsterdam, at("2026-09-27T20:30:00Z"))).toBe(true);
+    // A day after the last, even in the afternoon, when the calls never come at night.
+    expect(backupDue(at("2026-09-28T12:00:00Z"), amsterdam, at("2026-09-27T11:00:00Z"))).toBe(true);
+  });
+
+  it("writes one a day from a once-a-day call at 02:00 UTC, which is the evening before in Los Angeles", async () => {
+    await saveSettings({ nightlyBackup: true, timeZone: "America/Los_Angeles" });
+    expect(await runDueNightlyBackup(new Date("2026-09-28T02:00:00Z"))).toBe("written");
+    expect(await runDueNightlyBackup(new Date("2026-09-29T02:00:00Z"))).toBe("written");
+    expect(await runDueNightlyBackup(new Date("2026-09-29T02:00:05Z"))).toBe("not-due");
+    expect(await backups()).toHaveLength(2);
+  });
+
+  it("writes one backup however often it's called, even when the backups folder is emptied between calls", async () => {
+    await saveSettings({ nightlyBackup: true, timeZone: "Europe/Amsterdam" });
+    expect(await runDueNightlyBackup(new Date("2026-09-28T01:30:00Z"))).toBe("written");
+    await rm(path.join(dataDir.path, "backups"), { recursive: true, force: true });
+    expect(await runDueNightlyBackup(new Date("2026-09-28T01:50:00Z"))).toBe("not-due");
+    expect(await backups()).toEqual([]);
   });
 
   it("write an export while they're on", async () => {
@@ -70,27 +95,30 @@ describe("nightly backups (E10-7)", () => {
     ]);
   });
 
-  it("catch up at the start when the last one is over a day old, or there's none (#325)", async () => {
+  it("does the night's backup once, however often the endpoint is called", async () => {
+    await saveSettings({ nightlyBackup: true, timeZone: "Europe/Amsterdam" });
     const dir = path.join(dataDir.path, "backups");
-    expect(await catchUpBackup(new Date(2026, 8, 28, 10, 0))).toBe("written");
-    expect(await backups()).toEqual(["dossier-backup-nightly-2026-09-28-100000.json"]);
-
-    // Two days later, with the computer off at 03:00: another one.
-    const first = new Date(2026, 8, 28, 10, 0);
-    await utimes(path.join(dir, "dossier-backup-nightly-2026-09-28-100000.json"), first, first);
-    expect(await catchUpBackup(new Date(2026, 8, 30, 10, 0))).toBe("written");
-    expect(await backups()).toHaveLength(2);
-
-    // Started again an hour later: the last one is recent, so nothing more.
-    const second = new Date(2026, 8, 30, 10, 0);
-    await utimes(path.join(dir, "dossier-backup-nightly-2026-09-30-100000.json"), second, second);
-    expect(await catchUpBackup(new Date(2026, 8, 30, 11, 0))).toBe("recent");
+    const called = async (iso: string) => {
+      const result = await runDueNightlyBackup(new Date(iso));
+      // The file's modified time is when it was written: set it to that moment, as a real run would.
+      for (const name of await backups()) await utimes(path.join(dir, name), new Date(iso), new Date(iso));
+      return result;
+    };
+    expect(await called("2026-09-28T01:30:00Z")).toBe("written");
+    expect(await called("2026-09-28T01:50:00Z")).toBe("not-due");
+    expect(await called("2026-09-28T02:20:00Z")).toBe("not-due");
+    expect(await backups()).toEqual(["dossier-backup-nightly-2026-09-28-013000.json"]);
+    // In the afternoon, a day that's not night here: nothing.
+    expect(await called("2026-09-28T12:00:00Z")).toBe("not-due");
+    expect(await backups()).toHaveLength(1);
+    // The next night.
+    expect(await called("2026-09-29T01:10:00Z")).toBe("written");
     expect(await backups()).toHaveLength(2);
   });
 
-  it("don't catch up while they're off", async () => {
+  it("don't back up while they're off", async () => {
     await saveSettings({ nightlyBackup: false });
-    expect(await catchUpBackup()).toBe("off");
+    expect(await runDueNightlyBackup(new Date("2026-09-28T01:30:00Z"))).toBe("off");
     expect(await backups()).toEqual([]);
   });
 

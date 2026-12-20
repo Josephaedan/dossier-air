@@ -32,9 +32,11 @@ describe("proxy matcher", () => {
     }
   });
 
-  it("skips the health check, Next.js assets and public files", () => {
+  it("skips the health check, the schedule endpoints (they check their own secret), Next.js assets and public files", () => {
     for (const url of [
       "/api/health",
+      "/api/schedule/backups",
+      "/api/schedule/job-agent",
       "/_next/static/chunks/app.js",
       "/_next/static/media/Geist.woff2",
       "/_next/image?url=/a.png&w=64&q=75",

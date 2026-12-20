@@ -483,7 +483,7 @@ export function NewApplication({
               )}
               {writeInClaude && (
                 <span>
-                  Rather have Dossier write it?{" "}
+                  Rather have Dossier Air write it?{" "}
                   <Link href="/settings?section=ai" className={link}>
                     Choose a model
                   </Link>

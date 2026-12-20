@@ -90,7 +90,7 @@ export function TrackIt({
         {!aiReady && (
           // E40-3: what a provider would add, for someone tracking without one.
           <p className="text-meta text-pretty text-muted">
-            With an AI provider, Dossier also reads the posting, matches it against your profile and writes a tailored resume and cover letter.{" "}
+            With an AI provider, Dossier Air also reads the posting, matches it against your profile and writes a tailored resume and cover letter.{" "}
             <Link href="/settings?section=ai" className="text-ink underline underline-offset-2">
               Choose one in Settings
             </Link>

@@ -97,7 +97,7 @@ describe("the setup guide's job search step (E22-9)", () => {
     expect(savePortalKey).toHaveBeenCalledWith({ portal: "JSEARCH", field: "key", change: { action: "set", value: "secret-key" } });
     expect(testPortal).toHaveBeenCalledWith({ portal: "JSEARCH" });
     await waitFor(() => expect(setPortalOn).toHaveBeenCalledWith({ portal: "JSEARCH", on: true }));
-    expect(within(row).getByText("It works: Dossier can search JSearch.")).toBeInTheDocument();
+    expect(within(row).getByText("It works: Dossier Air can search JSearch.")).toBeInTheDocument();
   });
 
   it("shows a portal's consent note when it's ticked, and waits for it to be accepted", async () => {

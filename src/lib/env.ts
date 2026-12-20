@@ -130,6 +130,16 @@ const schema = z.object({
   ),
   // Never echo the value: it's an API key.
   DOSSIER_TYPESAFE_KEY: optional(z.string().trim()),
+  // The shared secret for the schedule endpoints (/api/schedule/*, ADR-0003):
+  // Vercel sends it as `Authorization: Bearer <CRON_SECRET>` for its daily
+  // schedules, and the optional GitHub Actions workflow sends it too. Unset,
+  // every schedule call is refused. Never echo the value.
+  CRON_SECRET: optional(
+    z.string().trim().min(SECRET_MIN_LENGTH, {
+      error: (issue) =>
+        `CRON_SECRET is too short (${String(issue.input).length} characters). Use at least ${SECRET_MIN_LENGTH} random characters, ${GENERATE_SECRET}.`,
+    }),
+  ),
   // Google sign-in for Gmail and Calendar (E15-1): an OAuth client of type
   // "Web application". Settings → Google can save one instead, which wins.
   // Never echo the secret.
@@ -205,7 +215,7 @@ export function checkEnvOnStartup(): void {
   } catch (error) {
     if (!(error instanceof EnvError)) throw error;
     for (const problem of error.problems) {
-      console.error(`Dossier can't start: ${problem}`);
+      console.error(`Dossier Air can't start: ${problem}`);
     }
     process.exit(1);
   }
