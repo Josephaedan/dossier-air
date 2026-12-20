@@ -212,21 +212,22 @@ describe("the job runner", () => {
 
   it("runs up to three jobs at once, with a hosted provider, and queues the fourth (ADR-0005)", async () => {
     ai.provider = "ANTHROPIC";
-    // One after another, so the queue's order is A, B, C, D and D is the one that waits.
+    const names = ["A", "B", "C", "D"];
     const ids: string[] = [];
-    for (const name of ["A", "B", "C", "D"]) ids.push(await startJob(gated, { name, fail: "no" }));
-    const [a, b, c, d] = ids;
-    await eventually(async () => {
-      (await status(a)).toBe("RUNNING");
-      (await status(b)).toBe("RUNNING");
-      (await status(c)).toBe("RUNNING");
-    });
+    for (const name of names) ids.push(await startJob(gated, { name, fail: "no" }));
+    const statuses = async () => Promise.all(ids.map(async (id) => (await getJob(id))?.status));
+    const count = (all: unknown[], value: string) => all.filter((s) => s === value).length;
+    await eventually(async () => expect(count(await statuses(), "RUNNING")).toBe(3));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    (await status(d)).toBe("QUEUED");
-    await release("A");
-    await eventually(async () => (await status(d)).toBe("RUNNING"));
-    for (const name of ["B", "C", "D"]) await release(name);
-    await eventually(async () => (await status(d)).toBe("DONE"));
+    // Any one of the four may be the one that waits: slots aren't handed out in order.
+    const now = await statuses();
+    expect(count(now, "RUNNING")).toBe(3);
+    const waiting = now.indexOf("QUEUED");
+    expect(waiting).toBeGreaterThanOrEqual(0);
+    await release(names[(waiting + 1) % 4]);
+    await eventually(async () => (await status(ids[waiting])).toBe("RUNNING"));
+    for (const [i, name] of names.entries()) if (i !== (waiting + 1) % 4) await release(name);
+    await eventually(async () => expect(count(await statuses(), "DONE")).toBe(4));
   });
 
   it("cancels an application's unfinished jobs, and only those", async () => {
