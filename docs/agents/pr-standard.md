@@ -1,0 +1,29 @@
+# PR standard
+
+Every pull request, including those opened by `/implement`, meets this standard. `/code-review` checks it on the Standards axis. The PR body follows `.github/pull_request_template.md`.
+
+## 1. TDD evidence (required)
+
+Build test-first: red, then green, then refactor, one behaviour at a time.
+
+- Every new or changed behaviour has a test that was **seen failing** before the implementation existed.
+- The PR body lists each such test (file and test name) and the behaviour it pins down.
+- Unit and integration tests run with `npm test` (Vitest). End-to-end tests run with `npm run test:e2e` (Playwright).
+- Both suites pass on the final commit. Paste the summary lines into the PR body.
+- Bug fixes start with a regression test that reproduces the bug.
+
+No production code without a failing test first. If something truly can't be tested (pure config, copy changes), say so and say why.
+
+## 2. Visual evidence (required for user-facing changes)
+
+- **Screenshots** of each main feature change, showing the end state (and the before state where it helps).
+- **A recording of the end-to-end flow** the change affects: a Playwright video (`video: 'on'` for the run, or `--video=on`) or a GIF, from the entry point to the outcome.
+- Upload them into the PR body (drag them into the GitHub editor, or attach them with `gh`). Don't commit media to the repo.
+- Where it is cheap, capture them from the Playwright E2E test itself, so the recording shows the tested flow.
+
+Changes with no UI (refactors, tooling, docs) write **"No user-facing change"** under the visual evidence heading, instead of leaving it out.
+
+## 3. Scope
+
+- Link the issue the PR closes (`Closes #N`).
+- One issue per PR. Note any follow-ups as new issues, not as extra changes in this PR.
