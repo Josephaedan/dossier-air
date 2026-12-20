@@ -139,7 +139,7 @@ describe("ProfileImport (E4-10)", () => {
       references: { added: [], changed: [], missing: [] },
     };
     vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
-    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="AI_GATEWAY" initialJobId="job-1" />);
 
     expect(await screen.findByRole("heading", { name: "What would change in your profile" })).toBeInTheDocument();
     expect(profileImportChanges).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1" });
@@ -152,7 +152,7 @@ describe("ProfileImport (E4-10)", () => {
   it("keeps the plain preview for a profile with no entries yet", async () => {
     vi.mocked(useJob).mockReturnValue(done as never);
     vi.mocked(profileImportChanges).mockResolvedValueOnce({ ok: true, data: null });
-    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="AI_GATEWAY" initialJobId="job-1" />);
     await waitFor(() => expect(profileImportChanges).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1" }));
     await act(async () => {});
     expect(screen.getByRole("heading", { name: "Here's what your resume says" })).toBeInTheDocument();
