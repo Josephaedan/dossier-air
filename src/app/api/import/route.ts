@@ -4,7 +4,6 @@ import { NextResponse } from "next/server";
 import { JobStatus } from "@/generated/prisma/enums";
 import { writeBackup } from "@/lib/backups";
 import { currentSummary, importExport, parseExport, summarizeExport } from "@/lib/data-import";
-import { freezeSentApplications, keepSentLinksAsAddresses } from "@/lib/frozen-copy";
 import { IMPORT_MAX_BYTES, IMPORT_TOO_BIG } from "@/lib/import-limits";
 import { cancelJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
@@ -36,10 +35,7 @@ export const POST = route(async (request) => {
 
   const backup = await writeBackup("before-import");
   await importExport(prisma, parsed.data);
-  // A file from before 1.12 has no copies of what its sent applications were sent with (#299).
-  await freezeSentApplications();
-  // And one from before 1.16 has resumes that were sent with their links as addresses (E36-2).
-  await keepSentLinksAsAddresses();
+  // An export from before 1.12 or 1.16 needs its backfills run once: see scripts/backfill-old-export.ts (DEVELOPMENT.md).
   revalidatePath("/", "layout");
   return NextResponse.json({ incoming, backup });
 });

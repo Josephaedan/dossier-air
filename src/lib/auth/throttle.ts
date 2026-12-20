@@ -11,13 +11,19 @@ export type ThrottlePolicy = {
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
+/**
+ * The longest any block lasts. A block lifts by itself this long after it
+ * started, so nothing waits for a restart (#334): short enough not to lock
+ * the Owner out for long, long enough to keep guessing slow.
+ */
+export const BLOCK_LIFTS_AFTER_MS = 60 * MINUTE;
 
-/** Per client IP: 5 failures within a minute, then 30 s, 60 s, 120 s… up to 15 minutes. */
+/** Per client IP: 5 failures within a minute, then 30 s, 60 s, 120 s… up to an hour. */
 export const PER_IP: ThrottlePolicy = {
   maxFailures: 5,
   windowMs: MINUTE,
   baseBlockMs: 30 * SECOND,
-  maxBlockMs: 15 * MINUTE,
+  maxBlockMs: BLOCK_LIFTS_AFTER_MS,
 };
 
 /**
@@ -28,7 +34,7 @@ export const GLOBAL: ThrottlePolicy = {
   maxFailures: 30,
   windowMs: 10 * MINUTE,
   baseBlockMs: 30 * SECOND,
-  maxBlockMs: 15 * MINUTE,
+  maxBlockMs: BLOCK_LIFTS_AFTER_MS,
 };
 
 export type ThrottleState = {
@@ -73,10 +79,10 @@ export function tooManyAttemptsMessage(ms: number): string {
 
 /**
  * When only the limit on everyone stopped a browser that never signed in
- * here (#334): it isn't this browser's fault, and there are two ways round it.
+ * here (#334): it isn't this browser's fault, and there's a way round it.
  */
 export function pausedForNewBrowsersMessage(ms: number): string {
-  return `Too many wrong passwords were tried lately, so new browsers have to wait ${duration(ms)}. A browser you've signed in with before can sign in now, and restarting Dossier ends the wait.`;
+  return `Too many wrong passwords were tried lately, so new browsers have to wait ${duration(ms)}. A browser you've signed in with before can sign in now.`;
 }
 
 /** "30 seconds", or in minutes from two minutes on. */

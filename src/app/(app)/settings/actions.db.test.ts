@@ -221,6 +221,13 @@ describe("testAiConnection and listAiModels", () => {
 });
 
 describe("updateSettings (E10-2, E10-3)", () => {
+  it("saves the Owner's time zone, and refuses one Intl doesn't know (A5)", async () => {
+    expect(await updateSettings({ timeZone: "Europe/Lisbon" })).toEqual({ ok: true, data: null });
+    expect((await settings()).timeZone).toBe("Europe/Lisbon");
+    expect(await updateSettings({ timeZone: "Mars/Olympus" })).not.toMatchObject({ ok: true });
+    expect((await settings()).timeZone).toBe("Europe/Lisbon");
+  });
+
   it("saves only the settings given", async () => {
     expect(await updateSettings({ creativity: "EXPRESSIVE", strict: false })).toEqual({ ok: true, data: null });
     expect(await settings()).toMatchObject({ creativity: "EXPRESSIVE", strict: false, showDiff: true, paper: "A4" });

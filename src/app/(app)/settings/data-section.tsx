@@ -34,6 +34,12 @@ export type BackupStatus = {
   problem: string | null;
 };
 
+/** Every zone Intl knows, with the Owner's own first when it isn't one of them. */
+const timeZones = (current: string) => {
+  const known = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+  return known.includes(current) ? known : [current, ...known];
+};
+
 type Summary = { applications: number; roles: number; skills: number; themes: number; notes: number };
 type Preview = { file: File; incoming: Summary; current: Summary; exportedAt: string };
 
@@ -71,18 +77,22 @@ export function DataSection({
   exportName,
   backups,
   jobRetentionHours,
+  timeZone,
 }: {
   hasApiKey: boolean;
   exportName: string;
   backups: BackupStatus;
   /** How long finished background jobs are kept. */
   jobRetentionHours: number;
+  /** The Owner's time zone, where "at night" is worked out (A5). */
+  timeZone: string;
 }) {
   const [includeKey, setIncludeKey] = useState(false);
   const router = useRouter();
   const track = useTrackSave();
   const [nightly, setNightly] = useState(backups.on);
   const [retention, setRetention] = useState(jobRetentionHours);
+  const [zone, setZone] = useState(timeZone);
   const fileInput = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [importing, setImporting] = useState(false);
@@ -138,6 +148,17 @@ export function DataSection({
     void track(updateSettings({ jobRetentionHours: hours })).then((result) => {
       if (!result.ok) {
         setRetention(before);
+        toast(result.error);
+      }
+    });
+  };
+
+  const changeTimeZone = (next: string) => {
+    const before = zone;
+    setZone(next);
+    void track(updateSettings({ timeZone: next })).then((result) => {
+      if (!result.ok) {
+        setZone(before);
         toast(result.error);
       }
     });
@@ -228,6 +249,19 @@ export function DataSection({
                 {importing ? "Importing…" : "Choose file"}
               </Button>
             </>
+          }
+        />
+        <DataRow
+          title="Your time zone"
+          description="Nightly backups and the job agent's daily run happen at night in this zone. The first time you open Settings, it's your browser's."
+          action={
+            <Select aria-label="Your time zone" value={zone} onChange={(event) => changeTimeZone(event.target.value)}>
+              {timeZones(zone).map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </Select>
           }
         />
         <DataRow

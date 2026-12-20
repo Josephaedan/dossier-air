@@ -18,6 +18,8 @@ vi.mock("next/headers", () => ({
   },
 }));
 
+import { loadSettings, saveSettings } from "@/lib/settings-data";
+
 import { lastKnownTimeZone, rememberBrowserTimeZone, serverTimeZone, userTimeZone } from "./time-zone";
 
 const prisma = () => db.client!;
@@ -55,6 +57,23 @@ describe("the user's time zone", () => {
     expect(await lastKnownTimeZone()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     await rememberBrowserTimeZone("Europe/Berlin");
     expect(await lastKnownTimeZone()).toBe("Europe/Berlin");
+  });
+
+  it("takes the browser's zone as the Owner's when Settings is first opened, and keeps the Owner's after", async () => {
+    expect((await loadSettings()).timeZone).toBeNull();
+    await rememberBrowserTimeZone("Europe/Berlin");
+    expect((await loadSettings()).timeZone).toBe("Europe/Berlin");
+    await rememberBrowserTimeZone("America/Denver");
+    expect((await loadSettings()).timeZone).toBe("Europe/Berlin");
+    expect(await saved()).toBe("America/Denver");
+  });
+
+  it("uses the Owner's zone first, for work at night too, once it's set (A5)", async () => {
+    request.cookie = "America/New_York";
+    await saveSettings({ timeZone: "Asia/Tokyo" });
+    expect(await lastKnownTimeZone()).toBe("Asia/Tokyo");
+    request.inRequest = false;
+    expect(await lastKnownTimeZone()).toBe("Asia/Tokyo");
   });
 
   it("takes UTC for a server without a zone Intl knows, as with an empty TZ (#258)", async () => {

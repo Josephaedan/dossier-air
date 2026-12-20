@@ -201,7 +201,7 @@ Sign out from the sidebar ends the session in that browser. To sign out everywhe
 
 In server code, `getSession()` returns the session or null, and `verifySession()` (for pages and layouts) sends the visitor to `/login` when there is none. `action()` and `route()` already check it.
 
-Failed sign-ins are rate-limited in Postgres: after 5 failures within a minute from one IP, attempts are refused for 30 seconds, then 60, 120 and so on up to 15 minutes. The IP is the last `X-Forwarded-For` entry, which is the real client behind a reverse proxy but can be faked when the app is exposed directly, so 30 failures within 10 minutes from all IPs together also trigger the backoff. If you lock yourself out while developing, clear the counters with `docker compose exec db psql -U postgres -d dossier -c 'DELETE FROM "LoginThrottle"'`.
+Failed sign-ins are rate-limited in Postgres: after 5 failures within a minute from one IP, attempts are refused for 30 seconds, then 60, 120 and so on up to an hour. A block lifts by itself, an hour at most after it started, so nothing waits for a restart (serverless hosts restart unpredictably). The IP is the last `X-Forwarded-For` entry, which is the real client behind a reverse proxy but can be faked when the app is exposed directly, so 30 failures within 10 minutes from all IPs together also trigger the backoff. If you lock yourself out while developing, clear the counters with `docker compose exec db psql -U postgres -d dossier -c 'DELETE FROM "LoginThrottle"'`.
 
 ## AI provider
 
@@ -320,7 +320,17 @@ docker compose exec -e JEV_LIVE=check app yarn vitest run src/lib/scoring/jev.li
 
 Settings → Your data exports everything (profile, custom themes, settings, applications with their history, documents, chat and notes, and Positions with its searches) as one JSON file, and imports such a file to restore it. An import replaces all data in one transaction, after writing a backup of the current data to `DOSSIER_DATA_DIR/backups` (default `/data`; `./data` in development, which git ignores). "Download all PDFs" zips every tailored document there too, in `downloads`, and removes the zip once it's downloaded.
 
-With "Nightly backups" on (the default), the app writes the same export to `backups` every night at 03:00 server time and deletes backups older than `DOSSIER_BACKUP_RETENTION_DAYS` (14 by default). The timer runs inside the app process, so run a single instance of the app. These are the app's own backups: back up the PostgreSQL database itself too, the way your host does it (for example `pg_dump` on a schedule), or the SQLite file: stop the app and copy the file.
+With "Nightly backups" on (the default), the same export is meant to be written to `backups` every night and older backups deleted after `DOSSIER_BACKUP_RETENTION_DAYS` (14 by default). Start-up no longer runs any timer (A5): the nightly job is for a schedule endpoint to trigger, so until one does, nothing writes these backups by itself. These are the app's own backups: back up the PostgreSQL database itself too, the way your host does it (for example `pg_dump` on a schedule), or the SQLite file: stop the app and copy the file.
+
+### Old exports
+
+Start-up only validates the environment. The data backfills that older databases needed used to run at every start; they now run once, by hand, after importing an export from before upstream 1.12 or 1.16 (or from before E22–E32, which moved job settings, past searches and agent finds):
+
+```sh
+yarn backfill-old-export   # with the app's .env: DATABASE_URL, DOSSIER_SECRET and DOSSIER_PASSWORD
+```
+
+Run it on Node 24, as the image does. It freezes sent applications with the copy they were sent with (1.12), keeps the links of resumes sent before 1.16 as addresses (E36-2), and does the one-time moves above. Each step only changes what still needs it, so running it again is harmless. The import itself never runs them.
 
 ### Import size limit
 

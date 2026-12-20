@@ -143,6 +143,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             problem: settings.backupProblem,
           }}
           jobRetentionHours={settings.jobRetentionHours}
+          timeZone={await lastKnownTimeZone()}
         />
       ) : section === "prompts" ? (
         // The fixed parts as they are with today's settings: "Never invent experience", and the language.

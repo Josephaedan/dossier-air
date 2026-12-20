@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { clientIp } from "./client-ip";
-import { browserKey, GLOBAL_KEY, ipKey, liftBlockOnEveryone, type LoginClient, startLoginAttempt } from "./login-throttle";
+import { browserKey, GLOBAL_KEY, ipKey, type LoginClient, startLoginAttempt } from "./login-throttle";
 
 const db = createTestClient();
 const start = new Date("2026-09-28T09:00:00Z");
@@ -132,12 +132,24 @@ describe("the limit on everyone", () => {
     expect(await tryAt("198.51.100.2", 5)).toBe(0);
   });
 
-  it("is lifted when Dossier starts, while each IP's stays", async () => {
+  it("is lifted by time, an hour at most after it started, with no restart", async () => {
+    // Each refused attempt waits exactly as long as the block; the next one is let through.
+    let seconds = 0;
+    for (let failures = 0; failures < 12; ) {
+      const attempt = await startLoginAttempt(db, newBrowser("203.0.113.7"), at(seconds));
+      if (attempt.allowed) failures++;
+      else seconds += attempt.waitMs / 1000;
+    }
+    expect(await tryAt("203.0.113.7", seconds)).toEqual({ waitMs: 3_600_000, limit: "client" });
+    expect(await tryAt("203.0.113.7", seconds + 3600)).toBe(0);
+  });
+
+  it("is lifted by time, while each IP's own stays", async () => {
     // A known browser, so these count for the IP only.
     await failTimes({ ip: "203.0.113.7", browser: "b-9" }, 5);
     await blockEveryone();
-    await liftBlockOnEveryone(db);
-    expect(await tryAt("198.51.100.2", 30)).toBe(0);
+    expect(await tryAt("198.51.100.2", 30)).toMatchObject({ limit: "everyone" });
+    expect(await tryAt("198.51.100.2", 60)).toBe(0);
     expect(await tryAt("203.0.113.7", 30)).toMatchObject({ limit: "client" });
   });
 });
