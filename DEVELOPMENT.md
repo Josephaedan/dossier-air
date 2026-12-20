@@ -301,7 +301,7 @@ docker compose exec -e JEV_LIVE=check app yarn vitest run src/lib/scoring/jev.li
 
 Settings → Your data exports everything (profile, custom themes, settings, applications with their history, documents, chat and notes, and Positions with its searches) as one JSON file, and imports such a file to restore it. An import replaces all data in one transaction, after writing a backup of the current data to `DOSSIER_DATA_DIR/backups` (default `/data`; `./data` in development, which git ignores). "Download all PDFs" zips every tailored document there too, in `downloads`, and removes the zip once it's downloaded.
 
-With "Nightly backups" on (the default), the same export is meant to be written to `backups` every night and older backups deleted after `DOSSIER_BACKUP_RETENTION_DAYS` (14 by default). Start-up no longer runs any timer (A5): the nightly job is for a schedule endpoint to trigger, so until one does, nothing writes these backups by itself. These are the app's own backups: back up the PostgreSQL database itself too, the way your host does it (for example `pg_dump` on a schedule)).
+With "Nightly backups" on (the default), the same export is meant to be written to `backups` every night and older backups deleted after `DOSSIER_BACKUP_RETENTION_DAYS` (14 by default). Start-up no longer runs any timer (A5): the nightly job is for a schedule endpoint to trigger, so until one does, nothing writes these backups by itself. These are the app's own backups: back up the PostgreSQL database itself too, the way your host does it (for example `pg_dump` on a schedule).
 
 ### Old exports
 
