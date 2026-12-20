@@ -80,13 +80,13 @@ test("restores Dossier's own text after asking, and the next letter is written w
   await expect(letter.getByRole("textbox", { name: "How to write it" })).toHaveValue("Two short paragraphs, under 120 words. Open with the product itself.");
 
   await letter.getByRole("button", { name: "Restore default" }).click();
-  const dialog = page.getByRole("alertdialog", { name: "Restore Dossier’s own text?" });
-  await expect(dialog).toContainText("Your text for “The cover letter” is replaced by Dossier’s own");
+  const dialog = page.getByRole("alertdialog", { name: "Restore Dossier Air’s own text?" });
+  await expect(dialog).toContainText("Your text for “The cover letter” is replaced by Dossier Air’s own");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(letter.getByRole("button", { name: "Restore default" })).toBeFocused();
   await letter.getByRole("button", { name: "Restore default" }).click();
   await dialog.getByRole("button", { name: "Restore default" }).click();
-  await expect(page.getByText("Restored Dossier's own text.")).toBeVisible();
+  await expect(page.getByText("Restored Dossier Air's own text.")).toBeVisible();
   await expect(letter.getByRole("textbox", { name: "How to write it" })).toHaveValue(new RegExp(`^- ${OWN_LETTER}`));
 
   await page.reload();
