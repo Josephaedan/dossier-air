@@ -303,6 +303,9 @@ const settingsSchema = z.object({
   connectorEnabledAt: z.iso.datetime().nullable().catch(null),
   /** Other MCP apps' callback addresses, allowed like Claude's (#281). The install's too: an import must never add one. */
   connectorRedirects: stringList.catch([]),
+  // The Owner's time zone (A5): "at night" is worked out in it. Null until
+  // Settings is first opened, when it takes the browser's zone (time-zone.ts).
+  timeZone: z.string().nullable().catch(null),
   // The browser's time zone as it last told the server, for work done
   // without a request, such as the inbox check (time-zone.ts). It belongs
   // to the install, not its data, so exports leave it out (INSTALL_SETTINGS).

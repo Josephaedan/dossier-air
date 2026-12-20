@@ -80,11 +80,6 @@ export async function startLoginAttempt(
   return { allowed: true, succeeded: () => takeBack(db, client, counted.global, now) };
 }
 
-/** Restarting Dossier lifts a block on everyone, for when no known browser is at hand (#334). */
-export async function liftBlockOnEveryone(db: PrismaClient): Promise<void> {
-  await db.loginThrottle.deleteMany({ where: { key: GLOBAL_KEY } });
-}
-
 function limitsOf({ ip, browser }: LoginClient): [string, ThrottlePolicy][] {
   return [[ipKey(ip), PER_IP], browser ? [browserKey(browser), PER_IP] : [GLOBAL_KEY, GLOBAL]];
 }

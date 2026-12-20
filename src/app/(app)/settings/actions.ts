@@ -42,6 +42,7 @@ import { firstProfileId } from "@/lib/profiles";
 import { isGuidanceKey, type GuidanceKey } from "@/lib/ai/guidance";
 import { GuidanceTooLong, restoreGuidance, saveGuidance } from "@/lib/guidance-settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
+import { isTimeZone } from "@/lib/time-zone";
 
 // Settings → AI provider (E6-3). Every field saves on its own, so a test
 // or a model list always reflects what's saved.
@@ -460,6 +461,8 @@ export const updateSettings = action(
     nightlyBackup: z.boolean().optional(),
     jobRetentionHours: z.number().refine(isJobRetention).optional(),
     archiveAfterDays: z.number().refine(isArchiveDays).optional(),
+    /** The Owner's time zone, for "at night" (A5): an IANA name Intl knows. */
+    timeZone: z.string().max(100).refine(isTimeZone, "That isn't a time zone.").optional(),
   }),
   async (changes) => {
     await saveSettings(changes);

@@ -37,7 +37,7 @@ describe("per-IP backoff", () => {
     expect(waitMs(state, at(now + 30 * S))).toBe(0);
   });
 
-  it("doubles the block with each further failure, up to 15 minutes", () => {
+  it("doubles the block with each further failure, up to an hour (lifted by itself, no restart)", () => {
     let { state, now } = fail(5, S);
     const blocks = [waitMs(state, at(now))];
     for (let i = 0; i < 7; i++) {
@@ -45,7 +45,7 @@ describe("per-IP backoff", () => {
       state = afterFailure(state, at(now), PER_IP);
       blocks.push(waitMs(state, at(now)));
     }
-    expect(blocks.map((ms) => ms / S)).toEqual([30, 60, 120, 240, 480, 900, 900, 900]);
+    expect(blocks.map((ms) => ms / S)).toEqual([30, 60, 120, 240, 480, 960, 1920, 3600]);
   });
 
   it("forgets failures spread over more than a minute", () => {
@@ -55,9 +55,9 @@ describe("per-IP backoff", () => {
     expect(waitMs(next, at(now + 61 * S))).toBe(0);
   });
 
-  it("starts over 15 minutes after the last block ended", () => {
+  it("starts over an hour after the last block ended", () => {
     const { state } = fail(5, S);
-    const later = state.blockedUntil!.getTime() - start.getTime() + 15 * 60 * S + 1;
+    const later = state.blockedUntil!.getTime() - start.getTime() + 60 * 60 * S + 1;
     expect(afterFailure(state, at(later), PER_IP)).toMatchObject({ failures: 1, blockedUntil: null });
   });
 
@@ -81,12 +81,12 @@ describe("message", () => {
     expect(tooManyAttemptsMessage(30 * S)).toBe("Too many attempts. Try again in 30 seconds.");
     expect(tooManyAttemptsMessage(400)).toBe("Too many attempts. Try again in 1 second.");
     expect(tooManyAttemptsMessage(119.5 * S)).toBe("Too many attempts. Try again in 2 minutes.");
-    expect(tooManyAttemptsMessage(15 * 60 * S)).toBe("Too many attempts. Try again in 15 minutes.");
+    expect(tooManyAttemptsMessage(60 * 60 * S)).toBe("Too many attempts. Try again in 60 minutes.");
   });
 
   it("tells a new browser stopped by the limit on everyone how to get in anyway (#334)", () => {
     expect(pausedForNewBrowsersMessage(90 * S)).toBe(
-      "Too many wrong passwords were tried lately, so new browsers have to wait 90 seconds. A browser you've signed in with before can sign in now, and restarting Dossier ends the wait.",
+      "Too many wrong passwords were tried lately, so new browsers have to wait 90 seconds. A browser you've signed in with before can sign in now.",
     );
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DownloadPdfButton } from "@/components/documents/download-pdf-button";
 import { toast } from "@/components/toast";
@@ -32,6 +32,12 @@ export type BackupStatus = {
   lastRun: string | null;
   /** Why the last one failed, if it did. */
   problem: string | null;
+};
+
+/** Every zone Intl knows, with the Owner's own first when it isn't one of them. */
+const timeZones = (current: string) => {
+  const known = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+  return known.includes(current) ? known : [current, ...known];
 };
 
 type Summary = { applications: number; roles: number; skills: number; themes: number; notes: number };
@@ -71,18 +77,25 @@ export function DataSection({
   exportName,
   backups,
   jobRetentionHours,
+  timeZone,
+  ownerTimeZone,
 }: {
   hasApiKey: boolean;
   exportName: string;
   backups: BackupStatus;
   /** How long finished background jobs are kept. */
   jobRetentionHours: number;
+  /** The Owner's time zone, where "at night" is worked out (A5). */
+  timeZone: string;
+  /** The zone saved in Settings, or null when the Owner has none yet: then the browser's is taken. */
+  ownerTimeZone?: string | null;
 }) {
   const [includeKey, setIncludeKey] = useState(false);
   const router = useRouter();
   const track = useTrackSave();
   const [nightly, setNightly] = useState(backups.on);
   const [retention, setRetention] = useState(jobRetentionHours);
+  const [zone, setZone] = useState(timeZone);
   const fileInput = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [importing, setImporting] = useState(false);
@@ -142,6 +155,29 @@ export function DataSection({
       }
     });
   };
+
+  const changeTimeZone = (next: string) => {
+    const before = zone;
+    setZone(next);
+    void track(updateSettings({ timeZone: next })).then((result) => {
+      if (!result.ok) {
+        setZone(before);
+        toast(result.error);
+      }
+    });
+  };
+
+  // Opened before any page told the server the browser's zone: take it now, the first time (A5).
+  useEffect(() => {
+    if (ownerTimeZone !== null) return;
+    const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!browser) return;
+    void updateSettings({ timeZone: browser }).then((result) => {
+      if (result.ok) setZone(browser);
+    });
+    // Once, on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const zipAll = async () => {
     setStarting(true);
@@ -228,6 +264,19 @@ export function DataSection({
                 {importing ? "Importing…" : "Choose file"}
               </Button>
             </>
+          }
+        />
+        <DataRow
+          title="Your time zone"
+          description="Nightly backups and the job agent's daily run happen at night in this zone. The first time you open Settings, it's your browser's."
+          action={
+            <Select aria-label="Your time zone" value={zone} onChange={(event) => changeTimeZone(event.target.value)}>
+              {timeZones(zone).map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </Select>
           }
         />
         <DataRow

@@ -105,11 +105,11 @@ describe("signIn", () => {
   });
 
   it("says how to get past a block on everyone that this browser didn't cause (#334)", async () => {
-    vi.mocked(startLoginAttempt).mockResolvedValue({ allowed: false, waitMs: 15 * 60_000, limit: "everyone" });
+    vi.mocked(startLoginAttempt).mockResolvedValue({ allowed: false, waitMs: 60 * 60_000, limit: "everyone" });
     await expect(signIn({ password: "correct horse", remember: false })).resolves.toEqual({
       ok: false,
       error:
-        "Too many wrong passwords were tried lately, so new browsers have to wait 15 minutes. A browser you've signed in with before can sign in now, and restarting Dossier ends the wait.",
+        "Too many wrong passwords were tried lately, so new browsers have to wait 60 minutes. A browser you've signed in with before can sign in now.",
     });
     expect(passwordMatches).not.toHaveBeenCalled();
   });

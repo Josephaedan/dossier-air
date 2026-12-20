@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -38,7 +38,7 @@ vi.mock("@/hooks/use-job", async () => {
 describe("Your data (E10-4)", () => {
   it("exports everything, the API key only when ticked", async () => {
     const user = userEvent.setup();
-    render(<DataSection jobRetentionHours={24} hasApiKey exportName="dossier-export-2026-09-28.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey exportName="dossier-export-2026-09-28.json" backups={backups} />);
     expect(screen.getByRole("heading", { name: "Export everything" })).toBeInTheDocument();
     const exportLink = screen.getByRole("link", { name: "Export" });
     expect(exportLink).toHaveAttribute("href", "/api/export");
@@ -49,15 +49,41 @@ describe("Your data (E10-4)", () => {
   });
 
   it("doesn't offer the API key without one", () => {
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="dossier-export-2026-09-28.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="dossier-export-2026-09-28.json" backups={backups} />);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("Your time zone (A5)", () => {
+  it("shows the Owner's zone, and saves a change to it", async () => {
+    const user = userEvent.setup();
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} timeZone="Europe/Lisbon" />);
+    const zone = screen.getByRole("combobox", { name: "Your time zone" });
+    expect(zone).toHaveValue("Europe/Lisbon");
+    await user.selectOptions(zone, "America/Denver");
+    expect(updateSettings).toHaveBeenCalledWith({ timeZone: "America/Denver" });
+  });
+
+  it("takes the browser's own zone when none is saved yet, opened before any other page told the server", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Asia/Tokyo" } as Intl.ResolvedDateTimeFormatOptions);
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} timeZone="UTC" ownerTimeZone={null} />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Your time zone" })).toHaveValue("Asia/Tokyo"));
+    expect(updateSettings).toHaveBeenCalledWith({ timeZone: "Asia/Tokyo" });
+    vi.restoreAllMocks();
+  });
+
+  it("keeps a saved zone, whatever the browser's", () => {
+    vi.mocked(updateSettings).mockClear();
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} timeZone="Europe/Lisbon" ownerTimeZone="Europe/Lisbon" />);
+    expect(screen.getByRole("combobox", { name: "Your time zone" })).toHaveValue("Europe/Lisbon");
+    expect(updateSettings).not.toHaveBeenCalledWith(expect.objectContaining({ timeZone: expect.any(String) }));
   });
 });
 
 describe("Download all PDFs (E10-5)", () => {
   it("zips in the background, then offers the zip", async () => {
     const user = userEvent.setup();
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     await user.click(screen.getByRole("button", { name: "Download" }));
     expect(startZippingPdfs).toHaveBeenCalledWith({});
     expect(toast).toHaveBeenCalledWith("Zipping 12 documents. This takes a moment.");
@@ -75,7 +101,7 @@ describe("Download all PDFs (E10-5)", () => {
   it("says so when there's nothing to zip", async () => {
     const user = userEvent.setup();
     vi.mocked(startZippingPdfs).mockResolvedValueOnce({ ok: false, error: "There are no tailored documents to download yet." });
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     await user.click(screen.getByRole("button", { name: "Download" }));
     expect(toast).toHaveBeenLastCalledWith("There are no tailored documents to download yet.");
   });
@@ -94,7 +120,7 @@ describe("Import (E10-6)", () => {
     );
     vi.stubGlobal("fetch", fetch);
     try {
-      const { container } = render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+      const { container } = render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
       expect(screen.getByRole("button", { name: "Choose file" })).toBeInTheDocument();
       await user.upload(container.querySelector("input[type=file]")!, file);
 
@@ -115,7 +141,7 @@ describe("Import (E10-6)", () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "That file isn't a Dossier export." }, { status: 400 })));
     try {
-      const { container } = render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+      const { container } = render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
       await user.upload(container.querySelector("input[type=file]")!, file);
       expect(toast).toHaveBeenLastCalledWith("That file isn't a Dossier export.");
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -129,7 +155,7 @@ describe("Import (E10-6)", () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     try {
-      const { container } = render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+      const { container } = render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
       const big = new File(["x"], "big.json", { type: "application/json" });
       Object.defineProperty(big, "size", { value: 11 * 1024 * 1024 });
       await user.upload(container.querySelector("input[type=file]")!, big);
@@ -143,25 +169,25 @@ describe("Import (E10-6)", () => {
 
 describe("Nightly backups (E10-7)", () => {
   it("says where backups are kept and when the last one ran", () => {
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     const toggle = screen.getByRole("switch", { name: "Nightly backups" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(toggle).toHaveAccessibleDescription("Kept for 14 days in /data/backups. Last one ran today at 03:00.");
   });
 
   it("says when the first one will run", () => {
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={{ ...backups, lastRun: null }} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={{ ...backups, lastRun: null }} />);
     expect(screen.getByRole("switch")).toHaveAccessibleDescription("Kept for 14 days in /data/backups. The first one runs tonight at 03:00.");
   });
 
   it("shows a failure", () => {
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={{ ...backups, problem: "EACCES: permission denied" }} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={{ ...backups, problem: "EACCES: permission denied" }} />);
     expect(screen.getByRole("alert")).toHaveTextContent("The last backup failed: EACCES: permission denied");
   });
 
   it("switches them off", async () => {
     const user = userEvent.setup();
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     await user.click(screen.getByRole("switch", { name: "Nightly backups" }));
     expect(updateSettings).toHaveBeenCalledWith({ nightlyBackup: false });
     expect(screen.getByRole("switch")).toHaveAccessibleDescription("Off. You'll only have what you export yourself.");
@@ -171,7 +197,7 @@ describe("Nightly backups (E10-7)", () => {
 describe("Keep task data for", () => {
   it("says what it keeps, and changes how long", async () => {
     const user = userEvent.setup();
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     const select = screen.getByRole("combobox", { name: "Keep task data for" });
     expect(select).toHaveDisplayValue("24 hours");
     expect(screen.getByText(/your resume's text, drafts you didn't turn into an application/)).toBeInTheDocument();
@@ -183,7 +209,7 @@ describe("Keep task data for", () => {
   it("goes back when the change isn't saved", async () => {
     const user = userEvent.setup();
     vi.mocked(updateSettings).mockResolvedValueOnce({ ok: false, error: "You seem to be offline." });
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     await user.selectOptions(screen.getByRole("combobox", { name: "Keep task data for" }), "7 days");
     expect(toast).toHaveBeenCalledWith("You seem to be offline.");
     expect(screen.getByRole("combobox", { name: "Keep task data for" })).toHaveDisplayValue("24 hours");
@@ -192,7 +218,7 @@ describe("Keep task data for", () => {
 
 describe("Delete everything (E10-8)", () => {
   const open = async (user: ReturnType<typeof userEvent.setup>) => {
-    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     const zone = screen.getByRole("region", { name: "Delete everything" });
     expect(zone).toHaveTextContent(/and the backups from this server\. This can't be undone, so export first/);
     await user.click(screen.getByRole("button", { name: "Delete everything…" }));

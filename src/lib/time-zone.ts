@@ -6,7 +6,7 @@ import { TIME_ZONE_COOKIE } from "@/lib/greeting";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
 /** Whether `Intl` takes `zone` as a time zone. */
-function isTimeZone(zone: string | undefined): zone is string {
+export function isTimeZone(zone: string | undefined): zone is string {
   if (!zone) return false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
@@ -44,17 +44,20 @@ export function serverTimeZone(): string {
 
 /**
  * The user's time zone where there may be no request, as in the inbox
- * check or a job: this request's browser zone when there is one, else the
- * one the browser last told the server, else the server's own.
+ * check, a job or a schedule: the Owner's zone from Settings when it's set
+ * (A5), else this request's browser zone, else the one the browser last told
+ * the server, else the server's own.
  */
 export async function lastKnownTimeZone(): Promise<string> {
+  const saved = await loadSettings();
+  if (saved.timeZone && isTimeZone(saved.timeZone)) return saved.timeZone;
   let zone: string | undefined;
   try {
     zone = await userTimeZone();
   } catch {
     // No request: cookies() can't be read here.
   }
-  return zone ?? (await loadSettings()).browserTimeZone ?? serverTimeZone();
+  return zone ?? saved.browserTimeZone ?? serverTimeZone();
 }
 
 /** Keeps the address Dossier was opened at, for notifications' links (E26-1); called after a page, like the zone. */
@@ -63,9 +66,13 @@ export async function rememberOrigin(origin: string): Promise<void> {
   if (lastOrigin !== origin) await saveSettings({ lastOrigin: origin });
 }
 
-/** Keeps the browser's zone for work done without a request; called after a page with the zone its request had. */
+/**
+ * Keeps the browser's zone for work done without a request; called after a page with the zone its request had.
+ * The first zone seen also becomes the Owner's, until Settings changes it (A5).
+ */
 export async function rememberBrowserTimeZone(zone: string | undefined): Promise<void> {
   if (!zone) return;
-  const { browserTimeZone } = await loadSettings();
-  if (browserTimeZone !== zone) await saveSettings({ browserTimeZone: zone });
+  const { browserTimeZone, timeZone } = await loadSettings();
+  const changes = { ...(browserTimeZone !== zone ? { browserTimeZone: zone } : {}), ...(timeZone === null ? { timeZone: zone } : {}) };
+  if (Object.keys(changes).length > 0) await saveSettings(changes);
 }

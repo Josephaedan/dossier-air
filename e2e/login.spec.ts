@@ -52,7 +52,7 @@ test("lets a browser that signed in before in while new browsers wait", async ({
   await expect(page).toHaveURL(/\/login/);
 
   await sql(`INSERT INTO "LoginThrottle" (key, failures, "windowStart", "blockedUntil", "updatedAt")
-    VALUES ('*', 30, now(), now() + interval '15 minutes', now())
+    VALUES ('*', 30, now(), now() + interval '60 minutes', now())
     ON CONFLICT (key) DO UPDATE SET failures = excluded.failures, "blockedUntil" = excluded."blockedUntil"`);
 
   // A context of its own doesn't get the project's options, the address included.
@@ -61,7 +61,7 @@ test("lets a browser that signed in before in while new browsers wait", async ({
   await elsewhere.goto("/login");
   await elsewhere.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await elsewhere.getByRole("button", { name: "Sign in" }).click();
-  await expect(elsewhere.getByText(/^Too many wrong passwords were tried lately, so new browsers have to wait 15 minutes\./)).toBeVisible();
+  await expect(elsewhere.getByText(/^Too many wrong passwords were tried lately, so new browsers have to wait 60 minutes\./)).toBeVisible();
   await stranger.close();
 
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSession } from "@/lib/auth/session";
 import { writeBackup } from "@/lib/backups";
 import { importExport, parseExport } from "@/lib/data-import";
+import { freezeSentApplications, keepSentLinksAsAddresses } from "@/lib/frozen-copy";
 
 import { POST } from "./route";
 
@@ -43,6 +44,13 @@ describe("POST /api/import (E10-6)", () => {
     expect(await response.json()).toEqual({ incoming: summary, current: { ...summary, applications: 9 }, exportedAt: "2026-09-27T10:00:00.000Z" });
     expect(importExport).not.toHaveBeenCalled();
     expect(writeBackup).not.toHaveBeenCalled();
+  });
+
+  it("leaves the backfills for old exports to scripts/backfill-old-export.ts (A5)", async () => {
+    await post();
+    expect(importExport).toHaveBeenCalledOnce();
+    expect(freezeSentApplications).not.toHaveBeenCalled();
+    expect(keepSentLinksAsAddresses).not.toHaveBeenCalled();
   });
 
   it("backs up first, then imports", async () => {

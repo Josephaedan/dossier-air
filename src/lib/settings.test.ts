@@ -107,6 +107,7 @@ describe("stored settings", () => {
       bufferMinutes: 15,
       connectorEnabledAt: null,
       connectorRedirects: [],
+      timeZone: null,
       browserTimeZone: null,
       lastOrigin: null,
       portalNotices: {},
