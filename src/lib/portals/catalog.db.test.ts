@@ -78,6 +78,11 @@ describe("the portal catalog (E23-2)", () => {
     expect(parseCatalog({ nope: [] })).toBeNull();
   });
 
+  it("leaves out a portal Dossier retired, so the catalog can't bring the Bundesagentur für Arbeit back", () => {
+    const parsed = parseCatalog({ portals: [entry({ ...sample, id: "ARBEITSAGENTUR" }), entry(sample)], withdrawn: [], commit: "abc" });
+    expect(parsed?.portals.map((portal) => portal.id)).toEqual(["SAMPLE_JSON"]);
+  });
+
   it("is read anonymously, with its ETag, at most once a day, and kept when the backend fails", async () => {
     const { fetchImpl, requests } = backend({ portals: [entry(sample)], withdrawn: [], commit: "abc" });
     expect(await readCatalog({ now, fetchImpl, base: "https://api.example/v1", force: true })).toBe("read");

@@ -713,10 +713,10 @@ function PostingDetail({
                 <span className="sr-only"> (opens in a new tab)</span>
               </a>
             )}
-            {/* A BA posting with a link of its own still links to its ad on arbeitsagentur.de (#223). */}
+            {/* A posting with a link of its own still links to its page on its portal, when the portal has one. */}
             {sourcePage && sourcePage !== link && (
               <a href={sourcePage} target="_blank" rel="noopener noreferrer" className={buttonClassName("secondary", "sm")}>
-                On arbeitsagentur.de<span aria-hidden>↗</span>
+                On {sourceInfo(posting.source).name}<span aria-hidden>↗</span>
                 <span className="sr-only"> (opens in a new tab)</span>
               </a>
             )}

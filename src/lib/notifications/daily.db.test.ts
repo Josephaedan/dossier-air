@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadSettings, saveSettings } from "@/lib/settings-data";
+import { loadSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
@@ -28,7 +28,6 @@ const evening = new Date("2026-11-16T17:30:00Z");
 beforeEach(async () => {
   await resetDatabase(prisma());
   sent.events = [];
-  await saveSettings({ updateCheck: false });
 });
 afterAll(() => prisma().$disconnect());
 
@@ -51,16 +50,5 @@ describe("the daily notification check (E26-7)", () => {
     expect(sent.events.map((event) => event.name)).toEqual(["interview.tomorrow", "followup.due"]);
     expect(sent.events[0].data).toMatchObject({ title: "Designer", company: "Ledgerly", time: "10:00" });
     expect(sent.events[1].data).toEqual({ applications: [{ id: expect.any(String), title: "Quiet", company: "Hush", days: 15 }] });
-  });
-
-  it("announces a new version once, while the daily update check is on", async () => {
-    await saveSettings({ updateCheck: true });
-    const checkUpdate = vi.fn(async () => saveSettings({ latestVersion: "99.0.0", latestVersionUrl: "https://github.com/AienTech/dossier/releases/tag/v99.0.0" }));
-    await runDailyCheck(evening, { checkUpdate });
-    expect(checkUpdate).toHaveBeenCalled();
-    expect(sent.events).toEqual([{ name: "version.new", data: { version: "99.0.0", url: "https://github.com/AienTech/dossier/releases/tag/v99.0.0" } }]);
-    // The next day, the same version isn't announced again.
-    await runDailyCheck(new Date("2026-11-17T17:30:00Z"), { checkUpdate });
-    expect(sent.events).toHaveLength(1);
   });
 });

@@ -46,7 +46,6 @@ export function AgentSection({
   scoring,
   countries,
   timeZone,
-  onlyWhileOpen = false,
   searches,
   suggestedQuery,
   profiles = [],
@@ -62,7 +61,6 @@ export function AgentSection({
   /** The user's time zone, which the hour is in. */
   timeZone: string;
   /** In the desktop app on this computer, where it only runs while the app is open (#325). */
-  onlyWhileOpen?: boolean;
   searches: SavedAgentSearch[];
   suggestedQuery?: SearchQuery;
   /** Every profile, with what a search tied to it starts with (E24-6). */
@@ -85,16 +83,7 @@ export function AgentSection({
         Once a day it runs all enabled searches, scores the new postings against your profile, and keeps the best on the Agent screen. It never sends or applies.
       </SettingsSectionIntro>
 
-      {source === "ARBEITSAGENTUR" ? (
-        // It searches on its own, which the BA's terms forbid most clearly (#223).
-        <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
-          The agent doesn&apos;t search the Bundesagentur für Arbeit. Choose JSearch, Adzuna or FreeHire in{" "}
-          <Link href="/settings?section=jobs" className="font-medium text-warning underline underline-offset-2">
-            Settings → Job search
-          </Link>{" "}
-          for it. Manual Find jobs searches are unaffected.
-        </p>
-      ) : !source ? (
+      {!source ? (
         <SetupNote before="The agent searches the source you choose in " section="jobs" after=", which is off. Choose one first." />
       ) : scoring.ready ? null : scoring.scorer === "JEV" ? (
         <SetupNote before="The agent scores postings with Jev, which needs your TypeSafe key in " section="scoring" after="." />
@@ -107,9 +96,7 @@ export function AgentSection({
           label="Run the job agent"
           description={
             settings.enabled
-              ? `On. It runs once a day after ${clock(settings.hour)} your time (${timeZone}), and you can run it now and then on the Agent screen.${
-                  onlyWhileOpen ? " On this computer, only while Dossier is open: when it's closed at that hour, the run starts once you open it, the same day." : ""
-                }`
+              ? `On. It runs once a day after ${clock(settings.hour)} your time (${timeZone}), and you can run it now and then on the Agent screen.`
               : "Off. Nothing is searched or scored until it's on."
           }
           checked={settings.enabled}
@@ -173,7 +160,7 @@ export function AgentSection({
       </Card>
 
       <p className="text-meta text-muted">
-        One shared daily schedule for all enabled searches, in {timeZone}. Each search asks every portal switched on in Settings → Job search that covers its country for the first page (never the Bundesagentur für Arbeit), and what it finds lands in Positions. At most {AGENT_MAX_SOURCE_REQUESTS_PER_DAY} requests to each portal in any rolling 24 hours, including failed attempts. A run waits until the whole batch fits. Across all searches, each run scores up to {plural(settings.maxScores, "posting", "postings")}
+        One shared daily schedule for all enabled searches, in {timeZone}. Each search asks every portal switched on in Settings → Job search that covers its country for the first page, and what it finds lands in Positions. At most {AGENT_MAX_SOURCE_REQUESTS_PER_DAY} requests to each portal in any rolling 24 hours, including failed attempts. A run waits until the whole batch fits. Across all searches, each run scores up to {plural(settings.maxScores, "posting", "postings")}
         {settings.autoDraft ? ` and prepares up to ${plural(settings.maxDrafts, "draft", "drafts")}` : ""}. Scoring uses the provider in Settings → Scoring; drafts use your AI provider. Both receive your profile; the portals only get the search.
       </p>
     </>

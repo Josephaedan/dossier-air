@@ -1,8 +1,8 @@
-// Prints a hash of a password, for DOSSIER_PASSWORD. In the image:
+// Prints a hash of a password, for DOSSIER_PASSWORD. Run it with
 //
-//   docker run --rm -it ghcr.io/aientech/dossier hash-password
+//   yarn hash-password
 //
-// and in development `docker/bin/yarn hash-password`. It asks for the
+// It asks for the
 // password twice without showing it. When stdin isn't a terminal, it reads
 // the password from the first line instead, so it also works in a pipe.
 // Only the hash goes to stdout; prompts and messages go to stderr.
@@ -54,7 +54,7 @@ async function readPassword(): Promise<string> {
   if (!process.stdin.isTTY) {
     const password = await readFirstLine();
     if (!password) {
-      throw new Error("No password given. Run this in a terminal (with `docker run -it`), or pipe the password in.");
+      throw new Error("No password given. Run this in a terminal, or pipe the password in.");
     }
     return password;
   }

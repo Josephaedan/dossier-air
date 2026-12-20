@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { listProfiles } from "@/lib/profiles";
 import { isAiUsable } from "@/lib/ai/config";
 import { handsOffToClaude } from "@/lib/connector/handoff";
-import { enabledPortals, loadJobSearchConfig, portalSetup } from "@/lib/job-search/config";
+import { enabledPortals, loadJobSearchConfig } from "@/lib/job-search/config";
 import { COUNTRIES } from "@/lib/job-search/countries";
 import { defaultSearch, EMPTY_QUERY, foundSearchIds, latestRole, libraryFromParams, queryFromParams, searchQuerySchema } from "@/lib/job-search/search";
 import { countLibrary, listLibrary } from "@/lib/library";
@@ -51,7 +51,6 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   return (
     <JobsScreen
       sources={enabled}
-      arbeitsagenturNote={enabled.includes("ARBEITSAGENTUR") && !portalSetup(config, "ARBEITSAGENTUR")?.acceptedAt}
       scoreInClaude={scoreInClaude}
       profiles={profiles}
       // Named here: the browser's ICU can name a few countries differently from the server's.

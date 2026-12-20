@@ -86,13 +86,13 @@ describe("signIn", () => {
     expect(rememberBrowser).toHaveBeenCalledOnce();
   });
 
-  it("keeps a browser's session only when asked, and the desktop app's always (#359)", async () => {
+  it("keeps a session only when asked, whatever the browser's user agent says", async () => {
     await signIn({ password: "correct horse", remember: false });
     expect(startSession).toHaveBeenLastCalledWith({ persistent: false });
     request.userAgent = "Mozilla/5.0 Chrome/150.0 Electron/45.2.3 DossierDesktop/1.15.0";
     try {
       await signIn({ password: "correct horse", remember: false });
-      expect(startSession).toHaveBeenLastCalledWith({ persistent: true });
+      expect(startSession).toHaveBeenLastCalledWith({ persistent: false });
     } finally {
       request.userAgent = "Mozilla/5.0 Chrome/150.0";
     }

@@ -63,7 +63,7 @@ export type StatusInputs = {
   notifications: { channels: readonly { name: string; summary: string; paused: boolean }[]; lastSent: string | null };
   connector: { on: boolean };
   data: { nightly: boolean; retentionDays: number; lastBackup: Date | null; lastBackupWords: string | null; problem: string | null };
-  about: { version: string; update: string | null; database: string; applications: number };
+  about: { version: string; database: string; applications: number };
 };
 
 /** The sections whose problems the banner lists, in the order it lists them (ST2). */
@@ -179,8 +179,7 @@ function dataStatus({ data }: StatusInputs, now: Date): SectionStatus {
 
 function aboutStatus({ about }: StatusInputs): SectionStatus {
   const meta = `${about.database} · ${plural(about.applications, "application")}`;
-  if (about.update) return look(`You have ${about.version} · ${about.update} is out`, meta, `${about.update} is out`, { summary: `Dossier ${about.update} is out`, fix: "See what's new" });
-  return on(`You have ${about.version}, the latest`, meta, about.version);
+  return on(`You have ${about.version}`, meta, about.version);
 }
 
 /** How the AI writes: Dossier's own guidance, or how many prompts the user changed (E39-3). A changed one whose default moved on is worth a look, but nothing's wrong. */

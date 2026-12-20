@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { AiProvider, Creativity, DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
 import { EMPLOYERS_MOST } from "@/lib/job-search/employers";
-import { announcementFeedSchema } from "@/lib/announcements/contract";
 import { JOB_SOURCES, JSEARCH_HOSTS } from "@/lib/job-search/search";
 import { setupGuideSchema } from "@/lib/setup-guide";
 import { SCORERS } from "@/lib/scoring/scorers";
@@ -231,8 +230,6 @@ const settingsSchema = z.object({
   jsearchHost: z.enum(JSEARCH_HOSTS).catch("openwebninja"),
   adzunaAppId: z.string().nullable().catch(null),
   adzunaKeyEnc: z.string().nullable().catch(null),
-  /** When "I understand" was ticked under the Bundesagentur für Arbeit's note (#223); its searches wait for it. */
-  arbeitsagenturAcceptedAt: z.iso.datetime().nullable().catch(null),
   // Scoring (#274): what Score in Find jobs and the job agent score postings
   // with. Null means "not set in the app": DOSSIER_SCORER decides, else the
   // AI model. Jev's key is encrypted like the others, under its own key.
@@ -264,12 +261,6 @@ const settingsSchema = z.object({
   // to the install, not its data, so exports leave them out (INSTALL_SETTINGS).
   startupsViewedAt: z.iso.datetime().nullable().catch(null),
   startupsLastRefresh: json(startupsRefreshSchema).nullable().catch(null),
-  /** "Check for updates daily" in Settings → About (update-check.ts). */
-  updateCheck: flag(true),
-  // The newest release the update check has seen, the UTC day it last
-  // asked, and the release "Not now" hid the sidebar notice for. They belong
-  // to the install, not its data, so exports leave them out (INSTALL_SETTINGS).
-  latestVersion: z.string().nullable().catch(null),
   /** The AI connection test's last result (E34-1), for the provider, address and model it tested; install-only. */
   aiTest: json(aiTestSchema).nullable().catch(null),
   /**
@@ -277,14 +268,6 @@ const settingsSchema = z.object({
    * the next score that works: Settings doesn't say Scoring is on while it can't run. Install-only.
    */
   scoringUnreachable: json(z.object({ at: z.iso.datetime(), message: z.string().max(600) })).nullable().catch(null),
-  latestVersionUrl: z.string().nullable().catch(null),
-  updateCheckDay: z.string().nullable().catch(null),
-  updateDismissed: z.string().nullable().catch(null),
-  // The backend's notices (announcements/check.ts): its last answer, and the
-  // ones dismissed here. They belong to the install, not its data, so exports
-  // leave them out (INSTALL_SETTINGS).
-  announcementFeed: json(announcementFeedSchema).nullable().catch(null),
-  announcementsDismissed: stringList.catch([]),
   // Gmail and Calendar (E15). Off until the Google account is connected.
   // The OAuth client, entered in Settings → Google. Null means "not set in the
   // app": DOSSIER_GOOGLE_CLIENT_ID and DOSSIER_GOOGLE_CLIENT_SECRET decide.
@@ -313,17 +296,6 @@ const settingsSchema = z.object({
   /** Interview length and the gap kept around other meetings, in minutes. */
   slotMinutes: z.coerce.number().int().min(15).max(240).catch(45),
   bufferMinutes: z.coerce.number().int().min(0).max(120).catch(15),
-  // The usage ping (usage-ping.ts): this install's random ID, made by its
-  // first ping, and the UTC day of the last one. They belong to the install,
-  // not its data, so exports leave them out (INSTALL_SETTINGS).
-  usagePingId: z.string().nullable().catch(null),
-  usagePingDay: z.string().nullable().catch(null),
-  // Whether the operator agreed to the usage ping (#172), when, and which
-  // version of the question they answered (USAGE_PING_TEXT_VERSION), so the
-  // consent can be shown. Null: not answered yet, and nothing is sent.
-  usagePingChoice: z.enum(["on", "off"]).nullable().catch(null),
-  usagePingChoiceAt: z.string().nullable().catch(null),
-  usagePingChoiceText: z.coerce.number().int().nullable().catch(null),
   // The Claude connector (#221): when it was turned on, or Claude was last
   // disconnected; null while it's off, and then its addresses answer 404.
   // Every connector token carries it, so a new value signs Claude out. It
@@ -344,7 +316,6 @@ const settingsSchema = z.object({
   // the last new version announced. The install's, not its data.
   portalNotices: json(z.record(z.string(), z.string())).catch({}),
   notificationsDay: z.string().nullable().catch(null),
-  notifiedVersion: z.string().nullable().catch(null),
 });
 export type SettingsData = z.output<typeof settingsSchema>;
 

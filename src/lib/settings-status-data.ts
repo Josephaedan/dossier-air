@@ -28,7 +28,6 @@ import { googleView, whenRan } from "@/lib/settings-views";
 import { settingsStatus, type SettingsStatus, type StatusInputs } from "@/lib/settings-status";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 import { TONES } from "@/lib/tones";
-import { availableUpdate } from "@/lib/update-check";
 import { appVersion } from "@/lib/version";
 
 /** How many recent searches a portal's trouble is read from (E34-1). */
@@ -88,7 +87,7 @@ async function jobsInputs(): Promise<StatusInputs["jobs"]> {
     }
   };
   return {
-    portals: config.portals.filter((portal) => portal.offered).map((portal) => ({ id: portal.id, name: sourceInfo(portal.id).name, on: portal.on, setupProblem: portal.on ? setupProblem(portal.id) : null })),
+    portals: config.portals.map((portal) => ({ id: portal.id, name: sourceInfo(portal.id).name, on: portal.on, setupProblem: portal.on ? setupProblem(portal.id) : null })),
     runs: searches.map((search) => ({ at: search.createdAt, portals: portalsOf(search.portals) })),
   };
 }
@@ -130,7 +129,6 @@ export async function loadSettingsStatus(now = new Date()): Promise<SettingsStat
     listBackups(),
     prisma.application.count({ where: { awaitingReview: false } }),
   ]);
-  const update = availableUpdate(settings);
   return settingsStatus({
     now,
     ai,
@@ -154,6 +152,6 @@ export async function loadSettingsStatus(now = new Date()): Promise<SettingsStat
       lastBackupWords: whenRan(backups[0]?.modified ?? null, now),
       problem: settings.backupProblem,
     },
-    about: { version: appVersion, update: update?.version ?? null, database: isSqliteUrl(env.DATABASE_URL) ? "SQLite" : "PostgreSQL", applications },
+    about: { version: appVersion, database: isSqliteUrl(env.DATABASE_URL) ? "SQLite" : "PostgreSQL", applications },
   });
 }

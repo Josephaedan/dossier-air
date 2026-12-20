@@ -20,7 +20,7 @@ const healthy: StatusInputs = {
   notifications: { channels: [{ name: "Email", summary: "jane@example.com", paused: false }], lastSent: "Draft ready, 17 Nov, 07:06" },
   connector: { on: false },
   data: { nightly: true, retentionDays: 14, lastBackup: daysAgo(0.3), lastBackupWords: "today at 02:00", problem: null },
-  about: { version: "1.15.0", update: null, database: "PostgreSQL", applications: 11 },
+  about: { version: "1.15.0", database: "PostgreSQL", applications: 11 },
 };
 
 describe("portalTrouble (E34-1)", () => {
@@ -55,7 +55,7 @@ describe("settingsStatus (E34-1)", () => {
     expect(status.jobs).toMatchObject({ state: "2 portals on", meta: "JSearch, Adzuna" });
     expect(status.agent).toMatchObject({ state: "3 searches, daily at 07:00 · up to 2 drafts", meta: "Next run tomorrow, 07:00" });
     expect(status.google).toMatchObject({ state: "Gmail and Calendar as jane@example.com", meta: "Checked for replies today at 09:56" });
-    expect(status.about.state).toBe("You have 1.15.0, the latest");
+    expect(status.about.state).toBe("You have 1.15.0");
     expect(problemsBanner(status)).toBeNull();
   });
 
@@ -109,17 +109,16 @@ describe("settingsStatus (E34-1)", () => {
       google: { ...healthy.google, problem: "Google asks you to sign in again." },
       notifications: { channels: [{ name: "Phone", summary: "ntfy.sh/jane", paused: true }], lastSent: null },
       data: { ...healthy.data, lastBackup: daysAgo(4), lastBackupWords: "on 13 Nov at 02:00" },
-      about: { ...healthy.about, update: "1.16.0" },
     });
-    expect(Object.values(status).filter((section) => section.tone === "look")).toHaveLength(8);
+    expect(Object.values(status).filter((section) => section.tone === "look")).toHaveLength(7);
     expect(status.jobs).toMatchObject({ state: "1 of 2 portals working. Adzuna has failed since 12 Nov.", meta: "JSearch", note: "Adzuna stopped working" });
     expect(status.notifications.note).toBe("Phone is paused");
     expect(status.data.note).toBe("No recent backup");
 
     expect(problemsBanner(status)).toEqual({
-      title: "Eight things to look at.",
+      title: "Seven things to look at.",
       summary:
-        "Your Anthropic key can't be read, Adzuna has failed since 12 Nov, scoring can't run, the job agent's run on 16 Nov failed, Google stopped syncing, the Phone channel is paused, there's no backup from the last 3 days and Dossier 1.16.0 is out.",
+        "Your Anthropic key can't be read, Adzuna has failed since 12 Nov, scoring can't run, the job agent's run on 16 Nov failed, Google stopped syncing, the Phone channel is paused and there's no backup from the last 3 days.",
       fix: { label: "Enter the key", section: "ai" },
     });
   });
@@ -134,6 +133,5 @@ describe("settingsStatus (E34-1)", () => {
     expect(quota.problem?.summary).toBe("JSearch is out of searches");
     expect(settingsStatus({ ...healthy, agent: { ...healthy.agent, setupProblem: "Switch on a portal first." } }).agent).toMatchObject({ tone: "look", meta: "Switch on a portal first." });
     expect(settingsStatus({ ...healthy, data: { ...healthy.data, problem: "The disk is full." } }).data).toMatchObject({ tone: "look", note: "Backup failed" });
-    expect(problemsBanner(settingsStatus({ ...healthy, about: { ...healthy.about, update: "1.16.0" } }))).toEqual({ title: "One thing to look at.", summary: "Dossier 1.16.0 is out.", fix: { label: "See what's new", section: "about" } });
   });
 });

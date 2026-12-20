@@ -45,11 +45,6 @@ export const PORTAL_GUIDES: Readonly<Record<string, PortalGuide>> = {
       { text: "Copy your API key and paste it below." },
     ],
   },
-  ARBEITSAGENTUR: {
-    about: "Germany's Federal Employment Agency: every kind of job in Germany, from its own job board.",
-    cost: "Free, with no key. It has no official API, so it's your choice, after its note.",
-    steps: [],
-  },
 };
 
 /** How to set up a portal: a built-in's own guide, or what an added portal says about itself (E23-3). */

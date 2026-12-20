@@ -22,7 +22,7 @@ async function expectAccessible(page: Page) {
 const freshInstall = async () => {
   await sql(`DELETE FROM "Application"`);
   await sql(`DELETE FROM "ProfileField" WHERE key = 'name'`);
-  await sql(`DELETE FROM "Setting" WHERE key IN ('setupGuide', 'usagePingChoice', 'usagePingChoiceAt', 'usagePingChoiceText')`);
+  await sql(`DELETE FROM "Setting" WHERE key = 'setupGuide'`);
 };
 
 test("opens by itself on a fresh install and walks through every step", async ({ page }) => {

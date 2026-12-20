@@ -263,27 +263,12 @@ describe("job search settings (E14-4, E22-3)", () => {
       ["JSEARCH", true],
       ["ADZUNA", false],
       ["FREEHIRE", false],
-      ["ARBEITSAGENTUR", false],
     ]);
     await setPortalOn({ portal: "FREEHIRE", on: true });
     expect(Object.entries((await settings()).portals!).filter(([, entry]) => entry.on).map(([id]) => id)).toEqual(["JSEARCH", "FREEHIRE"]);
     await setPortalOn({ portal: "JSEARCH", on: false });
     expect((await settings()).portals!.JSEARCH.on).toBe(false);
     expect(await setPortalOn({ portal: "LINKEDIN" as never, on: true })).toMatchObject({ ok: false });
-  });
-
-  it("switches the Bundesagentur für Arbeit on only with its note accepted (#223)", async () => {
-    expect(await setPortalOn({ portal: "ARBEITSAGENTUR", on: true })).toEqual({
-      ok: false,
-      error: "Tick “I understand” under the note first.",
-    });
-    expect((await settings()).portals).toBeNull();
-    const saved = await setPortalOn({ portal: "ARBEITSAGENTUR", on: true, accepted: true });
-    expect(saved.ok && portal(saved.data, "ARBEITSAGENTUR")).toMatchObject({ on: true, acceptedAt: expect.any(String) });
-    expect(Date.parse((await settings()).portals!.ARBEITSAGENTUR.acceptedAt!)).toBeGreaterThan(Date.now() - 60_000);
-    // Once accepted, switching it on again needs no second tick.
-    await setPortalOn({ portal: "ARBEITSAGENTUR", on: false });
-    expect(await setPortalOn({ portal: "ARBEITSAGENTUR", on: true })).toMatchObject({ ok: true });
   });
 
   it("stores each portal's key encrypted, keeps it when switching, and only says it's set", async () => {

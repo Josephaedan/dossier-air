@@ -1,9 +1,8 @@
 "use client";
 
-import { ArrowUpRight, Coffee, MessagesSquare, Star, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, MessagesSquare, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/cn";
-import { COFFEE_URL, DISCORD_URL, REPOSITORY_URL } from "@/lib/releases";
 
 import { useSidebarCollapsed } from "./sidebar-frame";
 
@@ -29,17 +28,7 @@ function ExternalSidebarLink({ href, label, icon: Icon }: { href: string; label:
   );
 }
 
-/** The sidebar's link to Dossier's repository, for credits and support. */
-export function RepositoryLink() {
-  return <ExternalSidebarLink href={REPOSITORY_URL} label="Star on GitHub" icon={Star} />;
-}
-
-/** The sidebar's link to the maintainer's Buy Me a Coffee page, for donations. */
-export function CoffeeLink() {
-  return <ExternalSidebarLink href={COFFEE_URL} label="Buy me a coffee" icon={Coffee} />;
-}
-
 /** The sidebar's invite to Dossier's Discord server. */
 export function DiscordLink() {
-  return <ExternalSidebarLink href={DISCORD_URL} label="Join us on Discord" icon={MessagesSquare} />;
+  return <ExternalSidebarLink href="https://discord.gg/4pfxADVSf9" label="Join us on Discord" icon={MessagesSquare} />;
 }

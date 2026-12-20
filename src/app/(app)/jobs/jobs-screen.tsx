@@ -6,7 +6,6 @@ import { useEffect, useId, useRef, useState, useTransition, type FormEvent } fro
 
 import { Search, SlidersHorizontal } from "lucide-react";
 
-import { ArbeitsagenturNote } from "@/components/arbeitsagentur-note";
 import { FilterChip, FilterChips, listingScreen, type ListingTab, ListingTabs, SourceBar } from "@/components/listing";
 import { PageHeader } from "@/components/page-header";
 import { toast, toastResult } from "@/components/toast";
@@ -39,7 +38,7 @@ import { knownPortals, sourceInfo } from "@/lib/job-search/sources";
 import { useJob } from "@/hooks/use-job";
 import { COVERS, COVERS_LABELS } from "@/lib/posting-coverage";
 
-import { acceptArbeitsagenturNote, markAllPostingsSeen, removeJobSearch, retryPortalSearch, runJobSearch, showMorePostings } from "./actions";
+import { markAllPostingsSeen, removeJobSearch, retryPortalSearch, runJobSearch, showMorePostings } from "./actions";
 import { PostingResults } from "./posting-results";
 import { AddPosition } from "./add-position";
 import { countryCoverage, RemoteOnlyField, SearchFields } from "./search-fields";
@@ -48,8 +47,6 @@ export type JobsScreenProps = {
   /** The first portal switched on in Settings; null while none is (E22-3). */
   /** The portals switched on, in order: a search asks all of them. */
   sources: readonly JobSource[];
-  /** The Bundesagentur für Arbeit is on, but its note isn't accepted yet: it isn't searched until then (#223). */
-  arbeitsagenturNote?: boolean;
   /** Score opens a Claude chat, which scores through the connector (#221). */
   scoreInClaude?: boolean;
   /** Every country by name, named on the server. */
@@ -87,7 +84,6 @@ const SETTINGS_HREF = "/settings?section=jobs";
  */
 export function JobsScreen({
   sources,
-  arbeitsagenturNote = false,
   scoreInClaude = false,
   countries,
   query,
@@ -120,14 +116,6 @@ export function JobsScreen({
       router.push(libraryHref({ found: result.data.id }), { scroll: false });
     });
 
-  const acceptArbeitsagentur = async () => {
-    const result = toastResult(await acceptArbeitsagenturNote({}));
-    if (result.ok) {
-      setFailed(null);
-      router.refresh();
-    }
-    return result.ok;
-  };
 
   const searched = foundSearch?.query;
   const radius = foundSearch ? sourceInfo(foundSearch.source).radius && foundSearch.query.radiusKm !== null : false;
@@ -173,7 +161,6 @@ export function JobsScreen({
           </>
         }
       />
-      {arbeitsagenturNote && <ArbeitsagenturNote accepted={false} onAccept={acceptArbeitsagentur} className="mx-10 mb-5 max-w-[760px]" />}
       <div className="flex flex-col gap-3 px-10 pb-4">
         {sources.length > 0 ? (
           <SourceBar

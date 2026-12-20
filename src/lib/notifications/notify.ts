@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { NotificationDeliveryStatus } from "@/generated/prisma/enums";
-import { isDesktopApp } from "@/lib/desktop";
 import { env } from "@/lib/env";
 import { defineJob, findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { logServerError } from "@/lib/log";
@@ -31,9 +30,8 @@ const RETRY_MINUTES = [1, 5, 30] as const;
 const KEEP_DELIVERIES = 200;
 const MINUTE_MS = 60_000;
 
-/** Where links point (N1): DOSSIER_PUBLIC_URL, else the address Dossier was last opened at; none on the desktop app's "On this computer". */
+/** Where links point (N1): DOSSIER_PUBLIC_URL, else the address Dossier was last opened at. */
 async function linkBase(): Promise<string | null> {
-  if (isDesktopApp()) return null;
   const base = env.DOSSIER_PUBLIC_URL ?? (await loadSettings()).lastOrigin;
   return base ? base.replace(/\/+$/, "") : null;
 }

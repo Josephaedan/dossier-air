@@ -60,7 +60,7 @@ export function cityKey(place: string): string {
 /** Job boards and search engines: a link to one of these isn't the employer's own. */
 const BOARDS = new Set([
   "linkedin", "indeed", "stepstone", "glassdoor", "monster", "xing", "adzuna", "jooble", "ziprecruiter", "careerjet", "kununu",
-  "welcometothejungle", "arbeitsagentur", "freehire", "simplyhired", "jobware", "dice", "wellfound", "otta", "google", "bing",
+  "welcometothejungle", "freehire", "simplyhired", "jobware", "dice", "wellfound", "otta", "google", "bing",
 ]);
 
 /** Whether a link goes to a job board rather than the employer (its careers site or applicant system). */

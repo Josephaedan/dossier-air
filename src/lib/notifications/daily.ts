@@ -7,16 +7,14 @@ import { loadDashboardApplications } from "@/lib/dashboard-data";
 import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { lastKnownTimeZone } from "@/lib/time-zone";
-import { availableUpdate, checkIfNewDay } from "@/lib/update-check";
 
 import { emit } from "./notify";
 
 // The daily notification check (E26-7, #422): once a day at 18:00 in the
 // user's time zone, like the agent's schedule, the events that come with a
 // date: an interview tomorrow, follow-ups due ("No news for N days", as the
-// dashboard counts them) and a new version of Dossier, which the server
-// checks for itself while "Check for updates daily" is on. A server that
-// starts after 18:00 runs it then; one that's off all evening skips the day.
+// dashboard counts them). A server that starts after 18:00 runs it then; one
+// that's off all evening skips the day.
 
 const DAILY_HOUR = 18;
 const TICK_MS = 10 * 60_000;
@@ -37,7 +35,7 @@ function nextDay(day: string): string {
  * it, "done" once it ran today. The day is saved before the work, so a
  * failure doesn't send the same messages twice.
  */
-export async function runDailyCheck(now = new Date(), { checkUpdate = () => checkIfNewDay({ now }) }: { checkUpdate?: () => Promise<unknown> } = {}): Promise<"waiting" | "done" | "ran"> {
+export async function runDailyCheck(now = new Date()): Promise<"waiting" | "done" | "ran"> {
   const timeZone = await lastKnownTimeZone();
   if (hourIn(now, timeZone) < DAILY_HOUR) return "waiting";
   const today = dayOf(now, timeZone);
@@ -60,17 +58,6 @@ export async function runDailyCheck(now = new Date(), { checkUpdate = () => chec
   const quiet = quietApplications(applications, now, settings.quietDays);
   if (quiet.length > 0) {
     await emit("followup.due", { applications: quiet.map(({ application, days }) => ({ id: application.id, title: application.role, company: application.company, days })) }, now);
-  }
-
-  // A new version, once per version, while the daily update check is on.
-  if (settings.updateCheck) {
-    await checkUpdate();
-    const latest = await loadSettings();
-    const update = availableUpdate(latest);
-    if (update && latest.notifiedVersion !== update.version) {
-      await saveSettings({ notifiedVersion: update.version });
-      await emit("version.new", { version: update.version, url: update.url }, now);
-    }
   }
   return "ran";
 }

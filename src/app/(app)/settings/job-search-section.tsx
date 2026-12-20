@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 
-import { ArbeitsagenturNote } from "@/components/arbeitsagentur-note";
+import { ConsentNote } from "@/components/consent-note";
 import { KeyField } from "@/components/key-field";
 import { useTrackSave } from "@/components/save-tracker";
 import { toast, toastResult } from "@/components/toast";
@@ -37,9 +37,8 @@ type Apply = (result: { ok: true; data: JobSearchSettingsView } | { ok: false; e
 /**
  * Settings → Job search (E14-4, E22-3): the portals Find jobs searches. Any
  * number can be on, and each keeps its own fields. A field saves when you
- * leave it, and a key is never shown again. The Bundesagentur für Arbeit goes
- * on only once its note is accepted, and isn't offered when the server turns
- * it off (#223). Below them, when untouched postings move to the Archive
+ * leave it, and a key is never shown again. A portal with a consent note goes
+ * on only once the note is accepted (#223). Below them, when untouched postings move to the Archive
  * (E22-7).
  */
 /** A portal the catalog withdrew (E23-5): paused, saying why, until the user keeps it or removes it. */
@@ -251,7 +250,7 @@ function PortalCard({ portal, freehireHost, apply, track }: { portal: PortalView
 
       {open && (
         <>
-          {portal.consent && <ArbeitsagenturNote accepted={Boolean(portal.acceptedAt)} onAccept={accept} />}
+          {portal.consent && <ConsentNote note={portal.consent} accepted={Boolean(portal.acceptedAt)} onAccept={accept} />}
           <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
             Your searches (keywords, place and filters) go to {portal.name}. Nothing from your profile does.
           </p>
@@ -269,7 +268,6 @@ function PortalCard({ portal, freehireHost, apply, track }: { portal: PortalView
                 : `No key needed. Dossier searches your own FreeHire at ${freehireHost}.`}
             </p>
           )}
-          {portal.id === "ARBEITSAGENTUR" && <p className="text-sm text-muted">No key needed. The job agent doesn&apos;t search this portal.</p>}
           {portal.on && (
             <div className="flex flex-wrap items-center gap-3.5 pt-1">
               <Button variant="secondary" onClick={() => void test()} disabled={connection.status === "testing"}>

@@ -14,7 +14,7 @@ vi.mock("../../(app)/settings/actions", () => ({ setPortalOn: vi.fn(), savePorta
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 
 const ok = { ok: true as const, data: null as never };
-const portal = (id: JobSource, on = false): PortalView => {
+const portal = (id: JobSource, on = false, consentFor?: JobSource): PortalView => {
   const { name, description, tag, keyUrl, quotaPeriod, countries, kinds } = SOURCE_INFO[id];
   const key = { name: "key", label: "API key", type: "secret" as const, keyState: "none" as const, envName: null };
   return {
@@ -31,13 +31,13 @@ const portal = (id: JobSource, on = false): PortalView => {
     withdrawal: null,
     update: null,
     on,
-    consent: id === "ARBEITSAGENTUR" ? "The Bundesagentur für Arbeit has no official API." : null,
+    consent: id === consentFor ? "This portal has no official API, so it's your choice, after its note." : null,
     acceptedAt: null,
     fields: id === "JSEARCH" || id === "ADZUNA" ? [key] : [],
   };
 };
-const view = (on: JobSource[] = []): JobSearchSettingsView => ({
-  portals: (["JSEARCH", "ADZUNA", "FREEHIRE", "ARBEITSAGENTUR"] as const).map((id) => portal(id, on.includes(id))),
+const view = (on: JobSource[] = [], consentFor?: JobSource): JobSearchSettingsView => ({
+  portals: (["JSEARCH", "ADZUNA", "FREEHIRE"] as const).map((id) => portal(id, on.includes(id), consentFor)),
   freehire: { host: "freehire.me" },
 });
 const countries = [
@@ -62,7 +62,7 @@ describe("the setup guide's job search step (E22-9)", () => {
     expect(screen.getByRole("combobox", { name: "Country" })).toHaveValue("de");
     // Something is on already: its kind is chosen, and nothing more is switched on.
     expect(screen.getByRole("radio", { name: "Any kind of job" })).toBeChecked();
-    expect(listed()).toEqual(["JSearch", "Adzuna", "FreeHire", "Bundesagentur für Arbeit"]);
+    expect(listed()).toEqual(["JSearch", "Adzuna", "FreeHire"]);
     const jsearch = screen.getByRole("checkbox", { name: /^JSearch/ });
     expect(jsearch).toBeChecked();
     expect(jsearch.closest("li")).toHaveTextContent("Built inNeeds a key");
@@ -100,15 +100,12 @@ describe("the setup guide's job search step (E22-9)", () => {
     expect(within(row).getByText("It works: Dossier can search JSearch.")).toBeInTheDocument();
   });
 
-  it("shows the Bundesagentur's note when it's ticked, and a free portal goes on at once", async () => {
+  it("shows a portal's consent note when it's ticked, and waits for it to be accepted", async () => {
     const user = userEvent.setup();
-    open(view(["JSEARCH"]));
-    await user.click(screen.getByRole("checkbox", { name: /^Bundesagentur/ }));
+    open(view(["JSEARCH"], "FREEHIRE"));
+    await user.click(screen.getByRole("checkbox", { name: /^FreeHire/ }));
     expect(screen.getByRole("checkbox", { name: "I understand, and choose this source myself" })).toBeInTheDocument();
     expect(setPortalOn).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("checkbox", { name: /^FreeHire/ }));
-    expect(setPortalOn).toHaveBeenCalledWith({ portal: "FREEHIRE", on: true });
-    await waitFor(() => expect(screen.getByText("It works: Dossier can search FreeHire.")).toBeInTheDocument());
   });
 
   it("switches every portal off for None for now", async () => {

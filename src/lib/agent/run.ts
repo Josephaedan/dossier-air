@@ -44,7 +44,7 @@ import { agentSearchSetupProblem, type SavedAgentSearch } from "./search";
 // Adapted from avinashbatchala's fork of Dossier. Since E22-8 (#394) each
 // search asks every portal switched on that covers its country, as a search
 // in Positions does, and what it finds lands in the library, "Found by the
-// agent". The Bundesagentur für Arbeit is never asked (#223).
+// agent".
 
 export const agentScanResultSchema = z.object({
   /** Postings the source returned. */
@@ -88,13 +88,9 @@ function portalProblem(config: JobSearchConfig, id: JobSource): string | null {
   }
 }
 
-/**
- * The portals the agent asks: those switched on, with what they need saved,
- * except the Bundesagentur für Arbeit, whose terms forbid searching on one's
- * own most clearly (#223).
- */
+/** The portals the agent asks: those switched on, with what they need saved. */
 export function agentPortals(config: JobSearchConfig): JobSource[] {
-  return enabledPortals(config).filter((id) => id !== "ARBEITSAGENTUR" && portalProblem(config, id) === null);
+  return enabledPortals(config).filter((id) => portalProblem(config, id) === null);
 }
 
 /** Each enabled search with the portals it goes to: the agent's that cover its country. */
@@ -120,10 +116,7 @@ async function setupProblemFor(searches: readonly SavedAgentSearch[], config: Jo
   if (scoring) return scoring;
   const enabled = enabledPortals(config);
   if (enabled.length === 0) return "Switch on a portal in Settings → Job search first.";
-  // It searches on its own, which the BA's terms forbid most clearly (#223).
-  const allowed = enabled.filter((id) => id !== "ARBEITSAGENTUR");
-  if (allowed.length === 0) return "The job agent doesn't search the Bundesagentur für Arbeit. Switch on JSearch, Adzuna or FreeHire in Settings → Job search for it.";
-  if (agentPortals(config).length === 0) return portalProblem(config, allowed[0]);
+  if (agentPortals(config).length === 0) return portalProblem(config, enabled[0]);
   const plan = agentPlan(searches, config);
   if (planSlots(plan).length === 0) {
     const countries = [...new Set(plan.map((entry) => countryName(entry.search.query.country)))].join(", ");
@@ -192,7 +185,6 @@ async function scan(manual: boolean, context: JobContext, now: Date, requestNow:
   if (setup) return stopped(setup);
   const plan = agentPlan(allSearches, config);
   const searches = plan.map((entry) => entry.search);
-  const allowed = enabledPortals(config).filter((id) => id !== "ARBEITSAGENTUR");
   const run = await reserveRun(now, manual, planSlots(plan), await lastKnownTimeZone());
   if (typeof run === "string") return stopped(run);
   const results: AgentSearchRun[] = [];
@@ -208,7 +200,7 @@ async function scan(manual: boolean, context: JobContext, now: Date, requestNow:
       const skipped = (id: JobSource, message: string): SearchPortal => ({ id, status: "skipped", found: 0, next: null, message });
       const asked: SearchPortal[] = [
         ...portals.map((id): SearchPortal => ({ id, status: "waiting", found: 0, next: null, message: null })),
-        ...allowed.filter((id) => !portals.includes(id)).map((id) => skipped(id, sourceCovers(id, search.query.country) ? (portalProblem(config, id) ?? "") : `${sourceInfo(id).name} doesn't cover ${country}.`)),
+        ...enabledPortals(config).filter((id) => !portals.includes(id)).map((id) => skipped(id, sourceCovers(id, search.query.country) ? (portalProblem(config, id) ?? "") : `${sourceInfo(id).name} doesn't cover ${country}.`)),
       ];
       const kept = await prisma.postingSearch.create({ data: { query: search.query, portals: asked, found: 0, agentSearchId: search.id, agentSearchName: search.name }, select: { id: true } });
       // Each request counts before it's sent, failed ones too; first page only, the portals four at a time.
