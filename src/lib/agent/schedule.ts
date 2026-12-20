@@ -15,7 +15,7 @@ import { nextSourceBudgetAt, runLimitProblem } from "./runs";
 
 // The job agent's daily run (E16-4). The schedule endpoint calls it every
 // 15 minutes or so (ADR-0003): it starts the day's run once the chosen hour
-// has come, in the user's time zone, not the server's (usually UTC in Docker).
+// has come, in the Owner's time zone, not the server's (usually UTC in Docker).
 // Calls after that, today, start nothing.
 
 /** How often the endpoint is called, at most: the next check rounds up to it. */

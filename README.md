@@ -22,7 +22,7 @@ Dossier Air is designed to deploy to Vercel with a Postgres database. A full set
 
 Dossier Air runs its periodic work from HTTP endpoints, not from timers: the nightly backup, the job agent's daily run, inbox and reply checks, notifications, Startups' refresh, and the clean-ups of the Archive and of finished jobs. Each endpoint is `/api/schedule/<kind>`; it refuses a call without the `CRON_SECRET` as `Authorization: Bearer <secret>`, and does only what is due, so a call that's late, repeated or missed is harmless. ADR-0003 explains why.
 
-**Vercel** runs the daily schedules declared in `vercel.json` (the nightly backup and Startups' refresh, at 02:00 UTC). Set `CRON_SECRET` in the project's environment variables, with at least 32 random characters (`openssl rand -base64 32`). Vercel's Hobby plan runs its schedules once a day, so the frequent work needs the GitHub Actions workflow, or Vercel Pro with a higher frequency.
+**Vercel** runs the daily schedules declared in `vercel.json`: the nightly backup and Startups' refresh at 02:00 UTC, and the clean-ups of the Archive at 02:15 and of finished jobs at 02:30 UTC. Set `CRON_SECRET` in the project's environment variables, with at least 32 random characters (`openssl rand -base64 32`). Vercel's Hobby plan runs its schedules once a day, so the frequent work needs the GitHub Actions workflow, or Vercel Pro with a higher frequency.
 
 **GitHub Actions** runs `.github/workflows/schedule.yml` every 15 minutes, calling the endpoints. It does nothing, and passes, until two repository secrets exist (**Settings → Secrets and variables → Actions**):
 
@@ -31,7 +31,7 @@ Dossier Air runs its periodic work from HTTP endpoints, not from timers: the nig
 
 Then turn the workflow on under the **Actions** tab if GitHub has left it off. Its runs are listed there, and a failing endpoint fails the run.
 
-Nightly work happens at night in the Owner's time zone (Settings → Data and backups → Your time zone; until you choose one, the browser's), so the backup is written once a night for you, whatever time the server's schedule fires. Scheduled runs can be late under GitHub's load; nothing depends on the exact minute.
+Daily work prefers the night in the Owner's time zone (Settings → Data and backups → Your time zone; until you choose one, the browser's). It's also done once a day in any case, a day after the last run, so a deployment with only Vercel's daily schedule, whose calls come at 02:00 UTC, still gets its nightly backup and Startups' refresh whatever the Owner's zone. Scheduled runs can be late under GitHub's load; nothing depends on the exact minute.
 
 **GitHub pauses scheduled workflows after 60 days without repository activity.** When the workflow stops, the frequent work stops with it: the job agent, the inbox and notifications. Push a commit, or press **Run workflow** under the **Actions** tab, to start it again.
 
@@ -49,4 +49,4 @@ Dossier Air is built on [Dossier](https://github.com/AienTech/dossier) by AienTe
 
 ## License
 
-Dossier is free software under the [GNU Affero General Public License v3.0](LICENSE). You may use, change and share it; if you run a changed version for others over a network, you must offer them its source code.
+Dossier Air is free software under the [GNU Affero General Public License v3.0](LICENSE). You may use, change and share it; if you run a changed version for others over a network, you must offer them its source code.
