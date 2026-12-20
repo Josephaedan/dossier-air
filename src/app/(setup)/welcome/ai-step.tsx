@@ -32,7 +32,7 @@ function hint(kind: AiErrorKind, choice: AiChoice): ReactNode {
     case "rate-limited":
       return "This usually means there's no credit on the account yet. Add some, wait a minute, and check again.";
     case "unreachable":
-      return `Dossier couldn't reach ${choice.name}. Check that this server is online, then try again.`;
+      return `Dossier Air couldn't reach ${choice.name}. Check that this server is online, then try again.`;
     case "model":
       // The key is saved before the models are checked, so Settings lists what the account has (public PR 108).
       return (
@@ -65,7 +65,7 @@ export function AiStep({ current }: { current: AiStepView }) {
     return (
       <Card className="flex flex-col items-start gap-3">
         <p className="text-sm">
-          Dossier already writes with <strong className="font-medium">{current.name}</strong>
+          Dossier Air already writes with <strong className="font-medium">{current.name}</strong>
           {current.model && (
             <>
               , using <span className="font-mono text-[13px]">{current.model}</span>

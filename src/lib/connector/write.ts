@@ -45,7 +45,7 @@ export const writtenResumeSchema = z.object({
     .default([])
     .describe(
       "The projects that belong on this resume, by their ids from get_profile, with their bullets tailored. In save_application, a project you don't list isn't on the resume: " +
-        "Dossier keeps it under “Left out”, where the user can put it back. In update_application, one you don't list stays as it is",
+        "Dossier Air keeps it under “Left out”, where the user can put it back. In update_application, one you don't list stays as it is",
     ),
   section_items: z
     .array(z.string().max(100))
@@ -273,8 +273,8 @@ export async function reviseWrittenApplication(
   if (!application) return { error: "That application no longer exists." };
   if (application.status !== ApplicationStatus.DRAFT) return { error: "Only a Draft can be changed: this application was sent, and keeps what it was sent with." };
   const has = (kind: DocumentKind) => application.documents.some((document) => document.kind === kind);
-  if (revision.resume && !has(DocumentKind.RESUME)) return { error: "This application has no tailored resume. The user can write one from the application in Dossier." };
-  if (revision.letter && !has(DocumentKind.COVER_LETTER)) return { error: "This application has no cover letter. The user can write one from the application in Dossier." };
+  if (revision.resume && !has(DocumentKind.RESUME)) return { error: "This application has no tailored resume. The user can write one from the application in Dossier Air." };
+  if (revision.letter && !has(DocumentKind.COVER_LETTER)) return { error: "This application has no cover letter. The user can write one from the application in Dossier Air." };
 
   // The application's own profile (E24), with its own sections when it has them, or its base resume's (#297).
   const [fullProfile, settings, own, facts] = await Promise.all([

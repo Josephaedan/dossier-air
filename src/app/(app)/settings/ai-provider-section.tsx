@@ -382,7 +382,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
           )
         )}
 
-        {/* Thinking (E37-7, public issue 181), where Dossier can't tell the server's own way of switching it off. Shared, like the timeout. */}
+        {/* Thinking (E37-7, public issue 181), where Dossier Air can't tell the server's own way of switching it off. Shared, like the timeout. */}
         {!scoring && takesThinking(provider) && (
           <Select
             label="Thinking"
@@ -414,7 +414,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
                 ? undefined
                 : initial.envTimeoutSeconds !== null
                   ? `How long one request may take before Dossier gives up. Empty uses ${fallbackTimeout}, from DOSSIER_AI_TIMEOUT_SECONDS.`
-                  : `How long one request may take before Dossier gives up. Empty uses ${fallbackTimeout}, the default for a hosted model.`
+                  : `How long one request may take before Dossier Air gives up. Empty uses ${fallbackTimeout}, the default for a hosted model.`
             }
             onChange={(event) => setTimeoutInput(event.target.value)}
             onBlur={() => void saveTimeout()}

@@ -328,7 +328,7 @@ export function PostingResults(props: PostingResultsProps) {
               open={confirmingRemoveAll}
               onOpenChange={setConfirmingRemoveAll}
               title={props.total === 1 ? "Remove the posting in the Archive?" : `Remove all ${props.total} postings in the Archive?`}
-              description="They leave Dossier for good, and no search brings them back. Saved postings and applications aren't touched."
+              description="They leave Dossier Air for good, and no search brings them back. Saved postings and applications aren't touched."
               confirmLabel="Remove all"
               onConfirm={() => void removeAll()}
             />

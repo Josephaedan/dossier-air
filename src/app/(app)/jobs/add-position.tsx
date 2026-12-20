@@ -54,7 +54,7 @@ export function AddPosition() {
           <div className="flex flex-col gap-1">
             <Dialog.Title className="font-serif text-[22px] leading-tight">Add a position</Dialog.Title>
             <Dialog.Description className="text-meta text-pretty text-muted">
-              One you found somewhere Dossier doesn&apos;t search. It goes under Saved, and nothing goes to an AI model. The posting&apos;s text is optional:
+              One you found somewhere Dossier Air doesn&apos;t search. It goes under Saved, and nothing goes to an AI model. The posting&apos;s text is optional:
               you&apos;ll need it to have documents written, not to keep track.
             </Dialog.Description>
           </div>

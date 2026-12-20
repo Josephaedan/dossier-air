@@ -149,8 +149,8 @@ function resumeText(units: unknown, profile: ProfileData, added: readonly string
 
 /** Where a posting comes from, in a tool's input. */
 const postingSource = {
-  posting_id: z.string().max(100).optional().describe("A posting Dossier handed over, by its posting_id"),
-  paste_id: z.string().max(100).optional().describe("A pasted posting Dossier handed over, by its paste_id"),
+  posting_id: z.string().max(100).optional().describe("A posting Dossier Air handed over, by its posting_id"),
+  paste_id: z.string().max(100).optional().describe("A pasted posting Dossier Air handed over, by its paste_id"),
   search_id: z.string().max(100).optional().describe("A search from search_jobs"),
   number: z.number().int().min(1).optional().describe("The posting's number in that search"),
   posting_url: z.url({ protocol: /^https?$/ }).max(2000).optional().describe("The posting's web address"),
@@ -163,7 +163,7 @@ type PostingSource = { posting_id?: string; paste_id?: string; search_id?: strin
 async function markedPosting(ref: { posting_id?: string; search_id?: string; number?: number }): Promise<{ posting: FoundPosting } | { error: string }> {
   if (ref.posting_id) {
     const row = await prisma.posting.findUnique({ where: { id: ref.posting_id } });
-    return row ? { posting: foundFromPosting(row) } : { error: "That posting is no longer in Dossier." };
+    return row ? { posting: foundFromPosting(row) } : { error: "That posting is no longer in Dossier Air." };
   }
   if (ref.search_id && ref.number) {
     const found = (await postingsOfSearch(ref.search_id))[ref.number - 1];
@@ -182,7 +182,7 @@ const TRACK_STANDS = ["not_sent", "sent", "screening", "interview", "offer", "ac
 async function trackedPosting(source: PostingSource): Promise<{ text: string; url: string; postingId: string | null; title?: string; company?: string } | { error: string }> {
   if (source.posting_id) {
     const row = await prisma.posting.findUnique({ where: { id: source.posting_id } });
-    if (!row) return { error: "That posting is no longer in Dossier. Open it again from Positions." };
+    if (!row) return { error: "That posting is no longer in Dossier Air. Open it again from Positions." };
     const found = foundFromPosting(row);
     return { text: found.description.trim() ? postingText(found) : "", url: found.url, postingId: row.id, title: found.title, company: found.company };
   }
@@ -204,7 +204,7 @@ type ResolvedPosting = { text: string; url: string; postingId: string | null; ti
 async function resolvePosting(source: PostingSource): Promise<ResolvedPosting | { error: string }> {
   if (source.posting_id) {
     const row = await prisma.posting.findUnique({ where: { id: source.posting_id } });
-    if (!row) return { error: "That posting is no longer in Dossier. Open it again from Positions." };
+    if (!row) return { error: "That posting is no longer in Dossier Air. Open it again from Positions." };
     const found = foundFromPosting(row);
     const description = found.complete ? found.description : ((await fullText(found)) ?? found.description);
     if (!description.trim()) return { error: "That posting has no text to write from. Give its link as posting_url instead." };
@@ -285,17 +285,17 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
   const linkTo = (path: string) => `${origin}${path}`;
   const tools: RegisteredTool[] = [];
   const server = new McpServer(
-    { name: "dossier", title: "Dossier", version: appVersion },
+    { name: "dossier-air", title: "Dossier Air", version: appVersion },
     {
       instructions:
-        "Dossier is the user's own job search app: their profiles (one per kind of job they look for), tailored resumes and cover letters, and every application tracked. " +
+        "Dossier Air is the user's own job search app: their profiles (one per kind of job they look for), tailored resumes and cover letters, and every application tracked. " +
         "Search jobs with search_jobs (in the profile's city and country unless the user says otherwise), " +
         "and when the user wants to know which fit best, score them against the profile and save the scores with save_job_scores. " +
         "To draft an application, you write it yourself: call get_profile and get_posting, write a tailored resume and cover letter " +
         "from facts in the profile only (never invent experience, employers, numbers or degrees; say what's missing instead) " +
         "and the way howToWrite in get_profile's answer says, which is how the user wants them written, " +
         "show the user a short summary, then save it with save_application. Read or update applications with the other tools. " +
-        "Nothing is ever sent for the user: drafts wait in Dossier for them to review and download as PDFs.",
+        "Nothing is ever sent for the user: drafts wait in Dossier Air for them to review and download as PDFs.",
     },
   );
 
@@ -305,7 +305,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
       {
         title: "Read the profile",
         description:
-          "The user's profile in Dossier: headline, summary, facts about them, skills, languages, experience, projects, education, certifications, publications and sections they made (otherSections), with the ids save_application uses. Contact details and links are left out. " +
+          "The user's profile in Dossier Air: headline, summary, facts about them, skills, languages, experience, projects, education, certifications, publications and sections they made (otherSections), with the ids save_application uses. Contact details and links are left out. " +
           "Once the user has chosen the levels it's for, it also has those levels, the years of paid work and where it wants to work, which save_job_scores judges against. " +
           "howToWrite is how the user wants a resume and a cover letter written: their lengths, structure, tone and style. Follow it when you write or change one. " +
           "The user can have several profiles, one per kind of job; the answer names them all. Without profile it's the first.",
@@ -491,7 +491,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
         description:
           "Saves how well postings fit a profile (from a search_jobs search by number, or handed over by posting_id), so Positions shows how many of each posting's requirements the profile covers, with the reasons. " +
           "Read the profile with get_profile first, and the whole posting with get_posting when the snippet is too short to judge. " +
-          "For each posting, answer the questions Dossier's scoring models answer: each requirement, whether it's a must-have and whether the profile shows it; then work, extra activities, education, seniority and location. Dossier adds the answers up. " +
+          "For each posting, answer the questions Dossier Air's scoring models answer: each requirement, whether it's a must-have and whether the profile shows it; then work, extra activities, education, seniority and location. Dossier Air adds the answers up. " +
           "Never invent experience, and never use age, gender, nationality or any other protected characteristic.",
         inputSchema: z.object({
           search_id: z.string().max(100).optional().describe("The search the numbered postings are from"),
@@ -499,7 +499,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
             .array(
               answersSchema.extend({
                 number: z.number().int().min(1).optional().describe("The posting's number in the search"),
-                posting_id: z.string().max(100).optional().describe("Instead of a number: a posting Dossier handed over"),
+                posting_id: z.string().max(100).optional().describe("Instead of a number: a posting Dossier Air handed over"),
               }),
             )
             .min(1)
@@ -550,7 +550,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
       "list_applications",
       {
         title: "List applications",
-        description: "The user's applications in Dossier, newest activity first, with their status. Optionally only one status.",
+        description: "The user's applications in Dossier Air, newest activity first, with their status. Optionally only one status.",
         inputSchema: z.object({
           status: z.enum(ApplicationStatus).optional().describe("DRAFT, SENT, SCREENING, INTERVIEW, OFFER, ACCEPTED, REJECTED or DECLINED"),
           include_archived: z.boolean().optional(),
@@ -645,7 +645,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
       {
         title: "Read a posting",
         description:
-          "The whole text of a job posting, from a search (search_id and number), one Dossier handed over (posting_id or paste_id) or a link (posting_url), to write an application from or score.",
+          "The whole text of a job posting, from a search (search_id and number), one Dossier Air handed over (posting_id or paste_id) or a link (posting_url), to write an application from or score.",
         inputSchema: z.object({
           posting_id: postingSource.posting_id,
           paste_id: postingSource.paste_id,
@@ -669,10 +669,10 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
       {
         title: "Save an application you wrote",
         description:
-          "Saves a tailored resume and cover letter you wrote as a Draft application in Dossier, where the user can review, edit and download them as PDFs. " +
-          "Give the posting (posting_id or paste_id when Dossier handed it over, search_id and number, posting_url or posting_text), its details, the resume (by the ids from get_profile) and the letter. " +
+          "Saves a tailored resume and cover letter you wrote as a Draft application in Dossier Air, where the user can review, edit and download them as PDFs. " +
+          "Give the posting (posting_id or paste_id when Dossier Air handed it over, search_id and number, posting_url or posting_text), its details, the resume (by the ids from get_profile) and the letter. " +
           "You choose what goes on the resume: list the projects that fit this job, and with section_items the items of the user's own sections that do. " +
-          "A project you don't list, and an item you don't list once you give section_items, isn't on the resume: Dossier keeps it under “Left out”, where the user can put it back. " +
+          "A project you don't list, and an item you don't list once you give section_items, isn't on the resume: Dossier Air keeps it under “Left out”, where the user can put it back. " +
           "Every role stays, with its own bullets when you don't list it, so the work history has no gaps. " +
           "Only use facts from the profile. Nothing is sent. To change an application already saved, use update_application instead of saving it again.",
         inputSchema: z.object({
@@ -680,7 +680,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
           details: writtenDetailsSchema,
           resume: writtenResumeSchema,
           cover_letter: writtenLetterSchema,
-          match: writtenMatchSchema.describe("What the posting asks for and whether the profile covers it, partly covers it, or has a gap; Dossier shows it as the application's match"),
+          match: writtenMatchSchema.describe("What the posting asks for and whether the profile covers it, partly covers it, or has a gap; Dossier Air shows it as the application's match"),
           note: z.string().max(2000).optional().describe("What the user asked to stress, kept with the application"),
           profile: profileInput.describe("The profile from get_profile the resume was written from; the first when left out"),
         }),
@@ -707,7 +707,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
           status: "Draft",
           link: linkTo(`/applications/${saved.applicationId}`),
           check_these: saved.unverified.length > 0 ? saved.unverified : undefined,
-          next: saved.unverified.length > 0 ? "Dossier marked names or numbers it couldn't find in the profile or posting; tell the user to check them." : undefined,
+          next: saved.unverified.length > 0 ? "Dossier Air marked names or numbers it couldn't find in the profile or posting; tell the user to check them." : undefined,
         });
       },
     ),
@@ -722,7 +722,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
           "Replaces the resume, the cover letter or the match of a Draft application, for changes the user asks for after save_application. " +
           "Read it with get_application first and keep what the user changed by hand. Give only the parts that change, each whole, in save_application's form; the rest stays. " +
           "In a resume, a role, project or degree you don't name stays as it is; one the user added to this resume goes by the id get_application shows after its kind (experience:…, project:…, education:…). " +
-          "Nothing is added to or removed from the documents: that's the user's to do in Dossier. " +
+          "Nothing is added to or removed from the documents: that's the user's to do in Dossier Air. " +
           "Only a Draft can be changed. Only use facts from the profile. Nothing is sent.",
         inputSchema: z.object({
           application_id: z.string().min(1).max(100),
@@ -743,7 +743,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
           status: "Draft",
           link: linkTo(`/applications/${application_id}`),
           check_these: revised.unverified.length > 0 ? revised.unverified : undefined,
-          next: revised.unverified.length > 0 ? "Dossier marked names or numbers it couldn't find in the profile or posting; tell the user to check them." : undefined,
+          next: revised.unverified.length > 0 ? "Dossier Air marked names or numbers it couldn't find in the profile or posting; tell the user to check them." : undefined,
         });
       },
     ),
@@ -753,9 +753,9 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
     server.registerTool(
       "draft_application",
       {
-        title: "Have Dossier draft an application",
+        title: "Have Dossier Air draft an application",
         description:
-          "Has Dossier's own AI model draft the application, only when an AI provider is set up in Dossier's settings. " +
+          "Has Dossier Air's own AI model draft the application, only when an AI provider is set up in Dossier Air's settings. " +
           "Without one, write it yourself with get_profile, get_posting and save_application. Takes one to three minutes: follow it with check_draft.",
         inputSchema: z.object({
           ...postingSource,
@@ -766,7 +766,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
       },
       async ({ note, profile, ...source }) => {
         if (!(await isAiUsable())) {
-          return failure("Dossier has no AI model of its own set up. Write the application yourself: get_profile, get_posting, then save_application.");
+          return failure("Dossier Air has no AI model of its own set up. Write the application yourself: get_profile, get_posting, then save_application.");
         }
         const chosen = await profileNamed(profile);
         if ("error" in chosen) return failure(chosen.error);
@@ -867,7 +867,7 @@ export function createDossierServer(origin: string, { readOnly = false }: { read
       {
         title: "Add an application without documents",
         description:
-          "Adds an application to keep track of, at any stage, as New application's Just track it does: no resume or cover letter is written, and Dossier's AI isn't used. " +
+          "Adds an application to keep track of, at any stage, as New application's Just track it does: no resume or cover letter is written, and Dossier Air's AI isn't used. " +
           "Give the company or the role, where it stands (not_sent for one the user hasn't applied to yet, or a later status), the day it was sent when it was, and the posting when there is one " +
           "(posting_id, search_id and number, paste_id, posting_url or posting_text; none is fetched). One started from a posting in Positions shows there as applied for. " +
           "To have documents written, use save_application or draft_application instead.",

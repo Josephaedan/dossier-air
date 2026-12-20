@@ -40,19 +40,19 @@ function promptFor(kind: Handoff, ref: string, about: string, profile = ""): str
   const what = about ? `the job posting ${ref} (${about})` : `the job posting ${ref}`;
   if (profile) {
     return (
-      `Using my Dossier connector: write a tailored resume and cover letter for ${what} from my profile "${profile}". ` +
+      `Using my Dossier Air connector: write a tailored resume and cover letter for ${what} from my profile "${profile}". ` +
       `Read it with get_posting and that profile with get_profile (profile "${profile}"). Use only facts from it and tell me about any gaps. ` +
       `Show me a short summary and the fit, then save it with save_application (profile "${profile}").`
     );
   }
   if (kind === "score") {
     return (
-      `Using my Dossier connector: score how well ${what} fits my profile. ` +
+      `Using my Dossier Air connector: score how well ${what} fits my profile. ` +
       "Read it with get_posting and my profile with get_profile, judge each of its requirements and the other questions save_job_scores asks, and save the answers with save_job_scores."
     );
   }
   return (
-    `Using my Dossier connector: write a tailored resume and cover letter for ${what}. ` +
+    `Using my Dossier Air connector: write a tailored resume and cover letter for ${what}. ` +
     "Read it with get_posting and my profile with get_profile. Use only facts from my profile and tell me about any gaps. " +
     "Show me a short summary and the fit, then save it with save_application."
   );

@@ -36,7 +36,7 @@ describe("the prompts as Settings shows them (E39-3)", () => {
     expect(catalog.every((entry) => entry.about.length > 10)).toBe(true);
   });
 
-  it("gives each Dossier's own text and version, and nothing of the user's until they change it", () => {
+  it("gives each Dossier Air's own text and version, and nothing of the user's until they change it", () => {
     for (const entry of promptCatalog({}, settings)) {
       expect(entry.own, entry.key).toBe(GUIDANCE[entry.key].text);
       expect(entry.version, entry.key).toBe(GUIDANCE[entry.key].version);
@@ -67,7 +67,7 @@ describe("the prompts as Settings shows them (E39-3)", () => {
     expect(fixed(true, null)).not.toContain("German");
   });
 
-  it("has the user's text where they changed it, and says when Dossier's own has moved on since (P5)", () => {
+  it("has the user's text where they changed it, and says when Dossier Air's own has moved on since (P5)", () => {
     const catalog = promptCatalog(
       {
         "write-cover-letter": { text: "Three short paragraphs.", from: GUIDANCE["write-cover-letter"].version },

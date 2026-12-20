@@ -173,7 +173,7 @@ describe("the Claude connector's tools (#221)", () => {
 
     const row = await prisma().posting.create({ data: { source: "JSEARCH", externalId: "p9", title: "UX Writer", company: "Acme", description: "The start", complete: false } });
     expect((await tool("get_posting", { posting_id: row.id })).json).toMatchObject({ title: "UX Writer", text: expect.stringContaining("The whole posting from its source") });
-    expect(await tool("get_posting", { posting_id: "gone" })).toMatchObject({ isError: true, text: "That posting is no longer in Dossier. Open it again from Positions." });
+    expect(await tool("get_posting", { posting_id: "gone" })).toMatchObject({ isError: true, text: "That posting is no longer in Dossier Air. Open it again from Positions." });
 
     const chat = await handOffPastedPosting({ text: "Pasted: Senior Designer at Acme", url: "https://jobs.example/pasted" });
     const pasteId = /paste_id "([^"]+)"/.exec(new URL(chat).searchParams.get("q")!)![1];
@@ -330,7 +330,7 @@ describe("the Claude connector's tools (#221)", () => {
     const dismissed = await tool("mark_postings", { action: "dismiss", postings: [{ search_id: search.id, number: 2 }, { posting_id: "gone" }], reason: "agency role" });
     expect(dismissed.json).toMatchObject({
       dismissed: [{ title: "Brand Designer", reason: "agency role" }],
-      problems: ["Posting 2: That posting is no longer in Dossier."],
+      problems: ["Posting 2: That posting is no longer in Dossier Air."],
       undo: "Each can be brought back from the Dismissed tab in Positions.",
       link: "https://dossier.example/jobs?show=dismissed",
     });
@@ -350,7 +350,7 @@ describe("the Claude connector's tools (#221)", () => {
     expect(each.json).toMatchObject({ dismissed: [{ title: "Product Designer", reason: "too junior" }, { title: "Motion Designer", reason: "not for me" }] });
     expect(await tool("mark_postings", { action: "dismiss", postings: [{ posting_id: third.id }], reason: "x".repeat(201) })).toMatchObject({ isError: true });
 
-    expect(await tool("mark_postings", { action: "dismiss", postings: [{ posting_id: "gone" }] })).toMatchObject({ isError: true, text: "Posting 1: That posting is no longer in Dossier." });
+    expect(await tool("mark_postings", { action: "dismiss", postings: [{ posting_id: "gone" }] })).toMatchObject({ isError: true, text: "Posting 1: That posting is no longer in Dossier Air." });
     expect(await tool("mark_postings", { action: "save", postings: [{ search_id: search.id }] })).toMatchObject({ isError: true });
     expect(await tool("mark_postings", { action: "delete", postings: [{ posting_id: third.id }] })).toMatchObject({ isError: true });
   });
@@ -510,7 +510,7 @@ describe("the Claude connector's tools (#221)", () => {
     expect((await prisma().document.findUniqueOrThrow({ where })).trimmed).toBeNull();
   });
 
-  it("has Dossier's own model draft one only when there is one, and says how it's coming along", async () => {
+  it("has Dossier Air's own model draft one only when there is one, and says how it's coming along", async () => {
     expect((await tool("draft_application", { posting_text: "Designer at Acme" })).text).toContain("save_application");
     fake.aiUsable = true;
     expect((await tool("draft_application", { posting_text: "Designer at Acme", note: "Stress Figma" })).json).toMatchObject({ draft_id: "draft-job", status: "started" });

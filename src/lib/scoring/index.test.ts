@@ -79,7 +79,7 @@ beforeEach(() => {
 });
 
 describe("a scoring model that can't be reached (E37-2, public issue 184)", () => {
-  const unreachable = new AiError("unreachable", "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.");
+  const unreachable = new AiError("unreachable", "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier Air's server can reach the internet, or pick another provider in Settings → AI provider.");
 
   it("is remembered with what was said, once for a run of scores, and forgotten by the next score that works", async () => {
     let down = true;

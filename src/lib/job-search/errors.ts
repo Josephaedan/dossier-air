@@ -44,7 +44,7 @@ export function jobSearchError(problem: JobSearchProblem, source: string, { coun
   const keyWords = info?.keyWords ?? (source === "ADZUNA" ? "app ID and key" : "key");
   const message = {
     off: `${name} isn't offered on this server. Choose another source in Settings → Job search.`,
-    "not-accepted": `Read the note about ${name} and tick “I understand” before Dossier searches it.`,
+    "not-accepted": `Read the note about ${name} and tick “I understand” before Dossier Air searches it.`,
     "no-key": `Add your ${name} ${keyWords} in Settings → Job search first.`,
     key: `${name} didn't accept your key. Check it in Settings → Job search.`,
     quota: quotaPeriod
@@ -52,7 +52,7 @@ export function jobSearchError(problem: JobSearchProblem, source: string, { coun
       : `${name} is limiting searches right now. Wait a minute and try again.`,
     country: `${name} doesn't list jobs in ${countryName(country)}. Choose another country, or another source in Settings → Job search.`,
     unavailable: `${name} isn't answering right now. Try again in a minute.`,
-    changed: `${name} answered in a way Dossier doesn't understand; its service may have changed. Try again later.`,
+    changed: `${name} answered in a way Dossier Air doesn't understand; its service may have changed. Try again later.`,
   }[problem];
   return new JobSearchError(problem, message, detail ? `${source}: ${detail}` : undefined);
 }

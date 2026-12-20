@@ -81,7 +81,7 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 const hourOf = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
 
 function aiStatus({ ai }: StatusInputs, now: Date): SectionStatus {
-  if (!ai.configured) return off("No AI provider chosen yet", "Dossier writes nothing until you choose one", "Not chosen yet");
+  if (!ai.configured) return off("No AI provider chosen yet", "Dossier Air writes nothing until you choose one", "Not chosen yet");
   const meta = ai.local ? "Nothing leaves this computer" : "Your profile leaves the server when it writes";
   const name = [ai.name, ai.model].filter(Boolean).join(" · ");
   if (ai.keyProblem === "missing") return look(name, "It needs its API key to write", "Key missing", { summary: `your ${ai.name} key is missing`, fix: "Add the key" });
@@ -114,7 +114,7 @@ export function portalTrouble(id: string, runs: readonly SearchRunInput[]): { ki
 
 function jobsStatus({ jobs }: StatusInputs, now: Date): SectionStatus {
   const switchedOn = jobs.portals.filter((portal) => portal.on);
-  if (switchedOn.length === 0) return off("No portal switched on", "Choose where Dossier looks for postings");
+  if (switchedOn.length === 0) return off("No portal switched on", "Choose where Dossier Air looks for postings");
   const problems = switchedOn.flatMap((portal) => {
     if (portal.setupProblem) return [{ portal, text: portal.setupProblem, summary: `${portal.name} needs its key`, note: `${portal.name} needs its key` }];
     const trouble = portalTrouble(portal.id, jobs.runs);
@@ -184,13 +184,13 @@ function aboutStatus({ about }: StatusInputs): SectionStatus {
 
 /** How the AI writes: Dossier's own guidance, or how many prompts the user changed (E39-3). A changed one whose default moved on is worth a look, but nothing's wrong. */
 function promptsStatus({ prompts }: StatusInputs): SectionStatus {
-  if (prompts.changed === 0) return on("Dossier's own guidance", "How the AI writes, which you can change", "Dossier's own");
+  if (prompts.changed === 0) return on("Dossier Air's own guidance", "How the AI writes, which you can change", "Dossier Air's own");
   const state = `${plural(prompts.changed, "prompt")} changed`;
   if (prompts.stale > 0) {
-    const moved = prompts.stale === 1 ? "Dossier's own text for one of them has changed since" : `Dossier's own text for ${prompts.stale} of them has changed since`;
+    const moved = prompts.stale === 1 ? "Dossier Air's own text for one of them has changed since" : `Dossier Air's own text for ${prompts.stale} of them has changed since`;
     return on(`${state} · ${moved}`, "Yours is still used. See what's new, or restore it", `${prompts.changed} changed · ${prompts.stale} to look at`);
   }
-  return on(state, "The rest are Dossier's own", `${prompts.changed} changed`);
+  return on(state, "The rest are Dossier Air's own", `${prompts.changed} changed`);
 }
 
 /** Every section's status. */
@@ -205,7 +205,7 @@ export function settingsStatus(inputs: StatusInputs) {
     agent: agentStatus(inputs, now),
     google: googleStatus(inputs),
     notifications: notificationsStatus(inputs),
-    connector: inputs.connector.on ? on("Use Dossier from Claude and other MCP apps", "On") : off("Use Dossier from Claude and other MCP apps", "Off"),
+    connector: inputs.connector.on ? on("Use Dossier Air from Claude and other MCP apps", "On") : off("Use Dossier Air from Claude and other MCP apps", "Off"),
     data: dataStatus(inputs, now),
     about: aboutStatus(inputs),
   } satisfies Record<string, SectionStatus>;

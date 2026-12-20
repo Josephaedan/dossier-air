@@ -7,13 +7,13 @@ import { namedWhenUnreachable, shownAddress, unreachableMessage } from "./unreac
 describe("when the AI provider can't be reached (E37-2, public issue 184)", () => {
   it("names the provider and its address, and says where to change it", () => {
     expect(unreachableMessage("AI_GATEWAY", "https://ai-gateway.vercel.sh/v1/")).toBe(
-      "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.",
+      "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier Air's server can reach the internet, or pick another provider in Settings → AI provider.",
     );
     expect(unreachableMessage("OPENAI", "https://llm.example.com/v1")).toBe(
       "Couldn't reach the OpenAI-compatible server at https://llm.example.com/v1. Check the address and that the server is running, or pick another provider in Settings → AI provider.",
     );
     expect(unreachableMessage("ANTHROPIC", "https://api.anthropic.com")).toBe(
-      "Couldn't reach Anthropic at https://api.anthropic.com. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.",
+      "Couldn't reach Anthropic at https://api.anthropic.com. Check that Dossier Air's server can reach the internet, or pick another provider in Settings → AI provider.",
     );
     expect(unreachableMessage("MISTRAL", "https://api.mistral.ai/v1")).toMatch(/^Couldn't reach Mistral at https:\/\/api\.mistral\.ai\/v1\. /);
   });
