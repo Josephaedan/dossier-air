@@ -384,7 +384,7 @@ function Changes({ changes, mode, onModeChange }: { changes: ImportChanges; mode
                   {old && shared && (
                     <p className="px-3 pb-2 pl-10 text-meta text-pretty text-muted">
                       Same {shared} as “{old}”, which isn&apos;t in the resume.{" "}
-                      {replace ? "A replace keeps only this one." : "A merge keeps both: remove the old one afterwards if it's the same."}
+                      {replace ? "A replace keeps only this one." : "A merge keeps both, as separate entries."}
                     </p>
                   )}
                 </EntryRow>

@@ -115,7 +115,7 @@ The **Preview** switch (Merge / Replace) changes only the preview. It starts on 
 
 When a replace would do exactly what a merge does, the switch is hidden and the card says so.
 
-A new entry with a related missing one (same company or school) says so under its title: "Same company as “…”, which isn't in the resume. A merge keeps both".
+A new entry with a related missing one (same company or school) says so under its title: "Same company as “…”, which isn't in the resume. A merge keeps both, as separate entries".
 
 A changed entry shows a table: field name, **In your profile** (red background) and **From the resume** (green background). On narrow screens the columns stack, the column headings are hidden, and each cell starts with its own label ("In your profile", "From the resume") so the sides never rest on colour alone.
 
@@ -139,7 +139,7 @@ The cases below show what the card shows for each kind of difference, and what M
 | Entries reordered, same content | Nothing | Nothing; the profile's order stays |
 | Profile has no entries yet | No card | Adds everything |
 
-A renamed role isn't seen as the same entry, because the key changed. Merging leaves both versions in the profile. The card points it out under the new role when the company (or school) is the same; it can't tell a promotion that should replace the old role from two roles really held at one company, so it says what a merge does and leaves the choice to the Owner.
+A renamed role isn't seen as the same entry, because the key changed. Merging leaves both versions in the profile. The card points it out under the new role when the company (or school) is the same; it can't tell a renamed role from a promotion, where both roles belong on the resume as stacked entries (the usual case), so it only says what a merge does.
 
 ## When the content is the same but the order isn't
 
