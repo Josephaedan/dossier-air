@@ -16,6 +16,9 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    // Migrations and the seed use the direct URL when there is one: a pooled
+    // URL (PgBouncer, Neon's pooler) can't run every migration. The app itself
+    // always uses DATABASE_URL (see docs/deploying-to-vercel.md).
+    url: process.env["DIRECT_URL"] || process.env["DATABASE_URL"],
   },
 });
