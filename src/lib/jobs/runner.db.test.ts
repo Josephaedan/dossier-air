@@ -212,8 +212,10 @@ describe("the job runner", () => {
 
   it("runs up to three jobs at once, with a hosted provider, and queues the fourth (ADR-0005)", async () => {
     ai.provider = "ANTHROPIC";
-    const jobs = ["A", "B", "C", "D"].map((name) => startJob(gated, { name, fail: "no" }));
-    const [a, b, c, d] = await Promise.all(jobs);
+    // One after another, so the queue's order is A, B, C, D and D is the one that waits.
+    const ids: string[] = [];
+    for (const name of ["A", "B", "C", "D"]) ids.push(await startJob(gated, { name, fail: "no" }));
+    const [a, b, c, d] = ids;
     await eventually(async () => {
       (await status(a)).toBe("RUNNING");
       (await status(b)).toBe("RUNNING");
