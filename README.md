@@ -108,6 +108,23 @@ The first start downloads the image (about 1.7 GB) and sets up the database. Ope
 
 To put Dossier on a server, on your own domain with HTTPS, follow the [installation guide](https://github.com/AienTech/dossier/wiki#self-host-on-a-server): a plain Ubuntu server with Docker Compose and Caddy (or Node.js, without Docker), CapRover, Coolify or Dokploy. Give the server at least 2 vCPUs and 2 GB of memory (see [Performance and sizing](#performance-and-sizing)).
 
+## Schedules: the periodic work
+
+Dossier runs its periodic work from HTTP endpoints, not from timers: the nightly backup, the job agent's daily run, inbox and reply checks, notifications, Startups' refresh, and the clean-ups of the Archive and of finished jobs. Each endpoint is `/api/schedule/<kind>`; it refuses a call without the `CRON_SECRET` as `Authorization: Bearer <secret>`, and does only what is due, so a call that's late, repeated or missed is harmless. ADR-0003 explains why.
+
+**Vercel** runs the daily schedules declared in `vercel.json` (the nightly backup and Startups' refresh, at 02:00 UTC). Set `CRON_SECRET` in the project's environment variables, with at least 32 random characters (`openssl rand -base64 32`). Vercel's Hobby plan runs its schedules once a day, so the frequent work needs the GitHub Actions workflow, or Vercel Pro with a higher frequency.
+
+**GitHub Actions** runs `.github/workflows/schedule.yml` every 15 minutes, calling the endpoints. It does nothing, and passes, until two repository secrets exist (**Settings → Secrets and variables → Actions**):
+
+- `DOSSIER_URL`: your deployment's address, e.g. `https://dossier.example.com`, with no path after it.
+- `CRON_SECRET`: the same value as the one in Vercel.
+
+Then turn the workflow on under the **Actions** tab if GitHub has left it off. Its runs are listed there, and a failing endpoint fails the run.
+
+Nightly work happens at night in the Owner's time zone (Settings → Data and backups → Your time zone; until you choose one, the browser's), so the backup is written once a night for you, whatever time the server's schedule fires. Scheduled runs can be late under GitHub's load; nothing depends on the exact minute.
+
+**GitHub pauses scheduled workflows after 60 days without repository activity.** When the workflow stops, the frequent work stops with it: the job agent, the inbox and notifications. Push a commit, or press **Run workflow** under the **Actions** tab, to start it again.
+
 ## Documentation
 
 The [wiki](https://github.com/AienTech/dossier/wiki) has what comes after installing:

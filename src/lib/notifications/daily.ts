@@ -4,7 +4,6 @@ import { ApplicationStatus } from "@/generated/prisma/enums";
 import { dayOf } from "@/lib/calendar-view";
 import { quietApplications } from "@/lib/dashboard";
 import { loadDashboardApplications } from "@/lib/dashboard-data";
-import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
@@ -13,12 +12,10 @@ import { emit } from "./notify";
 // The daily notification check (E26-7, #422): once a day at 18:00 in the
 // user's time zone, like the agent's schedule, the events that come with a
 // date: an interview tomorrow, follow-ups due ("No news for N days", as the
-// dashboard counts them). A server that starts after 18:00 runs it then; one
-// that's off all evening skips the day.
+// dashboard counts them). The schedule endpoint calls it (ADR-0003); a call
+// that's after 18:00 runs it, and one that's off all evening skips the day.
 
 const DAILY_HOUR = 18;
-const TICK_MS = 10 * 60_000;
-const FIRST_TICK_MS = 60_000;
 
 /** The hour in `timeZone`, 0 to 23. */
 const hourIn = (moment: Date, timeZone: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).format(moment));
@@ -60,20 +57,4 @@ export async function runDailyCheck(now = new Date()): Promise<"waiting" | "done
     await emit("followup.due", { applications: quiet.map(({ application, days }) => ({ id: application.id, title: application.role, company: application.company, days })) }, now);
   }
   return "ran";
-}
-
-const globalForDaily = globalThis as unknown as { notificationDailyTimer?: ReturnType<typeof setTimeout> };
-
-/** Starts the check's timer, once per process: soon after the start, then every 10 minutes. */
-export function startDailyNotificationCheck(): void {
-  if (globalForDaily.notificationDailyTimer) return;
-  const tick = (delay: number) => {
-    globalForDaily.notificationDailyTimer = setTimeout(() => {
-      void runDailyCheck()
-        .catch((error: unknown) => logServerError("daily notifications", error))
-        .finally(() => tick(TICK_MS));
-    }, delay);
-    globalForDaily.notificationDailyTimer.unref?.();
-  };
-  tick(FIRST_TICK_MS);
 }

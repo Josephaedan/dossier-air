@@ -1,7 +1,6 @@
 import "server-only";
 
 import { JobStatus } from "@/generated/prisma/enums";
-import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
 
@@ -12,12 +11,9 @@ import { removeOldZips } from "./zip-pdfs";
 // still waiting to be used. What it holds (a posting, a resume's text,
 // drafts) is either in an application by then or was never used, so it's
 // deleted once it's older than "Keep task data for" in Settings → Data and backups.
-// A plain timer in this process, like the nightly backups.
+// The schedule endpoint runs the sweep (ADR-0003).
 
 const HOUR_MS = 60 * 60 * 1000;
-/** How often the sweep runs. */
-const EVERY_MS = 15 * 60 * 1000;
-
 /** Deletes finished jobs older than the retention, zips nobody downloaded and expired postings pasted for Claude (#221); returns how many jobs went. */
 export async function sweepFinishedJobs(now = new Date(), hours?: number): Promise<number> {
   const keep = hours ?? (await loadSettings()).jobRetentionHours;
@@ -31,16 +27,4 @@ export async function sweepFinishedJobs(now = new Date(), hours?: number): Promi
   await removeOldZips(now.getTime());
   await prisma.claudePaste.deleteMany({ where: { expiresAt: { lte: now } } });
   return count;
-}
-
-const globalForSweep = globalThis as unknown as { jobSweepTimer?: ReturnType<typeof setInterval> };
-
-/** Sweeps now and every 15 minutes, once per process (dev reloads keep the timer they have). */
-export function startJobSweep(): void {
-  if (globalForSweep.jobSweepTimer) return;
-  const sweep = () => void sweepFinishedJobs().catch((error: unknown) => logServerError("job sweep", error));
-  globalForSweep.jobSweepTimer = setInterval(sweep, EVERY_MS);
-  // Don't keep the process alive just for this.
-  globalForSweep.jobSweepTimer.unref?.();
-  sweep();
 }

@@ -20,9 +20,8 @@ import { SendError, sendMessage, type OutgoingMessage } from "./send";
 // that want it and queues one delivery each in the job runner, beside the
 // AI jobs, so a slow or unreachable target never holds anything up. A failed
 // delivery is tried 3 more times, after 1, 5 and 30 minutes, then marked
-// failed; a channel with 10 failed deliveries in a row is paused. A timer
-// every minute sends the deliveries that are due. Like the other timers, it's
-// only safe with a single instance of the app.
+// failed; a channel with 10 failed deliveries in a row is paused. The schedule
+// endpoint sends the deliveries that are due (ADR-0003).
 
 /** Minutes before the second, third and fourth try. */
 const RETRY_MINUTES = [1, 5, 30] as const;
@@ -159,7 +158,7 @@ export async function sendTest(channelId: string, { now = new Date(), fetchImpl 
   }
 }
 
-/** Every minute: queues the deliveries that are due, picks up ones a restart left half-done, and keeps the log short. */
+/** The schedule endpoint's work (ADR-0003): queues the deliveries that are due, picks up ones a restart left half-done, and keeps the log short. */
 export async function sendDueDeliveries(now = new Date()): Promise<number> {
   // A try that was under way when the server stopped: due again.
   await prisma.notificationDelivery.updateMany({
@@ -171,15 +170,4 @@ export async function sendDueDeliveries(now = new Date()): Promise<number> {
   const old = await prisma.notificationDelivery.findMany({ orderBy: { createdAt: "desc" }, skip: KEEP_DELIVERIES, select: { id: true } });
   if (old.length > 0) await prisma.notificationDelivery.deleteMany({ where: { id: { in: old.map((row) => row.id) }, status: { in: [NotificationDeliveryStatus.SENT, NotificationDeliveryStatus.FAILED] } } });
   return due.length;
-}
-
-const globalForNotifications = globalThis as unknown as { notificationTimer?: ReturnType<typeof setInterval> };
-
-/** Starts the minute timer, once per process (dev reloads keep the one they have). */
-export function startNotificationSchedule(): void {
-  if (globalForNotifications.notificationTimer) return;
-  globalForNotifications.notificationTimer = setInterval(() => {
-    void sendDueDeliveries().catch((error: unknown) => logServerError("notifications", error));
-  }, MINUTE_MS);
-  globalForNotifications.notificationTimer.unref?.();
 }

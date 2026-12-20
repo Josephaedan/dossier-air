@@ -64,6 +64,13 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, DOSSIER_AI_TIMEOUT_SECONDS: "1" })).toThrow(/at least 5/);
   });
 
+  it("reads CRON_SECRET for the schedule endpoints, which need at least 32 characters when it's set", () => {
+    expect(parseEnv(valid).CRON_SECRET).toBeUndefined();
+    expect(parseEnv({ ...valid, CRON_SECRET: "c".repeat(32) }).CRON_SECRET).toBe("c".repeat(32));
+    expect(parseEnv({ ...valid, CRON_SECRET: "" }).CRON_SECRET).toBeUndefined();
+    expect(problems({ ...valid, CRON_SECRET: "short" })).toEqual([expect.stringMatching(/^CRON_SECRET is too short \(5 characters\)/)]);
+  });
+
   it("resolves a relative data directory", () => {
     const env = parseEnv({ ...valid, DOSSIER_DATA_DIR: "./data" });
     expect(env.DOSSIER_DATA_DIR).toBe(path.resolve("data"));
