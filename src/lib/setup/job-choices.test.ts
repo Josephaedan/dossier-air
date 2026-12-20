@@ -12,7 +12,7 @@ const portal = (id: (typeof JOB_SOURCES)[number], secret = false, consent: strin
   fields: secret ? [{ name: "key", label: "Key", type: "secret" as const, keyState: "none" as const, envName: null }] : [],
   consent,
 });
-const all = [portal("JSEARCH", true), portal("ADZUNA", true), portal("FREEHIRE"), portal("ARBEITSAGENTUR", false, "No official API.")];
+const all = [portal("JSEARCH", true), portal("ADZUNA", true), portal("FREEHIRE")];
 
 describe("the setup guide's portals (E22-9)", () => {
   it("guides every built-in, linking only to https pages", () => {
@@ -21,7 +21,7 @@ describe("the setup guide's portals (E22-9)", () => {
   });
 
   it("lists the portals that cover where you look, and for remote anywhere those that cover every country", () => {
-    expect(portalsFor(all, "de").map((entry) => entry.id)).toEqual(["JSEARCH", "ADZUNA", "FREEHIRE", "ARBEITSAGENTUR"]);
+    expect(portalsFor(all, "de").map((entry) => entry.id)).toEqual(["JSEARCH", "ADZUNA", "FREEHIRE"]);
     expect(portalsFor(all, "se").map((entry) => entry.id)).toEqual(["JSEARCH", "FREEHIRE"]);
     expect(portalsFor(all, ANYWHERE).map((entry) => entry.id)).toEqual(["JSEARCH", "FREEHIRE"]);
   });

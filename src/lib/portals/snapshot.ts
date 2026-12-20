@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { parsePortalConfig } from "./format";
 
 const REPOSITORY = "AienTech/dossier-portals";
-const BUILT_INS = ["jsearch", "adzuna", "freehire", "arbeitsagentur"];
+const BUILT_INS = ["jsearch", "adzuna", "freehire"];
 
 async function snapshot() {
   for (const folder of BUILT_INS) {

@@ -10,9 +10,8 @@ vi.mock("@/lib/prisma", async () => {
   db.client = createTestClient();
   return { prisma: db.client };
 });
-const runtime = vi.hoisted(() => ({ env: { DOSSIER_SECRET: "a".repeat(32) } as Record<string, string | undefined>, desktop: false }));
+const runtime = vi.hoisted(() => ({ env: { DOSSIER_SECRET: "a".repeat(32) } as Record<string, string | undefined> }));
 vi.mock("@/lib/env", () => ({ env: runtime.env }));
-vi.mock("@/lib/desktop", () => ({ isDesktopApp: () => runtime.desktop }));
 // Deliveries are queued as jobs; here it's enough to see them queued.
 vi.mock("@/lib/jobs/runner", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/jobs/runner")>()), startJob: vi.fn(async () => "job") }));
 
@@ -28,7 +27,6 @@ const webhook = (name = "n8n") => saveChannel({ type: "WEBHOOK", name, config: {
 beforeEach(async () => {
   await resetDatabase(prisma());
   runtime.env.DOSSIER_PUBLIC_URL = undefined;
-  runtime.desktop = false;
   vi.mocked(startJob).mockClear();
 });
 afterAll(() => prisma().$disconnect());
@@ -49,7 +47,7 @@ describe("channels (E26-2, E26-3)", () => {
 
   it("start each event at its default, and keep a switch", async () => {
     const hook = await webhook();
-    expect(hook.events).toMatchObject({ "agent.run.finished": true, "portal.withdrawn": true, "draft.ready": false, "version.new": false });
+    expect(hook.events).toMatchObject({ "agent.run.finished": true, "portal.withdrawn": true, "draft.ready": false });
     expect((await setChannelEvent(hook.id, "agent.run.finished", false)).events["agent.run.finished"]).toBe(false);
   });
 
@@ -87,15 +85,15 @@ describe("emit (E26-1)", () => {
     void quiet;
   });
 
-  it("links to DOSSIER_PUBLIC_URL first, and to nothing on the desktop app's own computer", async () => {
+  it("links to DOSSIER_PUBLIC_URL first, else to the address Dossier was last opened at", async () => {
     await saveSettings({ lastOrigin: "http://localhost:3000" });
     runtime.env.DOSSIER_PUBLIC_URL = "https://jobs.example.org/";
     await webhook();
     await emit("portal.withdrawn", { portal: "Jobicy", why: "Its API was shut down." }, now);
     expect((await prisma().notificationDelivery.findFirstOrThrow()).message).toMatchObject({ link: "https://jobs.example.org/settings?section=jobs" });
-    runtime.desktop = true;
+    delete runtime.env.DOSSIER_PUBLIC_URL;
     await emit("portal.withdrawn", { portal: "Jobicy", why: "Its API was shut down." }, now);
-    expect((await prisma().notificationDelivery.findFirstOrThrow({ orderBy: { createdAt: "desc" } })).message).toMatchObject({ link: null });
+    expect((await prisma().notificationDelivery.findFirstOrThrow({ orderBy: { createdAt: "desc" } })).message).toMatchObject({ link: "http://localhost:3000/settings?section=jobs" });
   });
 });
 

@@ -7,7 +7,6 @@ import { toast } from "@/components/toast";
 import { DEFAULT_FILTERS, EMPTY_QUERY, type LibraryFilters, type PostingState, type ShownPosting, type StoredSearch } from "@/lib/job-search/search";
 
 import {
-  acceptArbeitsagenturNote,
   loadLibraryPage,
   markAllPostingsSeen,
   markPostingsSeen,
@@ -37,7 +36,6 @@ vi.mock("next/link", () => ({ default: ({ href, ...props }: ComponentProps<"a">)
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 vi.mock("@/hooks/use-job", () => ({ useJob: vi.fn() }));
 vi.mock("./actions", () => ({
-  acceptArbeitsagenturNote: vi.fn(),
   retryPortalSearch: vi.fn(),
   loadLibraryPage: vi.fn(),
   markPostingsSeen: vi.fn(),
@@ -61,6 +59,7 @@ vi.mock("./actions", () => ({
 const countries = [
   { code: "de", name: "Germany" },
   { code: "fr", name: "France" },
+  { code: "jp", name: "Japan" },
 ];
 const query = { ...EMPTY_QUERY, keywords: "product designer", place: "Hamburg", country: "de" };
 const state: PostingState = { postingId: null, new: false, saved: false, dismissed: false, dismissReason: "", applicationId: null, score: null, scores: [], foundOn: [{ portal: "JSEARCH", url: "" }], archived: false, stillListedAt: null, agentSearches: [], agent: null };
@@ -250,23 +249,23 @@ describe("the search form", () => {
   });
 
   it("keeps the distance while one portal switched on takes it, naming those that ignore it (#517)", () => {
-    renderScreen({ sources: ["FREEHIRE", "ARBEITSAGENTUR"] });
+    renderScreen({ sources: ["FREEHIRE", "ADZUNA"] });
     expect(screen.getByLabelText("Within")).toBeEnabled();
     expect(screen.getByText("FreeHire ignores the distance")).toBeInTheDocument();
   });
 
   it("says when the source doesn't cover the country", async () => {
-    renderScreen({ sources: ["ARBEITSAGENTUR"] });
-    await userEvent.selectOptions(screen.getByLabelText("Country"), "fr");
-    expect(screen.getByText("Bundesagentur für Arbeit doesn't list jobs in France.")).toBeInTheDocument();
+    renderScreen({ sources: ["ADZUNA"] });
+    await userEvent.selectOptions(screen.getByLabelText("Country"), "jp");
+    expect(screen.getByText("Adzuna doesn't list jobs in Japan.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(runJobSearch).not.toHaveBeenCalled();
   });
 
   it("searches a country one portal switched on covers, naming those that don't (#517)", async () => {
-    renderScreen({ sources: ["ARBEITSAGENTUR", "JSEARCH"] });
-    await userEvent.selectOptions(screen.getByLabelText("Country"), "fr");
-    expect(screen.getByText("Bundesagentur für Arbeit doesn't list jobs in France.")).toBeInTheDocument();
+    renderScreen({ sources: ["ADZUNA", "JSEARCH"] });
+    await userEvent.selectOptions(screen.getByLabelText("Country"), "jp");
+    expect(screen.getByText("Adzuna doesn't list jobs in Japan.")).toBeInTheDocument();
     expect(screen.getByLabelText("Country")).not.toHaveAttribute("aria-invalid", "true");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(runJobSearch).toHaveBeenCalled();
@@ -478,12 +477,6 @@ describe("the results", () => {
       expect(label).toHaveAttribute("target", "_blank");
     }
   });
-
-  it("names the Bundesagentur für Arbeit in plain text, on the posting only", () => {
-    renderScreen({ sources: ["ARBEITSAGENTUR"], ...found([posting("a", { source: "ARBEITSAGENTUR" })]) });
-    expect(screen.getAllByText("Source: Bundesagentur für Arbeit")).toHaveLength(1);
-    expect(screen.queryByRole("link", { name: /Source: Bundesagentur/ })).not.toBeInTheDocument();
-  });
 });
 
 describe("problems", () => {
@@ -505,35 +498,6 @@ describe("problems", () => {
     expect(alert).toHaveTextContent("No searches left.");
     expect(within(alert).queryByRole("link")).not.toBeInTheDocument();
     expect(within(alert).queryByRole("button")).not.toBeInTheDocument();
-  });
-});
-
-describe("the Bundesagentur für Arbeit (#223)", () => {
-  it("shows its note above the search until it's ticked", async () => {
-    vi.mocked(acceptArbeitsagenturNote).mockResolvedValue({ ok: true, data: null });
-    renderScreen({ sources: ["ARBEITSAGENTUR"], arbeitsagenturNote: true });
-    expect(screen.getByRole("note")).toHaveTextContent(/has no official API.*on your own responsibility/);
-    await userEvent.click(screen.getByRole("checkbox", { name: "I understand, and choose this source myself" }));
-    expect(acceptArbeitsagenturNote).toHaveBeenCalledWith({});
-    expect(router.refresh).toHaveBeenCalled();
-  });
-
-  it("leaves the note out once it's accepted, and for other sources", () => {
-    renderScreen({ sources: ["ARBEITSAGENTUR"] });
-    expect(screen.queryByRole("checkbox", { name: /I understand/ })).not.toBeInTheDocument();
-  });
-
-  it("links each posting to its ad on arbeitsagentur.de, next to the employer's own link", () => {
-    const ba = posting("10000-1234-S", { source: "ARBEITSAGENTUR", url: "https://careers.example/1" });
-    renderScreen({ sources: ["ARBEITSAGENTUR"], ...found([ba]) });
-    expect(screen.getByRole("link", { name: /Open posting/ })).toHaveAttribute("href", "https://careers.example/1");
-    expect(screen.getByRole("link", { name: /On arbeitsagentur\.de/ })).toHaveAttribute("href", "https://www.arbeitsagentur.de/jobsuche/jobdetail/10000-1234-S");
-  });
-
-  it("has one link when the posting's own link is its ad", () => {
-    const ba = posting("10000-1234-S", { source: "ARBEITSAGENTUR", url: "https://www.arbeitsagentur.de/jobsuche/jobdetail/10000-1234-S" });
-    renderScreen({ sources: ["ARBEITSAGENTUR"], ...found([ba]) });
-    expect(screen.queryByRole("link", { name: /On arbeitsagentur\.de/ })).not.toBeInTheDocument();
   });
 });
 

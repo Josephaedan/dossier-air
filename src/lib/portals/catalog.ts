@@ -3,7 +3,6 @@ import "server-only";
 import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { checkRuns, waitSeconds } from "@/lib/announcements/check";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
@@ -27,6 +26,21 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const DAY_SECONDS = 24 * 60 * 60;
 /** Browse portals asks again at most this often, however often it's opened. */
 const BROWSE_GAP_MS = 60_000;
+const HOUR = 60 * 60;
+const MIN_WAIT_SECONDS = HOUR;
+const MAX_WAIT_SECONDS = 7 * 24 * HOUR;
+
+/** How long the answer says to wait, within the limits; the default when it doesn't say. */
+function waitSeconds(cacheControl: string | null): number {
+  const maxAge = cacheControl?.match(/(?:^|[\s,])max-age=(\d+)/i)?.[1];
+  if (maxAge === undefined) return DAY_SECONDS;
+  return Math.min(MAX_WAIT_SECONDS, Math.max(MIN_WAIT_SECONDS, Number(maxAge)));
+}
+
+/** Production servers ask; development servers only when pointed at a backend, and tests never do. */
+function checkRuns(): boolean {
+  return process.env.NODE_ENV === "production" || env.DOSSIER_API_URL !== undefined;
+}
 
 /** A catalog entry as served; its config is read with the app's own format. */
 const entrySchema = z.object({
@@ -49,6 +63,9 @@ const withdrawnSchema = z.object({ id: z.string(), reason: z.string(), withdrawn
 export type CatalogEntry = Omit<z.infer<typeof entrySchema>, "config"> & { config: PortalConfig };
 export type WithdrawnPortal = z.infer<typeof withdrawnSchema>;
 
+/** Portals Dossier no longer offers at all, whatever the catalog says (the Bundesagentur für Arbeit, #223). */
+const RETIRED_PORTALS = new Set(["ARBEITSAGENTUR"]);
+
 /**
  * The answer's portals and withdrawals; an entry that doesn't fit, or whose
  * config this Dossier can't read (a newer format), is left out. Null when the
@@ -59,7 +76,7 @@ export function parseCatalog(answer: unknown): { portals: CatalogEntry[]; withdr
   if (!shape.success) return null;
   const portals = shape.data.portals.flatMap((item) => {
     const entry = entrySchema.safeParse(item);
-    if (!entry.success) return [];
+    if (!entry.success || RETIRED_PORTALS.has(entry.data.id)) return [];
     const config = parsePortalConfig(entry.data.config);
     if (!config.ok || config.config.id !== entry.data.id || config.config.version !== entry.data.version) return [];
     return [{ ...entry.data, config: config.config }];

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 
-import { ArbeitsagenturNote } from "@/components/arbeitsagentur-note";
+import { ConsentNote } from "@/components/consent-note";
 import { toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -33,7 +33,7 @@ function kindOf(view: JobSearchSettingsView): JobKind | null {
  * The guide's job search step (E21-3, E22-9): where the user looks and for
  * what kind of work, then every portal that covers it, several at once. A
  * free one goes on when it's ticked; one that needs a key, once its key
- * checks out; the Bundesagentur für Arbeit, once its note is accepted.
+ * checks out; one with a consent note, once the note is accepted.
  * Until the market's catalog (E23-4), the portals are the built-ins.
  */
 export function JobsStep({
@@ -195,7 +195,7 @@ function PortalRow({ portal, freehireHost, onChange }: { portal: PortalView; fre
           </p>
         </div>
       </div>
-      {ticked && !portal.on && portal.consent && !portal.acceptedAt && <ArbeitsagenturNote accepted={false} onAccept={accept} />}
+      {ticked && !portal.on && portal.consent && !portal.acceptedAt && <ConsentNote note={portal.consent} accepted={false} onAccept={accept} />}
       {ticked && keyed && (
         // It stays open, saying it works, while the page catches up.
         <KeyForm portal={portal} onConnected={onChange} />

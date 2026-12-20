@@ -27,9 +27,9 @@ vi.mock("./actions", () => ({
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 
 const ACCEPTED = "2026-10-23T09:00:00.000Z";
-const NOTE = "The Bundesagentur für Arbeit has no official API.";
+const NOTE = "This portal has no official API, so it's your choice, after its note.";
 
-type Change = { on?: boolean; acceptedAt?: string | null; host?: string; appId?: string; keyState?: JobKeyState; envName?: string | null };
+type Change = { on?: boolean; acceptedAt?: string | null; host?: string; appId?: string; keyState?: JobKeyState; envName?: string | null; consent?: string | null };
 
 function portalView(id: JobSource, change: Change = {}): PortalView {
   const key = (label: string, envName: string) => ({ name: "key", label, type: "secret" as const, keyState: change.keyState ?? "none", envName: change.envName === undefined ? envName : change.envName });
@@ -40,11 +40,11 @@ function portalView(id: JobSource, change: Change = {}): PortalView {
         ? [{ name: "appId", label: "App ID", type: "text", value: change.appId ?? "" }, key("App key", "DOSSIER_ADZUNA_KEY")]
         : [];
   const { name, description, tag, keyUrl, quotaPeriod, countries, kinds } = SOURCE_INFO[id];
-  return { id, name, description, tag, keyUrl, quotaPeriod, countries: countries ? [...countries] : null, kinds: [...kinds], installed: null, version: "1.0.0", withdrawal: null, update: null, on: change.on ?? false, consent: id === "ARBEITSAGENTUR" ? NOTE : null, acceptedAt: change.acceptedAt ?? null, fields };
+  return { id, name, description, tag, keyUrl, quotaPeriod, countries: countries ? [...countries] : null, kinds: [...kinds], installed: null, version: "1.0.0", withdrawal: null, update: null, on: change.on ?? false, consent: change.consent ?? null, acceptedAt: change.acceptedAt ?? null, fields };
 }
 
-const viewOf = (changes: Partial<Record<JobSource, Change>> = {}, { withBa = true, freehire = "freehire.me" } = {}): JobSearchSettingsView => ({
-  portals: (["JSEARCH", "ADZUNA", "FREEHIRE", "ARBEITSAGENTUR"] as const).filter((id) => withBa || id !== "ARBEITSAGENTUR").map((id) => portalView(id, changes[id])),
+const viewOf = (changes: Partial<Record<JobSource, Change>> = {}, { freehire = "freehire.me" } = {}): JobSearchSettingsView => ({
+  portals: (["JSEARCH", "ADZUNA", "FREEHIRE"] as const).map((id) => portalView(id, changes[id])),
   freehire: { host: freehire },
 });
 
@@ -59,8 +59,8 @@ describe("JobSearchSection", () => {
   it("lists every portal with its own switch, all off by default", () => {
     render(<JobSearchSection initial={viewOf()} />);
     expect(screen.getByRole("heading", { name: "Job search" })).toBeInTheDocument();
-    expect(screen.getAllByRole("switch").map((toggle) => toggle.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
-    for (const name of ["JSearch", "Adzuna", "FreeHire", "Bundesagentur für Arbeit"]) expect(screen.getByRole("switch", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+    expect(screen.getAllByRole("switch").map((toggle) => toggle.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
+    for (const name of ["JSearch", "Adzuna", "FreeHire"]) expect(screen.getByRole("switch", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Test connection/ })).not.toBeInTheDocument();
   });
@@ -110,25 +110,24 @@ describe("JobSearchSection", () => {
     expect(screen.getByLabelText("App key")).toBeInTheDocument();
   });
 
-  it("switches the Arbeitsagentur on only once its note is ticked (#223)", async () => {
-    render(<JobSearchSection initial={viewOf()} />);
-    await userEvent.click(screen.getByRole("switch", { name: /^Bundesagentur/ }));
+  it("switches a portal with a consent note on only once its note is ticked (#223)", async () => {
+    render(<JobSearchSection initial={viewOf({ ADZUNA: { consent: NOTE } })} />);
+    await userEvent.click(screen.getByRole("switch", { name: /^Adzuna/ }));
     expect(setPortalOn).not.toHaveBeenCalled();
     expect(screen.getByText(new RegExp(NOTE))).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Test connection/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "I understand, and choose this source myself" }));
-    await waitFor(() => expect(setPortalOn).toHaveBeenCalledWith({ portal: "ARBEITSAGENTUR", on: true, accepted: true }));
-    expect(await screen.findByText(/The job agent doesn't search this portal/)).toBeInTheDocument();
+    await waitFor(() => expect(setPortalOn).toHaveBeenCalledWith({ portal: "ADZUNA", on: true, accepted: true }));
   });
 
-  it("switches it on again without a second tick once it was accepted", async () => {
-    render(<JobSearchSection initial={viewOf({ ARBEITSAGENTUR: { acceptedAt: ACCEPTED } })} />);
-    await userEvent.click(screen.getByRole("switch", { name: /^Bundesagentur/ }));
-    expect(setPortalOn).toHaveBeenCalledWith({ portal: "ARBEITSAGENTUR", on: true });
+  it("switches it on again without a second tick once its note was accepted", async () => {
+    render(<JobSearchSection initial={viewOf({ ADZUNA: { consent: NOTE, acceptedAt: ACCEPTED } })} />);
+    await userEvent.click(screen.getByRole("switch", { name: /^Adzuna/ }));
+    expect(setPortalOn).toHaveBeenCalledWith({ portal: "ADZUNA", on: true });
+    expect(screen.queryByRole("checkbox", { name: /I understand/ })).not.toBeInTheDocument();
   });
 
-  it("leaves the Arbeitsagentur out when the server doesn't offer it", () => {
-    render(<JobSearchSection initial={viewOf({}, { withBa: false })} />);
+  it("has no Bundesagentur für Arbeit, which Dossier Air doesn't search", () => {
+    render(<JobSearchSection initial={viewOf()} />);
     expect(screen.queryByRole("switch", { name: /^Bundesagentur/ })).not.toBeInTheDocument();
   });
 

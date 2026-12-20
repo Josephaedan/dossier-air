@@ -7,7 +7,6 @@ import { action, ActionError } from "@/lib/action";
 import { moveBack, removeArchived } from "@/lib/archive";
 import { isAiUsable } from "@/lib/ai/config";
 import { handOffFoundPosting, handsOffToClaude } from "@/lib/connector/handoff";
-import { loadJobSearchConfig, portalSetup, savePortals } from "@/lib/job-search/config";
 import { fullText } from "@/lib/job-search/find";
 import { dismissReasonOf, foundPostingSchema, LIBRARY_SHOWS, LIBRARY_SORTS, PAY_MIN_MOST, POSTED_WITHIN, safeLink, searchQuerySchema, sourceIdSchema } from "@/lib/job-search/search";
 import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
@@ -26,17 +25,6 @@ import { loadScoringConfig } from "@/lib/scoring/config";
 
 const postingRef = z.object({ source: sourceIdSchema, externalId: z.string().min(1).max(500) });
 const searchId = z.string().min(1).max(100);
-
-/** "I understand" under the Bundesagentur für Arbeit's note (#223), for a BA choice made before it, or by DOSSIER_JOBS_SOURCE. */
-export const acceptArbeitsagenturNote = action(z.object({}), async () => {
-  if (!portalSetup(await loadJobSearchConfig(), "ARBEITSAGENTUR")?.offered) throw new ActionError("The Bundesagentur für Arbeit isn't offered on this server.");
-  const acceptedAt = new Date().toISOString();
-  await savePortals(({ portals, keys }) => {
-    const current = portals.ARBEITSAGENTUR ?? { on: false, fields: {}, acceptedAt: null };
-    return { portals: { ...portals, ARBEITSAGENTUR: { ...current, acceptedAt } }, keys };
-  });
-  return null;
-});
 
 /** "Search": asks the chosen source and keeps the search with what it found; gives its id, or what went wrong. */
 export const runJobSearch = action(z.object({ query: searchQuerySchema }), ({ query }) => runSearch(query));

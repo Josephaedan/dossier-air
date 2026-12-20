@@ -39,8 +39,6 @@ export type EventData = {
   "interview.tomorrow": { applicationId: string; title: string; company: string; time: string };
   /** Applications with no news for a while (E26-7). */
   "followup.due": { applications: { id: string; title: string; company: string; days: number }[] };
-  /** A new version of Dossier (E26-7). */
-  "version.new": { version: string; url: string };
 };
 
 export type EventName = keyof EventData;
@@ -145,12 +143,6 @@ export const EVENTS: { [N in EventName]: EventDefinition<N> } = {
       text: data.applications.map((application) => `${application.title}${application.company ? ` at ${application.company}` : ""}: ${plural(application.days, "day", "days")}`).join("\n"),
       path: "/applications",
     }),
-  },
-  "version.new": {
-    label: "A new Dossier version",
-    hint: "Once per version, while Check for updates daily is on.",
-    on: false,
-    message: (data) => ({ title: `Dossier ${data.version} is out`, text: "See what's new, and how to upgrade.", path: null, url: data.url }),
   },
 };
 

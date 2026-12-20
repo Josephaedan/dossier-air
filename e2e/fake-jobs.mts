@@ -90,27 +90,8 @@ function startups(path: string, request: IncomingMessage, response: ServerRespon
 
 /** How many JSearch searches were asked for, so a spec can tell a kept search came from the database. */
 let searches = 0;
-/** The usage pings the app sent here (DOSSIER_USAGE_PING_TEST_URL), so a spec can tell whether one went (#172). */
-const pings: unknown[] = [];
 /** What the notification webhook got (E26-2): its headers and body, newest last. */
 const webhookPosts: { signature: string | undefined; event: string | undefined; body: string }[] = [];
-
-// The project's backend (DOSSIER_API_URL, E18), in the shape of its contract.
-// A spec says what it answers; it's "ok" with no notices until then.
-let announcements: unknown = [];
-let announcementsAnswer: "ok" | "down" | "silent" = "ok";
-const announcementRequests: { url: string | undefined; headers: IncomingMessage["headers"] }[] = [];
-
-function answerAnnouncements(request: IncomingMessage, response: ServerResponse) {
-  announcementRequests.push({ url: request.url, headers: request.headers });
-  // It never answers, so the app's own timeout has to end the request.
-  if (announcementsAnswer === "silent") return;
-  if (announcementsAnswer === "down") return send(response, 503, { error: { code: "unavailable", message: "Down for maintenance." } });
-  const body = JSON.stringify({ announcements });
-  const headers = { "cache-control": "public, max-age=21600", etag: `"${createHash("sha256").update(body).digest("hex").slice(0, 16)}"` };
-  if (request.headers["if-none-match"] === headers.etag) return void response.writeHead(304, headers).end();
-  response.writeHead(200, { "content-type": "application/json", ...headers }).end(body);
-}
 
 /** The portal catalog it serves at /v1/portals (E23), as a spec sets it. */
 let portalCatalog: unknown = { portals: [], withdrawn: [], commit: null };
@@ -125,7 +106,6 @@ function answerPortals(request: IncomingMessage, response: ServerResponse) {
 createServer((request, response) => {
   const url = new URL(request.url ?? "/", `http://localhost:${port}`);
   if (url.pathname === "/health") return send(response, 200, { ok: true });
-  if (url.pathname === "/v1/announcements") return answerAnnouncements(request, response);
   if (url.pathname === "/v1/portals") return answerPortals(request, response);
   if (url.pathname === "/portals-answer" && request.method === "POST") {
     let body = "";
@@ -136,18 +116,7 @@ createServer((request, response) => {
     });
     return;
   }
-  if (url.pathname === "/announcement-requests") return send(response, 200, { requests: announcementRequests });
-  if (url.pathname === "/announcement-answer" && request.method === "POST") {
-    let body = "";
-    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
-    request.on("end", () => {
-      ({ announcements, answer: announcementsAnswer } = JSON.parse(body) as { announcements: unknown; answer: typeof announcementsAnswer });
-      response.writeHead(204).end();
-    });
-    return;
-  }
   if (url.pathname === "/searches") return send(response, 200, { searches });
-  if (url.pathname === "/pings") return send(response, 200, { pings });
   if (url.pathname === "/startup-requests") return send(response, 200, { requests: siteRequests });
   if (url.pathname.startsWith("/startups/")) return startups(url.pathname, request, response);
   // A notification channel's webhook (E26-2): it keeps what it got, for a spec to check the signature.
@@ -161,15 +130,6 @@ createServer((request, response) => {
     return;
   }
   if (url.pathname === "/webhook-posts") return send(response, 200, { posts: webhookPosts });
-  if (url.pathname === "/ping" && request.method === "POST") {
-    let body = "";
-    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
-    request.on("end", () => {
-      pings.push(JSON.parse(body));
-      response.writeHead(204).end();
-    });
-    return;
-  }
   // Jev (DOSSIER_TYPESAFE_TEST_BASE_URL, #274): each question answered from
   // its id and line, so a spec knows the score: every Score at its top level
   // but past work one below, a line with "years", "skills" or "experience"
@@ -200,10 +160,6 @@ createServer((request, response) => {
     });
     return;
   }
-  // The update check (DOSSIER_UPDATES_TEST_BASE_URL): no release is out, so
-  // what a test stores as the latest release stays as it is.
-  if (url.pathname === "/github/repos/AienTech/dossier/releases/latest") return send(response, 404, { message: "Not Found" });
-
   if (url.pathname === "/jsearch/search-v2") {
     if (request.headers["x-api-key"] !== JSEARCH_KEY) return send(response, 401, { status: "ERROR", error: { message: "Invalid API key" } });
     searches += 1;
@@ -234,10 +190,6 @@ createServer((request, response) => {
         { id: "hw-2", title: "Interaction Designer", location: "Remote - USA", remote: true, link: "https://jobs.example/hw-2", text: "Design from the US." },
       ],
     });
-  }
-
-  if (url.pathname === "/arbeitsagentur/pc/v6/jobs") {
-    return send(response, 200, { ergebnisliste: [{ referenznummer: "e2e-ba", stellenangebotsTitel: "Produktdesigner (m/w/d)", firma: "Hafenlogik GmbH" }], maxErgebnisse: 1 });
   }
 
   if (url.pathname === "/freehire/api/v1/agent/jobs/search") {

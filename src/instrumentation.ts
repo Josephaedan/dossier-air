@@ -41,7 +41,7 @@ export async function register() {
     // Notifications' deliveries that are due, every minute (E26-1).
     const { startNotificationSchedule } = await import("@/lib/notifications/notify");
     startNotificationSchedule();
-    // And the daily check at 18:00 in the user's zone: interview tomorrow, follow-ups due, a new version (E26-7).
+    // And the daily check at 18:00 in the user's zone: interview tomorrow, follow-ups due (E26-7).
     const { startDailyNotificationCheck } = await import("@/lib/notifications/daily");
     startDailyNotificationCheck();
 
@@ -49,9 +49,8 @@ export async function register() {
     const { startStartupsSchedule } = await import("@/lib/startups/schedule");
     startStartupsSchedule();
 
-    // DOSSIER_JOBS_SOURCE=arbeitsagentur: the log says what that choice means (#223).
     // And, once, the job search settings from before E22-3 move into the portals' shape.
-    const { arbeitsagenturStartupNotice, loadJobSearchConfig, moveJobSettings } = await import("@/lib/job-search/config");
+    const { moveJobSettings } = await import("@/lib/job-search/config");
     try {
       // The portals the user added, known from the start (E23-3).
       const { loadInstalledPortals } = await import("@/lib/portals/installed");
@@ -73,23 +72,8 @@ export async function register() {
       const { startArchiveSchedule } = await import("@/lib/archive");
       startArchiveSchedule();
       if (moved > 0) console.log(`Job search: moved ${moved} past searches' postings into Positions.`);
-      const notice = arbeitsagenturStartupNotice(await loadJobSearchConfig());
-      if (notice) console.log(notice);
     } catch (error) {
       logServerError("job search", error);
-    }
-
-    // DOSSIER_TELEMETRY, when set, is the usage ping's answer on record (#172).
-    // Then the log says what the ping sends while it's on, or how to answer
-    // while nobody has.
-    const { recordEnvChoice, usagePingNotice } = await import("@/lib/usage-ping");
-    const { loadSettings } = await import("@/lib/settings-data");
-    try {
-      await recordEnvChoice();
-      const notice = usagePingNotice(await loadSettings());
-      if (notice) console.log(notice);
-    } catch (error) {
-      logServerError("usage ping", error);
     }
   }
 }

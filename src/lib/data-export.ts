@@ -34,13 +34,8 @@ export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8
 const API_KEY_SETTING = "apiKeyEnc";
 /** The settings that hold encrypted keys, which only this server can read: never exported as they are. */
 export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "jsearchKeyEnc", "adzunaKeyEnc", "portalKeysEnc", "scoringApiKeyEnc", ...SCORER_KEY_SETTINGS];
-/** The settings that belong to this install rather than its data (the usage ping's and its consent, the update check's, the Google client and the browser's time zone): never exported, and kept by an import. */
+/** The settings that belong to this install rather than its data (the Google client, the browser's time zone and the like): never exported, and kept by an import. */
 export const INSTALL_SETTINGS: readonly string[] = [
-  "usagePingId",
-  "usagePingDay",
-  "usagePingChoice",
-  "usagePingChoiceAt",
-  "usagePingChoiceText",
   // Whether this install's setup guide was opened, and where it was left (E21).
   "setupGuide",
   // Today's note on the dashboard (E28-6): gone tomorrow anyway.
@@ -50,23 +45,16 @@ export const INSTALL_SETTINGS: readonly string[] = [
   // When Startups was last opened and what its last refresh found (#222).
   "startupsViewedAt",
   "startupsLastRefresh",
-  "latestVersion",
-  "latestVersionUrl",
   // The AI connection test's last result (E34-1): this server's, against its own provider.
   "aiTest",
   // When scoring last couldn't reach its model (E37-2): this server's trouble, not the data's.
   "scoringUnreachable",
-  "updateCheckDay",
-  "updateDismissed",
-  "announcementFeed",
-  "announcementsDismissed",
   "googleClientId",
   "googleClientSecretEnc",
   "browserTimeZone",
   "lastOrigin",
   "portalNotices",
   "notificationsDay",
-  "notifiedVersion",
   // An import must never open the MCP connector's addresses on this server (#221), or let another app sign in (#281).
   "connectorEnabledAt",
   "connectorRedirects",

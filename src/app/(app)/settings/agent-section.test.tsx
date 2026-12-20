@@ -39,13 +39,6 @@ describe("Settings → Job agent", () => {
     expect(screen.getByText("Recurring searches (0/3)")).toBeInTheDocument();
   });
 
-  it("says on this computer that it only runs while Dossier is open (#325)", () => {
-    open({ initial: { ...initial, enabled: true }, onlyWhileOpen: true });
-    expect(screen.getByRole("switch", { name: "Run the job agent" })).toHaveAccessibleDescription(
-      /On this computer, only while Dossier is open: when it's closed at that hour, the run starts once you open it, the same day\.$/,
-    );
-  });
-
   it("allows duplicate names and distinguishes their accessible controls by position", async () => {
     const user = userEvent.setup();
     const second = { ...search, id: "two", sort: 1, query: { ...search.query, keywords: "Designer" } };
@@ -159,12 +152,6 @@ describe("Settings → Job agent", () => {
     expect(screen.getByRole("link", { name: "Settings → Scoring" })).toHaveAttribute("href", "/settings?section=scoring");
   });
 
-  it("says it doesn't search the Bundesagentur für Arbeit (#223)", () => {
-    open({ source: "ARBEITSAGENTUR" });
-    expect(screen.getByRole("note")).toHaveTextContent("The agent doesn't search the Bundesagentur für Arbeit. Choose JSearch, Adzuna or FreeHire in Settings → Job search for it.");
-    expect(screen.getByRole("link", { name: "Settings → Job search" })).toHaveAttribute("href", "/settings?section=jobs");
-  });
-
   it("caps at three including disabled searches, moves accessibly and confirms deletion", async () => {
     const user = userEvent.setup();
     const second = { ...search, id: "two", name: "Second", sort: 1 };
@@ -183,13 +170,6 @@ describe("Settings → Job agent", () => {
     vi.mocked(deleteRecurringSearch).mockResolvedValueOnce({ ok: true, data: null });
     await user.click(within(dialog).getByRole("button", { name: "Delete search" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Add search" })).toBeEnabled());
-  });
-
-  it("warns for Bundesagentur without disabling manual search and points to missing global providers", () => {
-    const { unmount } = open({ source: "ARBEITSAGENTUR" });
-    expect(screen.getByRole("note")).toHaveTextContent("Manual Find jobs searches are unaffected.");
-    unmount(); open({ source: null });
-    expect(screen.getByRole("link", { name: "Settings → Job search" })).toHaveAttribute("href", "/settings?section=jobs");
   });
 
   it("rolls back a rejected shared setting change", async () => {

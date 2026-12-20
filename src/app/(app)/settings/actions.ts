@@ -26,7 +26,6 @@ import { portalUpdates, updateFor } from "@/lib/portals/updates";
 import { fetchConfigText, installPortal, loadInstalledPortals, MAX_CONFIG_BYTES, previewConfig, removeInstalledPortal } from "@/lib/portals/installed";
 import { listEntries } from "@/lib/portals/list-field";
 import { cancelJob, startJob } from "@/lib/jobs/runner";
-import { checkForUpdate } from "@/lib/update-check";
 import { redirectProblem } from "@/lib/connector/oauth";
 import { createPersonalToken, listPersonalTokens, revokeAllPersonalTokens, revokePersonalToken } from "@/lib/connector/personal-tokens";
 import { countTailoredDocuments, deleteAllDownloads, zipPdfsJob } from "@/lib/jobs/zip-pdfs";
@@ -216,17 +215,16 @@ const loadView = async () => {
 
 const portalId = sourceIdSchema;
 
-/** The portal's config, or an error for one this server doesn't offer. */
+/** The portal's setup, or an error for one Dossier doesn't know. */
 async function offeredPortal(id: JobSource) {
   const setup = portalSetup(await loadJobSearchConfig(), id);
-  if (!setup?.offered) throw new ActionError(`${sourceInfo(id).name} isn't offered on this server.`);
+  if (!setup) throw new ActionError(`${sourceInfo(id).name} isn't a portal Dossier knows.`);
   return setup;
 }
 
 /**
- * Switches a portal on or off; any number can be on. One with a note (the
- * Bundesagentur für Arbeit's, #223) only goes on with it accepted, now
- * (`accepted`) or before.
+ * Switches a portal on or off; any number can be on. One with a consent note
+ * only goes on with it accepted, now (`accepted`) or before.
  */
 export const setPortalOn = action(z.object({ portal: portalId, on: z.boolean(), accepted: z.literal(true).optional() }), async ({ portal, on, accepted }) => {
   const setup = await offeredPortal(portal);
@@ -461,7 +459,6 @@ export const updateSettings = action(
     documentsToWrite: z.enum(DOCUMENTS_TO_WRITE).optional(),
     nightlyBackup: z.boolean().optional(),
     jobRetentionHours: z.number().refine(isJobRetention).optional(),
-    updateCheck: z.boolean().optional(),
     archiveAfterDays: z.number().refine(isArchiveDays).optional(),
   }),
   async (changes) => {
@@ -578,13 +575,6 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
 
   revalidatePath("/", "layout");
   redirect("/");
-});
-
-/** "Check for updates" (E10-9): the latest release, asked for now, and kept for the sidebar's notice. */
-export const checkUpdates = action(z.object({}), async () => {
-  const result = await checkForUpdate();
-  revalidatePath("/", "layout");
-  return result.status === "newer" ? result : { status: result.status };
 });
 
 // Settings → MCP connector (#221, #281). Every connector token carries

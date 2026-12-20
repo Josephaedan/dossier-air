@@ -18,7 +18,7 @@ export { isJobSource } from "./sources";
 
 /** The job sources Dossier can search (E14-1 to E14-3, FreeHire), in the order Settings lists them; one is chosen there. */
 /** The built-in portals' ids. */
-export const JOB_SOURCES = ["JSEARCH", "ADZUNA", "FREEHIRE", "ARBEITSAGENTUR"] as const;
+export const JOB_SOURCES = ["JSEARCH", "ADZUNA", "FREEHIRE"] as const;
 /** A portal's id: a built-in's, or one the user added (E23-3). */
 export type JobSource = string;
 

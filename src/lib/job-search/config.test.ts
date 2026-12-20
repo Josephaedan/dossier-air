@@ -4,7 +4,6 @@ import { encryptSecret, JOB_SOURCE_KEY } from "@/lib/secrets";
 
 import {
   agentPortal,
-  arbeitsagenturStartupNotice,
   credentialsFor,
   enabledPortals,
   jobSearchView,
@@ -25,7 +24,6 @@ const nothingSaved = {
   jsearchHost: "openwebninja" as const,
   adzunaAppId: null,
   adzunaKeyEnc: null,
-  arbeitsagenturAcceptedAt: null,
 };
 const ACCEPTED = "2026-10-23T09:00:00.000Z";
 const noEnv = {};
@@ -53,7 +51,6 @@ describe("resolveJobSearchConfig", () => {
       ["JSEARCH", false],
       ["ADZUNA", false],
       ["FREEHIRE", false],
-      ["ARBEITSAGENTUR", false],
     ]);
   });
 
@@ -122,30 +119,13 @@ describe("the settings from before E22-3", () => {
   });
 });
 
-describe("the Bundesagentur für Arbeit (#223)", () => {
-  it("isn't searched until its note is accepted", () => {
-    const waiting = resolveJobSearchConfig(nothingSaved, { DOSSIER_JOBS_SOURCE: "arbeitsagentur" });
-    expect(problem(() => credentialsFor(waiting, "ARBEITSAGENTUR"))).toEqual(["not-accepted", expect.any(String)]);
-    const accepted = resolveJobSearchConfig(saved({ ARBEITSAGENTUR: { on: true, acceptedAt: ACCEPTED } }), noEnv);
-    expect(credentialsFor(accepted, "ARBEITSAGENTUR")).toEqual({});
-  });
-
-  it("is off everywhere when the server turns it off, one switched on included", () => {
-    const config = resolveJobSearchConfig(saved({ ARBEITSAGENTUR: { on: true, acceptedAt: ACCEPTED } }), { DOSSIER_JOBS_ARBEITSAGENTUR: "off" });
-    expect(enabledPortals(config)).toEqual([]);
-    expect(jobSearchView(config).portals.map((portal) => portal.id)).not.toContain("ARBEITSAGENTUR");
+describe("the Bundesagentur für Arbeit", () => {
+  it("isn't offered: not listed, not searched, and the job agent never asks it", () => {
+    const config = resolveJobSearchConfig(saved({ ARBEITSAGENTUR: { on: true, acceptedAt: ACCEPTED }, FREEHIRE: { on: true } }), noEnv);
+    expect(jobSearchView(config).portals.map((portal) => portal.id)).toEqual(["JSEARCH", "ADZUNA", "FREEHIRE"]);
+    expect(enabledPortals(config)).toEqual(["FREEHIRE"]);
     expect(problem(() => credentialsFor(config, "ARBEITSAGENTUR"))).toEqual(["off", expect.any(String)]);
-  });
-
-  it("is never what the job agent searches", () => {
-    expect(agentPortal(resolveJobSearchConfig(saved({ ARBEITSAGENTUR: { on: true, acceptedAt: ACCEPTED } }), noEnv))).toBeNull();
-    expect(agentPortal(resolveJobSearchConfig(saved({ ARBEITSAGENTUR: { on: true, acceptedAt: ACCEPTED }, FREEHIRE: { on: true } }), noEnv))).toBe("FREEHIRE");
-  });
-
-  it("logs its note at start when DOSSIER_JOBS_SOURCE chooses it", () => {
-    expect(arbeitsagenturStartupNotice(resolveJobSearchConfig(nothingSaved, { DOSSIER_JOBS_SOURCE: "arbeitsagentur" }))).toMatch(/^Job search: DOSSIER_JOBS_SOURCE chooses the Bundesagentur für Arbeit\. .*I understand/);
-    expect(arbeitsagenturStartupNotice(resolveJobSearchConfig(saved({ ARBEITSAGENTUR: { on: true, acceptedAt: ACCEPTED } }), noEnv))).toBeNull();
-    expect(arbeitsagenturStartupNotice(resolveJobSearchConfig(nothingSaved, { DOSSIER_JOBS_SOURCE: "jsearch" }))).toBeNull();
+    expect(agentPortal(config)).toBe("FREEHIRE");
   });
 });
 

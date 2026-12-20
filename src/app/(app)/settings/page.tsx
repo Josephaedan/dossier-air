@@ -5,7 +5,6 @@ import { loadAiConfig, loadAiSettingsView, loadAiSettingsViewFor } from "@/lib/a
 import { agentPortal, jobSearchView, loadJobSearchConfig } from "@/lib/job-search/config";
 import { portalUpdates } from "@/lib/portals/updates";
 import { COUNTRIES } from "@/lib/job-search/countries";
-import { isDesktopApp } from "@/lib/desktop";
 import { loadSearch } from "@/lib/posting-searches";
 import { agentPortals } from "@/lib/agent/run";
 import { listAgentSearches } from "@/lib/agent/searches";
@@ -29,8 +28,6 @@ import { loadScoringConfig, scoringView } from "@/lib/scoring/config";
 import { agentCoversOf } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
 import { loadSettingsStatus } from "@/lib/settings-status-data";
-import { availableUpdate } from "@/lib/update-check";
-import { USAGE_PING_HOST, usagePingChoice } from "@/lib/usage-ping";
 
 import { AgentSection } from "./agent-section";
 import { PortalCatalog } from "./browse-portals";
@@ -44,7 +41,7 @@ import { GoogleSection } from "./google-section";
 import { GoogleNotice } from "./google-notice";
 import { JobSearchSection } from "./job-search-section";
 import { ScoringSection } from "./scoring-section";
-import { AboutSection, type AboutFacts, type UsagePingView } from "./about-section";
+import { AboutSection, type AboutFacts } from "./about-section";
 import { ConnectorSection } from "./connector-section";
 import { NotificationsSection } from "./notifications-section";
 import { settingsSectionFromParam } from "./sections";
@@ -102,7 +99,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           scoring={await scoringReadiness()}
           countries={COUNTRIES}
           timeZone={await lastKnownTimeZone()}
-          onlyWhileOpen={isDesktopApp()}
         />
       ) : section === "notifications" ? (
         <NotificationsSection initial={{ channels: await listChannels(), log: await listDeliveries() }} />
@@ -114,7 +110,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             client={await googleClientView()}
             browserTimeZone={(await userTimeZone()) ?? null}
             redirectUri={redirectUri(await requestOrigin())}
-            inDesktopApp={isDesktopApp()}
             initial={{
               gmailRead: settings.gmailRead,
               gmailScope: settings.gmailScope,
@@ -135,7 +130,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <ConnectorSection
           initial={{ on: settings.connectorEnabledAt !== null, redirects: settings.connectorRedirects, tokens: await listPersonalTokens() }}
           address={mcpUrl(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin()))}
-          inDesktopApp={isDesktopApp()}
         />
       ) : section === "data" ? (
         <DataSection
@@ -147,7 +141,6 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             dir: backupsDir(),
             lastRun: whenRan(await lastNightlyBackup()),
             problem: settings.backupProblem,
-            onlyWhileOpen: isDesktopApp(),
           }}
           jobRetentionHours={settings.jobRetentionHours}
         />
@@ -171,11 +164,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           preview={await filePreview()}
         />
       ) : (
-        <AboutSection
-          facts={await aboutFacts()}
-          usagePing={await usagePingView()}
-          updates={{ daily: settings.updateCheck, available: availableUpdate(settings) }}
-        />
+        <AboutSection facts={await aboutFacts()} />
       )}
     </SettingsScreen>
   );
@@ -232,16 +221,10 @@ async function aboutFacts(): Promise<AboutFacts> {
     { label: "Version", value: appVersion },
     { label: "Server", value: host },
     { label: "Database", value: `${sqlite ? "SQLite" : "PostgreSQL"} · ${formatBytes(Number(database.size))}` },
-    { label: "Sign-in", value: isDesktopApp() ? "none, on this computer" : "set via DOSSIER_PASSWORD" },
+    { label: "Sign-in", value: "set via DOSSIER_PASSWORD" },
     { label: "AI", value: [providerOption(ai.provider).name, ai.model].filter(Boolean).join(" · ") },
     { label: "Applications", value: String(applications) },
   ];
-}
-
-/** The usage ping's switch in About (#172): the answer in effect, who gave it, and the install ID. */
-async function usagePingView(): Promise<UsagePingView> {
-  const settings = await loadSettings();
-  return { host: USAGE_PING_HOST, ...usagePingChoice(settings), id: settings.usagePingId, production: process.env.NODE_ENV === "production" };
 }
 
 /** Settings → Job search's portals, each with its update from the catalog (E23-5). */

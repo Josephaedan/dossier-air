@@ -5,9 +5,9 @@ import { sourceInfo } from "./sources";
 // (E14-1). A source's own error text never reaches the screen or the logs.
 
 export type JobSearchProblem =
-  /** The source isn't offered on this server (DOSSIER_JOBS_ARBEITSAGENTUR=off). */
+  /** The source isn't offered here, or is paused because the catalog withdrew it. */
   | "off"
-  /** The Bundesagentur für Arbeit's note hasn't been accepted yet (#223). */
+  /** The portal's own consent note hasn't been accepted yet (#223). */
   | "not-accepted"
   /** No key saved for a source that needs one. */
   | "no-key"
@@ -52,10 +52,7 @@ export function jobSearchError(problem: JobSearchProblem, source: string, { coun
       : `${name} is limiting searches right now. Wait a minute and try again.`,
     country: `${name} doesn't list jobs in ${countryName(country)}. Choose another country, or another source in Settings → Job search.`,
     unavailable: `${name} isn't answering right now. Try again in a minute.`,
-    changed:
-      source === "ARBEITSAGENTUR"
-        ? "The Arbeitsagentur's job search has changed or isn't answering. Try another source in Settings → Job search."
-        : `${name} answered in a way Dossier doesn't understand; its service may have changed. Try again later.`,
+    changed: `${name} answered in a way Dossier doesn't understand; its service may have changed. Try again later.`,
   }[problem];
   return new JobSearchError(problem, message, detail ? `${source}: ${detail}` : undefined);
 }

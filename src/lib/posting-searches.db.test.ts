@@ -243,7 +243,7 @@ describe("showMoreFor", () => {
     const run = await runSearch(query, { wait: true });
     const id = run.ok ? run.id : "";
     // The user switched portals meanwhile: the search goes on with its own.
-    await saveSettings({ portals: { JSEARCH: { on: false, fields: {}, acceptedAt: null }, ARBEITSAGENTUR: { on: true, fields: {}, acceptedAt: "2026-10-01T00:00:00.000Z" } } });
+    await saveSettings({ portals: { JSEARCH: { on: false, fields: {}, acceptedAt: null }, ADZUNA: { on: true, fields: {}, acceptedAt: null } } });
 
     const requests = stubFetch(() => json(jsearchV2LastPage));
     const more = await showMoreFor(id, { wait: true });

@@ -27,7 +27,7 @@ export type PortalView = Pick<SourceInfo, "name" | "description" | "tag" | "keyU
   withdrawal: { reason: string; withdrawnAt: string; paused: boolean } | null;
   /** A newer version in the catalog (E23-5): what changed, and the new hosts to approve. */
   update: { from: string; to: string; newHosts: string[]; changes: string[] } | null;
-  /** The note to accept before it's searched (the Bundesagentur's), and when it was. */
+  /** The note to accept before it's searched (a portal's consent note), and when it was. */
   consent: string | null;
   acceptedAt: string | null;
   fields: PortalFieldView[];
@@ -198,21 +198,9 @@ export function sourceCovers(source: JobSource, country: string): boolean {
   return countries === null || countries.includes(country);
 }
 
-// The Bundesagentur für Arbeit (#223) has no official API: Dossier uses the
-// access its own job search uses, without its permission. So it's the
-// user's own choice, after this note, and a server can turn it off
-// (DOSSIER_JOBS_ARBEITSAGENTUR=off).
-
-/** The BA's terms of use for arbeitsagentur.de. */
-export const ARBEITSAGENTUR_TERMS_URL = builtInPortal("ARBEITSAGENTUR")!.termsUrl!;
-
-/** What "I understand" agrees to, in Settings, in Find jobs and in the server log. */
-export const ARBEITSAGENTUR_NOTE = builtInPortal("ARBEITSAGENTUR")!.consent!.note;
-
 /**
  * A posting's own page on its portal, which its results always link to even
- * when they have a link of their own (the BA's on arbeitsagentur.de); null
- * for a portal without one.
+ * when they have a link of their own; null for a portal without one.
  */
 export function postingPage(posting: { source: string; externalId: string }): string | null {
   const config = UPDATED.get(posting.source)?.plain ?? builtInPortal(posting.source) ?? INSTALLED.get(posting.source)?.plain;

@@ -328,11 +328,11 @@ describe("errors", () => {
     expect(jobSearchError("no-key", "ADZUNA").message).toBe("Add your Adzuna app ID and key in Settings → Job search first.");
     expect(jobSearchError("no-key", "JSEARCH").message).toBe("Add your JSearch key in Settings → Job search first.");
     expect(jobSearchError("quota", "JSEARCH").message).toBe("You've used up your JSearch searches for this month. Try again then, or move to a bigger plan.");
-    expect(jobSearchError("quota", "ARBEITSAGENTUR").message).toBe("Bundesagentur für Arbeit is limiting searches right now. Wait a minute and try again.");
+    expect(jobSearchError("quota", "FREEHIRE").message).toBe("FreeHire is limiting searches right now. Wait a minute and try again.");
     expect(jobSearchError("country", "ADZUNA", { country: "jp" }).message).toBe(
       "Adzuna doesn't list jobs in Japan. Choose another country, or another source in Settings → Job search.",
     );
-    expect(jobSearchError("changed", "ARBEITSAGENTUR").message).toMatch(/^The Arbeitsagentur's job search has changed/);
+    expect(jobSearchError("changed", "ADZUNA").message).toBe("Adzuna answered in a way Dossier doesn't understand; its service may have changed. Try again later.");
     expect(jobSearchError("key", "JSEARCH", { detail: "HTTP 401" }).detail).toBe("JSEARCH: HTTP 401");
   });
 });

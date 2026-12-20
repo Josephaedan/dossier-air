@@ -51,9 +51,9 @@ vi.mock("@/lib/profile-data", async () => {
 const fake = vi.hoisted(() => ({
   postings: [] as FoundPosting[],
   searches: 0,
-  source: "JSEARCH" as "JSEARCH" | "ADZUNA" | "FREEHIRE" | "ARBEITSAGENTUR" | null,
+  source: "JSEARCH" as "JSEARCH" | "ADZUNA" | "FREEHIRE" | null,
   /** More portals switched on, after `source` (E22-8). */
-  extra: [] as ("JSEARCH" | "ADZUNA" | "FREEHIRE" | "ARBEITSAGENTUR")[],
+  extra: [] as ("JSEARCH" | "ADZUNA" | "FREEHIRE")[],
   ai: true,
   failOn: null as string | null,
   onScore: (() => {}) as (title: string) => void,
@@ -69,10 +69,10 @@ vi.mock("@/lib/job-search/config", () => ({
   loadJobSearchConfig: vi.fn(async () => ({
     saved: true,
     freehire: { url: "https://freehire.me" },
-    portals: [...(fake.source ? [fake.source] : []), ...fake.extra].map((id) => ({ id, on: true, offered: true, fields: {}, keys: {}, acceptedAt: null })),
+    portals: [...(fake.source ? [fake.source] : []), ...fake.extra].map((id) => ({ id, on: true, fields: {}, keys: {}, acceptedAt: null })),
   })),
   enabledPortals: (config: { portals: { id: string; on: boolean }[] }) => config.portals.filter((portal) => portal.on).map((portal) => portal.id),
-  agentPortal: (config: { portals: { id: string; on: boolean }[] }) => config.portals.find((portal) => portal.on && portal.id !== "ARBEITSAGENTUR")?.id ?? null,
+  agentPortal: (config: { portals: { id: string; on: boolean }[] }) => config.portals.find((portal) => portal.on)?.id ?? null,
   credentialsFor: () => ({ key: "jsearch-key", host: "openwebninja" }),
   requestContext: () => ({}),
 }));
@@ -142,7 +142,7 @@ describe("runAgentScan (E16-3)", () => {
     expect(await prisma().agentCandidate.count({ where: { source: "FREEHIRE" } })).toBe(3);
   });
 
-  it.each(["ARBEITSAGENTUR", null] as const)("uses its validated source snapshot despite a concurrent switch to %s", async (source) => {
+  it.each(["ADZUNA", null] as const)("uses its validated source snapshot despite a concurrent switch to %s", async (source) => {
     const { loadJobSearchConfig } = await import("@/lib/job-search/config");
     const original = vi.mocked(loadJobSearchConfig).getMockImplementation()!;
     vi.mocked(loadJobSearchConfig).mockClear();
@@ -267,14 +267,6 @@ describe("runAgentScan (E16-3)", () => {
     await runAgentScan({ manual: false }, context(), now);
     expect((await runAgentScan({ manual: false }, context(), new Date(now.getTime() + hour))).message).toBe("The agent already ran today.");
     expect(fake.searches).toBe(1);
-  });
-
-  it("excludes Bundesagentur for all enabled searches and manual Agent runs too", async () => {
-    await saveAgentSearch({ name: "Second", query, sort: 1, enabled: true });
-    fake.source = "ARBEITSAGENTUR";
-    expect((await runAgentScan({ manual: true }, context(), now)).message).toContain("doesn't search the Bundesagentur");
-    expect(fake.searches).toBe(0);
-    expect((await loadSettings()).agentRuns).toEqual([]);
   });
 
   it("searches once, scores the new postings and keeps them, below the minimum too", async () => {
@@ -501,9 +493,6 @@ describe("runAgentScan (E16-3)", () => {
     fake.ai = true;
     fake.source = null;
     expect(await stop()).toBe("Switch on a portal in Settings → Job search first.");
-    // It never searches the Bundesagentur für Arbeit on its own (#223).
-    fake.source = "ARBEITSAGENTUR";
-    expect(await stop()).toBe("The job agent doesn't search the Bundesagentur für Arbeit. Switch on JSearch, Adzuna or FreeHire in Settings → Job search for it.");
     fake.source = "JSEARCH";
     expect(fake.searches).toBe(0);
     expect((await loadSettings()).agentRuns).toEqual([]);
@@ -582,9 +571,8 @@ describe("the agent on many portals (E22-8)", () => {
   const agentFilters = { ...DEFAULT_FILTERS, found: FOUND_BY_AGENT };
 
   it("asks every portal that covers the country, and what it finds lands in Positions, best first", async () => {
-    fake.extra = ["FREEHIRE", "ARBEITSAGENTUR"];
+    fake.extra = ["FREEHIRE"];
     const result = await runAgentScan({ manual: false }, context(), now);
-    // The Bundesagentur für Arbeit is never asked (#223).
     expect(fake.searches).toBe(2);
     const [run] = (await loadSettings()).agentRuns;
     expect(run.sourceRequestPortals).toEqual(["JSEARCH", "FREEHIRE"]);
