@@ -78,25 +78,6 @@ The Base resume is the profile as a resume, so nothing is edited on it (E36-11):
 
 The AI and the connector work on a resume's own parts as on any other (E36-12). Regenerate, Ask AI and the chat read the application's copy of the profile (`profileOfApplication()`), which has the parts added by hand, and the fact guard also counts what the application's documents already say (`ownText()`): the text of every part that isn't marked "check this", so what the user wrote by hand backs a later rewrite of it, and a marked detail doesn't vouch for itself. The chat only changes parts that exist; it never adds one or empties one. The connector's `get_application` gives the resume as edited, each part with its id and its title line as this resume has it, and says which parts the profile doesn't have; `update_application` writes from the copy and leaves every part it doesn't name as it is, in its place.
 
-### SQLite
-
-Dossier also runs on an SQLite file, when `DATABASE_URL` is one (`file:/data/dossier.db`), for a single container without a database server. `src/lib/database.ts` picks the client, and `prisma7.config.ts` the schema and migrations, from `DATABASE_URL`. The SQLite schema, `prisma/sqlite/schema.prisma`, is made from `prisma/schema.prisma`, which stays the only one to edit. After changing it, update the SQLite schema and make its migration too:
-
-```bash
-docker/bin/yarn sqlite-schema
-docker/bin/yarn prisma migrate dev --name <migration-name>                                                   # PostgreSQL
-docker compose exec -e DATABASE_URL=file:/app/data/dev.db app yarn prisma migrate dev --name <migration-name> # SQLite
-```
-
-`yarn generate` makes both clients (the container does it on start). The code uses the PostgreSQL client's types for both, so keep to what both databases do:
-
-- No `skipDuplicates` (SQLite doesn't have it) and no `SELECT … FOR UPDATE`: lock a row with a write that changes nothing, `UPDATE "Application" SET id = id WHERE id = …`, which works in both.
-- Inside `prisma.$transaction(async (tx) => …)`, query through `tx` only. SQLite has one connection, so a query through `prisma` waits until the transaction ends, and the transaction times out.
-- SQLite sorts enums by name, PostgreSQL in the order they're declared.
-- What Prisma doesn't manage is added to both migrations by hand: the built-in themes' delete trigger, and `COLLATE NOCASE` for the unique Skill and Language names (citext in PostgreSQL). SQLite's NOCASE only ignores the case of ASCII letters.
-- SQLite can't change most columns in place, so for those Prisma's migration rebuilds the table: it creates `new_<Table>`, copies the rows, drops the old table and renames the new one. That drops the trigger (on Theme) and `COLLATE NOCASE` (on Skill and Language) too. When a migration rebuilds one of these tables, add them back by hand: `COLLATE NOCASE` in its `CREATE TABLE`, and the trigger after the rename, as in `prisma/sqlite/migrations/20261102120000_init/migration.sql`. The database tests on SQLite fail when one is missing.
-- `yarn lint` refuses `skipDuplicates`, and a test checks that the SQLite migrations make exactly the SQLite schema.
-
 To browse and edit rows in Prisma Studio, start it on demand (plain `docker compose up` leaves it off) and open [http://localhost:5555](http://localhost:5555):
 
 ```bash
@@ -128,7 +109,7 @@ A theme is a row of choices (`Theme` in `prisma/schema.prisma`, `ThemeData` in `
 
 To add a look, add it as a choice with what themes had before as its default, so every theme that exists draws as it did:
 
-1. The field or enum value in `prisma/schema.prisma`, with a migration for PostgreSQL and SQLite. A migration that rebuilds `Theme` on SQLite puts the delete trigger back (see [SQLite](#sqlite)).
+1. The field or enum value in `prisma/schema.prisma`, with a migration in `prisma/migrations`.
 2. Its default in `THEME_STYLE_DEFAULTS` and, for a field, its check in `themeLooksSchema` (`src/lib/theme-file.ts`), which theme files, the export and sent applications' copies read with. Bump the theme file's version.
 3. What it resolves to in `resolveTheme()`, and its class or property in `document-page.tsx`.
 4. Its control in `src/app/(app)/resume/theme-builder.tsx`, and the picker's thumbnail if it shows there.
@@ -320,7 +301,7 @@ docker compose exec -e JEV_LIVE=check app yarn vitest run src/lib/scoring/jev.li
 
 Settings → Your data exports everything (profile, custom themes, settings, applications with their history, documents, chat and notes, and Positions with its searches) as one JSON file, and imports such a file to restore it. An import replaces all data in one transaction, after writing a backup of the current data to `DOSSIER_DATA_DIR/backups` (default `/data`; `./data` in development, which git ignores). "Download all PDFs" zips every tailored document there too, in `downloads`, and removes the zip once it's downloaded.
 
-With "Nightly backups" on (the default), the same export is meant to be written to `backups` every night and older backups deleted after `DOSSIER_BACKUP_RETENTION_DAYS` (14 by default). Start-up no longer runs any timer (A5): the nightly job is for a schedule endpoint to trigger, so until one does, nothing writes these backups by itself. These are the app's own backups: back up the PostgreSQL database itself too, the way your host does it (for example `pg_dump` on a schedule), or the SQLite file: stop the app and copy the file.
+With "Nightly backups" on (the default), the same export is meant to be written to `backups` every night and older backups deleted after `DOSSIER_BACKUP_RETENTION_DAYS` (14 by default). Start-up no longer runs any timer (A5): the nightly job is for a schedule endpoint to trigger, so until one does, nothing writes these backups by itself. These are the app's own backups: back up the PostgreSQL database itself too, the way your host does it (for example `pg_dump` on a schedule)).
 
 ### Old exports
 
@@ -340,7 +321,7 @@ Import files are capped at 10 MB, roughly 500 applications. The limit comes from
 
 The job agent (`src/lib/agent`, the `/agent` screen and Settings → Job agent) runs up to three named recurring searches on one shared daily schedule, scores what's new and can prepare drafts. Disabled searches count toward the three-search storage cap but consume no source requests:
 
-- **`agent-scan`** (`run.ts`, defined in `jobs.ts` with the key `agent`): one batch, protected by a PostgreSQL session advisory lock (on SQLite, one process on one file, a lock held in the process; `scan-lock.ts`). The other agent locks are transaction advisory locks through `lockForTransaction()` (`src/lib/db-lock.ts`), which does nothing on SQLite, where transactions already run one at a time. It snapshots all enabled searches and the portals switched on, and runs each search in saved order as a search of its own (`PostingSearch.agentSearchId`, with the search's name then): `runPortals()` asks every portal that covers its country for its first page, four at a time, never the Bundesagentur für Arbeit, and what they find lands in Positions, "Found by the agent". One portal's failure doesn't stop the rest. It drops what Positions has saved, dismissed, applied for or archived and what the agent has seen (`newPostings()`, by source and id or by `agentDedupeKey()`, a hash of the link without tracking parameters, else of company, title and place); a posting scored before keeps its score without asking the AI. Unique new postings are scored round-robin across searches, newest first within each, with one shared score cap and automatic-draft cap, not one cap per search.
+- **`agent-scan`** (`run.ts`, defined in `jobs.ts` with the key `agent`): one batch, protected by a PostgreSQL session advisory lock . The other agent locks are transaction advisory locks through `lockForTransaction()` (`src/lib/db-lock.ts`), It snapshots all enabled searches and the portals switched on, and runs each search in saved order as a search of its own (`PostingSearch.agentSearchId`, with the search's name then): `runPortals()` asks every portal that covers its country for its first page, four at a time, never the Bundesagentur für Arbeit, and what they find lands in Positions, "Found by the agent". One portal's failure doesn't stop the rest. It drops what Positions has saved, dismissed, applied for or archived and what the agent has seen (`newPostings()`, by source and id or by `agentDedupeKey()`, a hash of the link without tracking parameters, else of company, title and place); a posting scored before keeps its score without asking the AI. Unique new postings are scored round-robin across searches, newest first within each, with one shared score cap and automatic-draft cap, not one cap per search.
   Scoring uses the provider chosen in Settings → Scoring (`src/lib/scoring`, see [Scoring](#scoring)).
 - **`agent-draft`** (`draft.ts`, keyed `agent-candidate:<id>`): one draft. The candidate is claimed (SCORED → DRAFTING → DRAFTED) so nothing makes two, and the documents are written by `createApplicationFromDocuments()` in `src/lib/application-create.ts`, which New application uses too. The draft is `origin: AGENT` with `awaitingReview` set, which keeps it off Applications, the board, the dashboard, the inbox and Positions until Approve. Positions has Prepare draft on a posting the agent scored, and the Agent screen keeps the drafts to review.
 - **Limits** (`runs.ts`): the durable `agentRuns` ledger counts source requests, not batches or Job rows (which the task-data sweep deletes). At most **3 requests to each portal in any rolling 24 hours** (E22-8), including attempted failures; each slot names its portal (`sourceRequestPortals`), and one from before counts against every portal. Admission reserves a slot for every search on every portal it asks, atomically; a batch waits when a portal lacks room, rather than running a subset. Dispatch timestamps move slots to actual attempt time. Interrupted scans conservatively keep every reserved slot, even if not sent, because dispatch and persistence cannot be atomic; reconciliation marks their outcome interrupted. Manual runs also wait at least an hour after the previous run. AI evaluation and drafts use the shared `agentMaxScores` and `agentMaxDrafts` limits.
@@ -418,9 +399,8 @@ Put tests next to the code they cover. `*.test.ts` files run in Node (server cod
 `*.test.tsx` files run in jsdom with [Testing Library](https://testing-library.com) and its `jest-dom` matchers (components and hooks).
 `*.db.test.ts` files run against a real Postgres database: `dossier_test` on the same server (or `TEST_DATABASE_URL`), which is created and migrated at the start of each run, and which each test empties with `resetDatabase()` from `src/test/db.ts`.
 They refuse to run against a database whose name doesn't end in `_test`, so your development data is never touched.
-With an SQLite `DATABASE_URL`, they run against the file next to it with `_test` added to its name (`file:/app/data/dev_test.db`).
 
-GitHub Actions (`.github/workflows/ci.yml`) runs lint, type-check and tests with coverage, with a Postgres service for the database tests (then runs those again on SQLite), on release branches (`release/1.12.0`), when one is pushed and on each push after that, and shows the coverage in the job summary. A newer push to the same branch cancels the run it replaces. Nothing else runs them: pull requests aren't checked, so run the checks yourself before you open one. The public repository has no release branches: `image.yml` runs the same jobs there after each merge or publish to `main`, before it builds the image. The coverage thresholds in `vitest.config.mts` ratchet: they sit a few points below the coverage when they were set, and CI fails if coverage drops below them. Raise them when you add tests.
+GitHub Actions (`.github/workflows/ci.yml`) runs lint, type-check and tests with coverage, with a Postgres service for the database tests, on release branches (`release/1.12.0`), when one is pushed and on each push after that, and shows the coverage in the job summary. A newer push to the same branch cancels the run it replaces. Nothing else runs them: pull requests aren't checked, so run the checks yourself before you open one. The public repository has no release branches: `image.yml` runs the same jobs there after each merge or publish to `main`, before it builds the image. The coverage thresholds in `vitest.config.mts` ratchet: they sit a few points below the coverage when they were set, and CI fails if coverage drops below them. Raise them when you add tests.
 
 ### End-to-end tests
 

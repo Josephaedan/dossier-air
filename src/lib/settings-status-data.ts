@@ -9,7 +9,6 @@ import { interruptedRunMessage } from "@/lib/agent/runs";
 import { nextAgentRun } from "@/lib/agent/schedule";
 import { listAgentSearches } from "@/lib/agent/searches";
 import { listBackups } from "@/lib/backups";
-import { isSqliteUrl } from "@/lib/database";
 import { formatDateTime } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { credentialsFor, loadJobSearchConfig } from "@/lib/job-search/config";
@@ -152,6 +151,6 @@ export async function loadSettingsStatus(now = new Date()): Promise<SettingsStat
       lastBackupWords: whenRan(backups[0]?.modified ?? null, now),
       problem: settings.backupProblem,
     },
-    about: { version: appVersion, database: isSqliteUrl(env.DATABASE_URL) ? "SQLite" : "PostgreSQL", applications },
+    about: { version: appVersion, database: "PostgreSQL", applications },
   });
 }

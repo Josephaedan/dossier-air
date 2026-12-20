@@ -7,7 +7,7 @@ import { EMPTY_QUERY, type FoundPosting } from "@/lib/job-search/search";
 import { loadSettings } from "@/lib/settings-data";
 import { postingStates } from "@/lib/postings";
 import * as postingsService from "@/lib/postings";
-import { createTestClient, resetDatabase, testsUseSqlite } from "@/test/db";
+import { createTestClient, resetDatabase } from "@/test/db";
 
 import { attributeAgentCandidates } from "./attribution";
 import { candidateData } from "./candidates";
@@ -185,8 +185,8 @@ describe("recurring Agent search storage", () => {
     }
   });
 
-  // PostgreSQL's advisory lock, watched in pg_locks. SQLite runs one transaction at a time anyway.
-  it.skipIf(testsUseSqlite())("waits behind a replacement's shared lock before reading candidates or creating attribution", async () => {
+  // PostgreSQL's advisory lock, watched in pg_locks.
+  it("waits behind a replacement's shared lock before reading candidates or creating attribution", async () => {
     const search = await saveAgentSearch(input, undefined, client);
     await client.agentCandidate.create({ data: candidateData(posting("kept"), score) });
     let release!: () => void;

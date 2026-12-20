@@ -86,10 +86,10 @@ describe("parseEnv", () => {
     ]);
   });
 
-  it("takes an SQLite file as the database, by its full path", () => {
-    expect(parseEnv({ ...valid, DATABASE_URL: "file:/data/dossier.db" }).DATABASE_URL).toBe("file:/data/dossier.db");
-    expect(problems({ ...valid, DATABASE_URL: "file:./dossier.db" })).toEqual([
-      "DATABASE_URL must give the SQLite file's full path, e.g. file:/data/dossier.db.",
+  it("takes only a PostgreSQL connection string as the database (A2: no SQLite file)", () => {
+    expect(parseEnv(valid).DATABASE_URL).toBe("postgresql://postgres:postgres@db:5432/dossier");
+    expect(problems({ ...valid, DATABASE_URL: "file:/data/dossier.db" })).toEqual([
+      "DATABASE_URL must be a PostgreSQL connection string starting with postgresql://.",
     ]);
   });
 
