@@ -23,7 +23,16 @@ No production code without a failing test first. If something truly can't be tes
 
 Changes with no UI (refactors, tooling, docs) write **"No user-facing change"** under the visual evidence heading, instead of leaving it out.
 
-## 3. Scope
+## 3. CI enforcement
+
+`.github/workflows/pr.yml` runs on every pull request into `main`:
+
+- **TDD guard:** fails when production code under `src/` changes but no test file does (`*.test.ts(x)`, `e2e/`, `src/test/`). If the change truly can't be tested, add the `no-test-needed` label and say why in the PR body.
+- **Checks** (`ci.yml`): lint, type-check, unit and database tests with the coverage thresholds, and the Playwright E2E suite. Every spec is recorded on video, and the `playwright-report` artifact is kept for 7 days. Take the E2E recording for the PR body from there.
+
+Don't merge while either check is red.
+
+## 4. Scope
 
 - Link the issue the PR closes (`Closes #N`).
 - One issue per PR. Note any follow-ups as new issues, not as extra changes in this PR.

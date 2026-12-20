@@ -1,0 +1,55 @@
+name: Pull request
+
+# Checks each pull request into main against the PR standard
+# (docs/agents/pr-standard.md):
+#  - TDD guard: a change to production code under src/ comes with a change to
+#    a test (*.test.ts(x), e2e/). The "no-test-needed" label skips it, for
+#    changes that truly can't be tested; say why in the PR body.
+#  - CI's jobs (ci.yml): lint, type-check, unit and database tests with the
+#    coverage thresholds, and the end-to-end tests, here with a video of every
+#    spec kept as the "playwright-report" artifact for the visual evidence.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request stops the run it replaces.
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tdd-guard:
+    name: Tests change with the code
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-test-needed') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Production code changed without tests
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only --diff-filter=ACMR "$BASE...$HEAD")
+          is_test='(\.test\.tsx?$|\.test-data\.ts$|^e2e/|^src/test/)'
+          code=$(printf '%s\n' "$changed" | grep -E '^src/.*\.(ts|tsx|mts)$' | grep -vE "$is_test" | grep -v '^src/generated/' || true)
+          tests=$(printf '%s\n' "$changed" | grep -E "$is_test" || true)
+          if [ -n "$code" ] && [ -z "$tests" ]; then
+            echo "::error::This PR changes production code but no tests. Write the failing test first (docs/agents/pr-standard.md), or add the 'no-test-needed' label and say why in the PR body."
+            printf 'Production files changed:\n%s\n' "$code"
+            exit 1
+          fi
+          echo "OK: $(printf '%s' "$code" | grep -c . || true) production file(s), $(printf '%s' "$tests" | grep -c . || true) test file(s) changed."
+
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+    with:
+      record-video: true

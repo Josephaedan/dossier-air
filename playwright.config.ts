@@ -18,6 +18,8 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${APP_PORT}`,
     trace: "retain-on-failure",
+    // E2E_VIDEO=1 (pull request CI) records every spec, for the PR's visual evidence.
+    video: process.env.E2E_VIDEO ? "on" : "retain-on-failure",
     viewport: { width: 1400, height: 900 },
   },
   projects: [
