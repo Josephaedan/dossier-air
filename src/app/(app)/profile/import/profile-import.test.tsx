@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -141,12 +141,44 @@ describe("ProfileImport (E4-10)", () => {
     vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
     render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
 
-    expect(await screen.findByRole("heading", { name: "What would change in your profile" })).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { name: "What would change in your profile" });
     expect(profileImportChanges).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1" });
-    expect(screen.getByText("Design Lead · Acme Payments", { selector: "li" })).toBeInTheDocument();
-    expect(screen.getByText("Product Designer · Fieldnote")).toBeInTheDocument();
-    expect(screen.getByText(/was “My own bullets” → now “Led the redesign”/)).toBeInTheDocument();
-    expect(screen.getByText("Senior Designer · Northwind", { selector: "li" })).toBeInTheDocument();
+    const card = within(heading.parentElement!.parentElement!);
+    // A count per kind, then each entry marked like a diff.
+    expect(card.getByText("1 new")).toBeInTheDocument();
+    expect(card.getByText("1 changed")).toBeInTheDocument();
+    expect(card.getByText("1 kept, not in the resume")).toBeInTheDocument();
+    expect(card.getByText("Design Lead · Acme Payments").closest("li")).toHaveTextContent("New:");
+    expect(card.getByText("Product Designer · Fieldnote").closest("li")).toHaveTextContent("Changed:");
+    expect(card.getByText("Senior Designer · Northwind").closest("li")).toHaveTextContent("Kept:");
+    // The profile's value beside the resume's, the words that differ marked on each side.
+    expect(card.getByRole("columnheader", { name: "In your profile" })).toBeInTheDocument();
+    expect(card.getByRole("columnheader", { name: "From the resume" })).toBeInTheDocument();
+    expect(card.getByText("My own bullets", { selector: "del" })).toBeInTheDocument();
+    expect(card.getByText("Led the redesign", { selector: "ins" })).toBeInTheDocument();
+  });
+
+  it("previews what a replace would remove", async () => {
+    const user = userEvent.setup();
+    vi.mocked(useJob).mockReturnValue(done as never);
+    const none = { added: [], changed: [], missing: [] };
+    const changes: ImportChanges = {
+      experience: { added: [], changed: [], missing: ["Senior Designer · Northwind"] },
+      projects: none,
+      education: none,
+      certifications: none,
+      publications: none,
+      references: none,
+    };
+    vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+
+    const card = within((await screen.findByRole("heading", { name: "What would change in your profile" })).parentElement!.parentElement!);
+    await user.click(card.getByRole("button", { name: "Replace", pressed: false }));
+    expect(card.getByText("1 removed")).toBeInTheDocument();
+    expect(card.getByText("Senior Designer · Northwind").closest("li")).toHaveTextContent("Removed:");
+    await user.click(card.getByRole("button", { name: "Merge", pressed: false }));
+    expect(card.getByText("Senior Designer · Northwind").closest("li")).toHaveTextContent("Kept:");
   });
 
   it("keeps the plain preview for a profile with no entries yet", async () => {
