@@ -2,7 +2,6 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { linkKey } from "@/lib/job-search/search";
-import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
 
@@ -15,7 +14,6 @@ import { loadSettings } from "@/lib/settings-data";
 type Db = Prisma.TransactionClient | typeof prisma;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const EVERY_MS = 60 * 60 * 1000;
 /** Rows changed per statement, under SQLite's limit on variables. */
 const CHUNK = 500;
 
@@ -66,16 +64,4 @@ export async function removeArchived(postingIds: readonly string[], { now = new 
   return inChunks(postingIds, (chunk) =>
     db.posting.updateMany({ where: { id: { in: chunk }, archivedAt: { not: null }, removedAt: null }, data: { removedAt: now, description: "", complete: false } }),
   );
-}
-
-const globalForArchive = globalThis as unknown as { archiveTimer?: ReturnType<typeof setInterval> };
-
-/** Checks every hour, and at start, once per process (dev reloads keep the timer they have). */
-export function startArchiveSchedule(): void {
-  if (globalForArchive.archiveTimer) return;
-  const check = () => void archiveUntouched().catch((error: unknown) => logServerError("archive", error));
-  globalForArchive.archiveTimer = setInterval(check, EVERY_MS);
-  // Don't keep the process alive just for this.
-  globalForArchive.archiveTimer.unref?.();
-  check();
 }

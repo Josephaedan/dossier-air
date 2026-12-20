@@ -17,14 +17,15 @@ import { lastKnownTimeZone } from "@/lib/time-zone";
 
 import { googleConnection, loadGoogleAccount } from "./account";
 import { pullInterviewEvents } from "./availability";
+import { inboxCheckDue } from "./inbox-due";
 import { GoogleError, isPassing } from "./errors";
 import { currentHistoryId, getMessage, messagesSince, searchMessages, type ReadMail } from "./gmail";
 import { matchMail, worthSuggesting, type MatchableApplication } from "./matching";
 import { parseAddress, stripQuoted } from "./mime";
 
 // The inbox check (E15-3): new mail since the last check, matched to
-// applications, kept, and read by the AI. A plain timer in this process,
-// like the nightly backups, so it's only safe with a single instance.
+// applications, kept, and read by the AI. The schedule endpoint runs it when
+// it's due (ADR-0003); nothing here keeps a timer.
 
 /** Mail is kept up to this length. */
 const MAX_BODY = 20_000;
@@ -263,14 +264,19 @@ export async function readReply(emailId: string, signal?: AbortSignal, { tentati
   ]);
 }
 
-const globalForSync = globalThis as unknown as { inboxTimer?: ReturnType<typeof setTimeout>; inboxRunning?: boolean };
+const globalForSync = globalThis as unknown as { inboxRunning?: boolean };
 
-/** One scheduled check: interviews changed in Google Calendar, then new mail while reading is on. */
-async function scheduledCheck(): Promise<void> {
-  if (globalForSync.inboxRunning) return;
+/**
+ * The schedule endpoint's work for the inbox (ADR-0003): when the Gmail
+ * interval in Settings has passed since the last check, interviews changed in
+ * Google Calendar, then new mail while reading is on. Not while one is under
+ * way here, nor while Google refuses the saved access (#136).
+ */
+export async function runInboxCheckIfDue(now = new Date()): Promise<"checked" | "not-due" | "busy" | "not-connected"> {
+  if (globalForSync.inboxRunning) return "busy";
   const [connection, settings] = await Promise.all([googleConnection(), loadSettings()]);
-  // Not while Google refuses the saved access: each check would only fail again (#136).
-  if (connection.status !== "connected" || connection.signInProblem) return;
+  if (connection.status !== "connected" || connection.signInProblem) return "not-connected";
+  if (!inboxCheckDue(connection.lastSyncAt, settings.gmailInterval, now)) return "not-due";
   globalForSync.inboxRunning = true;
   try {
     // Interviews moved or deleted in Google Calendar, whether or not mail is read.
@@ -279,6 +285,7 @@ async function scheduledCheck(): Promise<void> {
   } finally {
     globalForSync.inboxRunning = false;
   }
+  return "checked";
 }
 
 /** Runs a check now unless one is running; for "Check now". */
@@ -290,25 +297,4 @@ export async function checkInboxNow(): Promise<SyncResult | null> {
   } finally {
     globalForSync.inboxRunning = false;
   }
-}
-
-/** The first check after a start, rather than a whole interval later: the computer may have been off (#325). */
-const FIRST_CHECK_AFTER_MS = 60_000;
-
-/** Starts the inbox timer, once per process (dev reloads keep the one they have). */
-export function startInboxSchedule(): void {
-  if (globalForSync.inboxTimer) return;
-  const schedule = async (first = false) => {
-    const minutes = (await loadSettings().catch(() => null))?.gmailInterval ?? 10;
-    globalForSync.inboxTimer = setTimeout(
-      () => {
-        void scheduledCheck()
-          .catch(() => {})
-          .finally(() => void schedule());
-      },
-      first ? FIRST_CHECK_AFTER_MS : minutes * 60_000,
-    );
-    globalForSync.inboxTimer.unref?.();
-  };
-  void schedule(true);
 }

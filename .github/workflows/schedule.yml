@@ -1,0 +1,43 @@
+name: Schedule
+
+# Calls Dossier's schedule endpoints (ADR-0003) every 15 minutes, for the job
+# agent, inbox, notifications and the rest. Vercel's own daily schedule
+# (vercel.json) runs without this. The workflow does nothing, and passes,
+# until the repository secrets DOSSIER_URL and CRON_SECRET are set.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  call:
+    name: Call the schedule endpoints
+    runs-on: ubuntu-latest
+    env:
+      DOSSIER_URL: ${{ secrets.DOSSIER_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Skip while the secrets are missing
+        run: |
+          if [ -z "$DOSSIER_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "DOSSIER_URL and CRON_SECRET aren't set in this repository's secrets, so there's nothing to call."
+            exit 0
+          fi
+      - name: Call each endpoint
+        if: env.DOSSIER_URL != '' && env.CRON_SECRET != ''
+        run: |
+          # Each endpoint does only what's due, so calling one early, late or twice is harmless.
+          # A failure is reported at the end, and the others still run.
+          status=0
+          for kind in job-agent inbox notifications archive job-retention backups startups; do
+            echo "== $kind"
+            curl --silent --show-error --fail-with-body --max-time 120 \
+              --request POST \
+              --header "Authorization: Bearer $CRON_SECRET" \
+              "${DOSSIER_URL%/}/api/schedule/$kind" || status=1
+            echo
+          done
+          exit $status
