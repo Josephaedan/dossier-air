@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,7 +8,9 @@ import { LanguageLevel } from "@/generated/prisma/enums";
 import { useJob } from "@/hooks/use-job";
 import type { ImportedProfile } from "@/lib/profile-import";
 
-import { applyProfileImport, discardProfileImport } from "../actions";
+import type { ImportChanges } from "@/lib/profile-import-changes";
+
+import { applyProfileImport, discardProfileImport, profileImportChanges } from "../actions";
 
 import { ProfileImport } from "./profile-import";
 
@@ -19,6 +21,7 @@ vi.mock("@/lib/jobs/actions", () => ({ retry: vi.fn() }));
 vi.mock("../actions", () => ({
   applyProfileImport: vi.fn(async () => ({ ok: true, data: null })),
   discardProfileImport: vi.fn(async () => ({ ok: true, data: null })),
+  profileImportChanges: vi.fn(async () => ({ ok: true, data: null })),
 }));
 vi.mock("@/components/toast", () => {
   const toast = vi.fn();
@@ -119,6 +122,41 @@ describe("ProfileImport (E4-10)", () => {
     await user.click(screen.getByRole("button", { name: "Merge into my profile" }));
     expect(applyProfileImport).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1", mode: "merge" });
     expect(router.push).toHaveBeenCalledWith("/profile?profile=p1");
+  });
+
+  it("shows what the import would change against the profile, entry by entry (D2)", async () => {
+    vi.mocked(useJob).mockReturnValue(done as never);
+    const changes: ImportChanges = {
+      experience: {
+        added: ["Design Lead · Acme Payments"],
+        changed: [{ title: "Product Designer · Fieldnote", fields: [{ label: "Bullets", before: "My own bullets", after: "Led the redesign" }] }],
+        missing: ["Senior Designer · Northwind"],
+      },
+      projects: { added: [], changed: [], missing: [] },
+      education: { added: [], changed: [], missing: [] },
+      certifications: { added: [], changed: [], missing: [] },
+      publications: { added: [], changed: [], missing: [] },
+      references: { added: [], changed: [], missing: [] },
+    };
+    vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+
+    expect(await screen.findByRole("heading", { name: "What would change in your profile" })).toBeInTheDocument();
+    expect(profileImportChanges).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1" });
+    expect(screen.getByText("Design Lead · Acme Payments", { selector: "li" })).toBeInTheDocument();
+    expect(screen.getByText("Product Designer · Fieldnote")).toBeInTheDocument();
+    expect(screen.getByText(/was “My own bullets” → now “Led the redesign”/)).toBeInTheDocument();
+    expect(screen.getByText("Senior Designer · Northwind", { selector: "li" })).toBeInTheDocument();
+  });
+
+  it("keeps the plain preview for a profile with no entries yet", async () => {
+    vi.mocked(useJob).mockReturnValue(done as never);
+    vi.mocked(profileImportChanges).mockResolvedValueOnce({ ok: true, data: null });
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+    await waitFor(() => expect(profileImportChanges).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1" }));
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: "Here's what your resume says" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "What would change in your profile" })).not.toBeInTheDocument();
   });
 
   it("deletes the reading when another file is chosen", async () => {

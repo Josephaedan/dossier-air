@@ -74,6 +74,17 @@ test("reads a resume, shows what it found and merges it into the profile", async
   await expect(page.getByRole("button", { name: /^Senior Product Designer.*Northwind/, expanded: false })).toBeVisible();
 });
 
+test("shows what the merge would change against the profile before it's merged", async ({ page }, testInfo) => {
+  await readResume(page);
+  await expect(page.getByRole("heading", { name: "What would change in your profile" })).toBeVisible();
+  // The role the resume adds is new; the demo profile's other role isn't in the resume, so a merge keeps it and a replace drops it.
+  await expect(page.locator("li", { hasText: "Design Lead · Acme Payments" })).toBeVisible();
+  await expect(page.locator("li", { hasText: "Senior Product Designer · Northwind" })).toBeVisible();
+  const shot = testInfo.outputPath("preview.png");
+  await page.screenshot({ path: shot, fullPage: true });
+  await testInfo.attach("preview", { path: shot, contentType: "image/png" });
+});
+
 test("replaces the profile after asking", async ({ page }) => {
   await readResume(page);
   await page.getByRole("button", { name: "Replace my profile…" }).click();
