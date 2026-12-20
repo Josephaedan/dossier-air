@@ -1,13 +1,18 @@
 name: CI
 
 on:
-  # Only release branches (release/1.12.0): when one is pushed, and on each push
-  # after that. Other branches, pull requests and main aren't checked.
+  # Release branches (release/1.12.0): when one is pushed, and on each push
+  # after that. Pull requests into main run these through pr.yml.
   push:
     branches: ["release/**"]
-  # The public repository's image.yml (publish/overlay) runs these checks on
-  # each publish to its main before building the image.
+  # pr.yml runs these on each pull request; image.yml (publish/overlay) on each
+  # publish to main before building the image.
   workflow_call:
+    inputs:
+      record-video:
+        description: Record a video of every end-to-end spec and keep the report.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -98,6 +103,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dossier
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      # Read by playwright.config.ts: a video of every spec, not only failures.
+      E2E_VIDEO: ${{ inputs.record-video && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -126,7 +133,7 @@ jobs:
       - run: yarn test:e2e
 
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: ${{ failure() || inputs.record-video }}
         with:
           name: playwright-report
           path: |

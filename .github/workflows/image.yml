@@ -1,6 +1,6 @@
 name: Image
 
-# Pull requests aren't checked here, only what reaches main: each merge or
+# Pull requests are checked by pr.yml; here, what reaches main: each merge or
 # publish runs CI's jobs (ci.yml) before the production image is built on GHCR,
 # tagged with the commit SHA and "main". A version tag then releases that image
 # (release.yml).
