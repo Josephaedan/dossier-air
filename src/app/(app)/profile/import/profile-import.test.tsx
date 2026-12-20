@@ -180,7 +180,7 @@ describe("ProfileImport (E4-10)", () => {
       replaceAlso: nothingElse,
     };
     vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
-    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="ANTHROPIC" initialJobId="job-1" />);
 
     const card = within((await screen.findByRole("heading", { name: "What would change in your profile" })).parentElement!.parentElement!);
     await user.click(card.getByRole("button", { name: "Replace", pressed: false }));
@@ -206,7 +206,7 @@ describe("ProfileImport (E4-10)", () => {
       replaceAlso: { headline: "Senior Product Designer", summary: "", skills: ["Workshops", "Figma"], order: ["Experience"] },
     };
     vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
-    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="ANTHROPIC" initialJobId="job-1" />);
 
     const card = within((await screen.findByRole("heading", { name: "What would change in your profile" })).parentElement!.parentElement!);
     // A merge keeps all of it, so there's nothing to show until the switch is on Replace.
@@ -234,7 +234,7 @@ describe("ProfileImport (E4-10)", () => {
       replaceAlso: nothingElse,
     };
     vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
-    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="ANTHROPIC" initialJobId="job-1" />);
 
     const card = within((await screen.findByRole("heading", { name: "What would change in your profile" })).parentElement!.parentElement!);
     expect(card.getByText(/Merge and Replace would do the same here\./)).toBeInTheDocument();
@@ -258,7 +258,7 @@ describe("ProfileImport (E4-10)", () => {
       replaceAlso: nothingElse,
     };
     vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
-    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="ANTHROPIC" initialJobId="job-1" />);
 
     const card = within((await screen.findByRole("heading", { name: "What would change in your profile" })).parentElement!.parentElement!);
     expect(card.getByText("Senior Product Designer · Fieldnote").closest("li")).toHaveTextContent(
