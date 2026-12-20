@@ -153,7 +153,7 @@ const settingsSchema = z.object({
   apiKeyEnc: z.string().nullable().catch(null),
   /** How long one AI request may take, in seconds (public issue 118); null for DOSSIER_AI_TIMEOUT_SECONDS's, or the provider's own. */
   aiTimeoutSeconds: z.coerce.number().int().min(AI_TIMEOUT_LIMITS.min).max(AI_TIMEOUT_LIMITS.max).nullable().catch(null),
-  /** "Thinking" (E37-7, public issue 181): as the server decides, or Off, for an OpenAI-compatible server or a local model that speaks its API. */
+  /** "Thinking" (E37-7, public issue 181): as the server decides, or Off, for an OpenAI-compatible server. */
   aiThinking: z.enum(["auto", "off"]).catch("auto"),
   // An optional second provider for scoring only (public issue 170): on when scoringProvider is set.
   scoringProvider: z.enum(AiProvider).nullable().catch(null),

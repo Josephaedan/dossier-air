@@ -43,17 +43,17 @@ describe("parseEnv", () => {
       ...valid,
       DOSSIER_DATA_DIR: "/srv/dossier",
       DOSSIER_BACKUP_RETENTION_DAYS: "30",
-      DOSSIER_AI_PROVIDER: "local",
-      DOSSIER_AI_URL: "http://ollama:11434",
-      DOSSIER_AI_MODEL: "llama3.1:8b",
+      DOSSIER_AI_PROVIDER: "ai-gateway",
+      DOSSIER_AI_URL: "https://ai-gateway.vercel.sh/v1",
+      DOSSIER_AI_MODEL: "openai/gpt-5-mini",
       DOSSIER_AI_KEY: "sk-test",
     });
     expect(env).toMatchObject({
       DOSSIER_DATA_DIR: "/srv/dossier",
       DOSSIER_BACKUP_RETENTION_DAYS: 30,
-      DOSSIER_AI_PROVIDER: "local",
-      DOSSIER_AI_URL: "http://ollama:11434",
-      DOSSIER_AI_MODEL: "llama3.1:8b",
+      DOSSIER_AI_PROVIDER: "ai-gateway",
+      DOSSIER_AI_URL: "https://ai-gateway.vercel.sh/v1",
+      DOSSIER_AI_MODEL: "openai/gpt-5-mini",
       DOSSIER_AI_KEY: "sk-test",
     });
   });
@@ -128,7 +128,7 @@ describe("parseEnv", () => {
       }),
     ).toEqual([
       'DOSSIER_BACKUP_RETENTION_DAYS must be a whole number of days (got "two weeks").',
-      'DOSSIER_AI_PROVIDER must be one of local, openai, anthropic, mistral, lmstudio (got "gemini").',
+      'DOSSIER_AI_PROVIDER must be one of ai-gateway, openai, anthropic, mistral (got "gemini").',
       "DOSSIER_AI_URL must be an http:// or https:// URL.",
     ]);
     expect(problems({ ...valid, DOSSIER_BACKUP_RETENTION_DAYS: "0" })).toEqual([

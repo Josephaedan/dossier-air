@@ -36,8 +36,8 @@ vi.mock("@/lib/ai", async (importOriginal) => {
             return factorsAnswer(call, "mid");
           },
         }),
-        "LOCAL",
-        "http://localhost:11434",
+        "AI_GATEWAY",
+        "https://ai-gateway.vercel.sh/v1",
       ),
   };
 });
@@ -107,7 +107,7 @@ describe("Score on a startup (#524)", () => {
     fake.down = true;
     const failure = await scoreStartupJob.run({ id, profiles: TEST_PROFILE_ID }, context()).catch((error: Error) => error);
     expect(failure).toMatchObject({
-      message: "Couldn't reach your Local model at http://localhost:11434. Check that Ollama or llama.cpp is running there, or pick another provider in Settings → AI provider.",
+      message: "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.",
     });
     // Nothing the server said is in it, and the keyword match stays.
     expect((failure as Error).message).not.toContain("ECONNREFUSED");

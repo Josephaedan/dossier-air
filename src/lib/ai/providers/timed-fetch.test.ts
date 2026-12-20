@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AiError, toAiError } from "../errors";
 
 import { AnthropicProvider } from "./anthropic";
-import { OllamaProvider } from "./ollama";
 import { OpenAICompatibleProvider } from "./openai-compatible";
 import { timedFetch } from "./timed-fetch";
 
@@ -51,17 +50,16 @@ describe("timedFetch (#228)", () => {
   it("serves each SDK, with and without a key, so a slow answer still comes back", async () => {
     delay = 300;
     const providers = [
-      new OpenAICompatibleProvider("LOCAL", `${address}/v1`, null, "m", 5_000),
+      new OpenAICompatibleProvider("AI_GATEWAY", `${address}/v1`, null, "m", 5_000),
       new OpenAICompatibleProvider("OPENAI", `${address}/v1`, "sk-test", "m", 5_000),
       new AnthropicProvider(address, "sk-ant-test", "m", 5_000),
-      new OllamaProvider(address, "m", 5_000),
     ];
     for (const provider of providers) expect(await provider.complete(ask), provider.kind).toBe("OK");
   });
 
   it("still says the model took too long when the provider's own timeout runs out first", async () => {
     delay = 1_500;
-    const failure = await new OpenAICompatibleProvider("LOCAL", `${address}/v1`, null, "m", 300).complete(ask).catch((reason: unknown) => reason);
+    const failure = await new OpenAICompatibleProvider("AI_GATEWAY", `${address}/v1`, null, "m", 300).complete(ask).catch((reason: unknown) => reason);
     expect(failure).toBeInstanceOf(AiError);
     expect((failure as AiError).kind).toBe("timeout");
   });

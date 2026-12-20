@@ -6,7 +6,7 @@ import { connectAi } from "./actions";
 import { AiStep } from "./ai-step";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("./actions", () => ({ connectAi: vi.fn(), findLocalAi: vi.fn() }));
+vi.mock("./actions", () => ({ connectAi: vi.fn() }));
 vi.mock("../../(app)/settings/actions", () => ({ saveAiProvider: vi.fn() }));
 vi.mock("@/components/toast", () => ({ toastResult: (result: unknown) => result }));
 

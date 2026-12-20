@@ -16,14 +16,14 @@ const noEnv = {} as Parameters<typeof resolveAiConfig>[1];
 const nothingSaved = { provider: null, baseUrl: null, model: null, apiKeyEnc: null };
 
 describe("resolveAiConfig", () => {
-  it("defaults to a local model on the standard Ollama address", () => {
+  it("defaults to Vercel AI Gateway at its address, with a default model", () => {
     expect(resolveAiConfig(null, noEnv)).toEqual({
-      provider: "LOCAL",
-      baseUrl: "http://localhost:11434",
-      model: null,
+      provider: "AI_GATEWAY",
+      baseUrl: "https://ai-gateway.vercel.sh/v1",
+      model: "anthropic/claude-sonnet-5-5",
       apiKey: null,
       apiKeyProblem: null,
-      timeoutMs: 300_000,
+      timeoutMs: 120_000,
     });
   });
 
@@ -45,7 +45,7 @@ describe("resolveAiConfig", () => {
   it("takes a timeout saved in Settings before DOSSIER_AI_TIMEOUT_SECONDS and the provider's own, for any provider (public issue 118)", () => {
     const env = { DOSSIER_AI_PROVIDER: "anthropic", DOSSIER_AI_TIMEOUT_SECONDS: 90 } as Parameters<typeof resolveAiConfig>[1];
     expect(resolveAiConfig({ ...nothingSaved, aiTimeoutSeconds: 900 }, env).timeoutMs).toBe(900_000);
-    expect(resolveAiConfig({ ...nothingSaved, provider: "LMSTUDIO", aiTimeoutSeconds: 1_200 }, noEnv).timeoutMs).toBe(1_200_000);
+    expect(resolveAiConfig({ ...nothingSaved, provider: "OPENAI", aiTimeoutSeconds: 1_200 }, noEnv).timeoutMs).toBe(1_200_000);
     expect(resolveAiConfig({ ...nothingSaved, aiTimeoutSeconds: null }, env).timeoutMs).toBe(90_000);
   });
 
@@ -59,18 +59,19 @@ describe("resolveAiConfig", () => {
     });
   });
 
-  it("finds LM Studio on the Docker host, as patient as a local model", () => {
-    expect(resolveAiConfig(nothingSaved, { DOSSIER_AI_PROVIDER: "lmstudio" })).toMatchObject({
-      provider: "LMSTUDIO",
-      baseUrl: "http://host.docker.internal:1234",
-      model: null,
-      timeoutMs: 300_000,
+  it("knows AI Gateway's address, and takes the key from the environment", () => {
+    expect(resolveAiConfig(nothingSaved, { DOSSIER_AI_PROVIDER: "ai-gateway", DOSSIER_AI_KEY: "gw-env" })).toMatchObject({
+      provider: "AI_GATEWAY",
+      baseUrl: "https://ai-gateway.vercel.sh/v1",
+      model: "anthropic/claude-sonnet-5-5",
+      apiKey: "gw-env",
+      timeoutMs: 120_000,
     });
   });
 
   it("prefers what's saved in Settings, with its own key", () => {
     const saved = { provider: "OPENAI" as const, baseUrl: "https://llm.example/v1", model: "gpt-x", apiKeyEnc: encryptApiKey("sk-saved") };
-    const config = resolveAiConfig(saved, { DOSSIER_AI_PROVIDER: "local", DOSSIER_AI_URL: "http://ollama:11434", DOSSIER_AI_KEY: "sk-env" });
+    const config = resolveAiConfig(saved, { DOSSIER_AI_PROVIDER: "ai-gateway", DOSSIER_AI_URL: "https://ai-gateway.vercel.sh/v1", DOSSIER_AI_KEY: "sk-env" });
     expect(config).toMatchObject({ provider: "OPENAI", baseUrl: "https://llm.example/v1", model: "gpt-x", apiKey: "sk-saved", timeoutMs: 120_000 });
   });
 
@@ -99,7 +100,7 @@ describe("resolveAiConfig", () => {
 
 describe("a model of its own for a purpose: scoring (E37-6, public issue 170)", () => {
   const off = { scoringProvider: null, scoringBaseUrl: null, scoringModel: null, scoringApiKeyEnc: null };
-  const main = { provider: "LOCAL" as const, baseUrl: "http://localhost:11434", model: "qwen", apiKey: "sk-main-env", apiKeyProblem: null, timeoutMs: 90_000 };
+  const main = { provider: "OPENAI" as const, baseUrl: "https://llm.example/v1", model: "qwen", apiKey: "sk-main-env", apiKeyProblem: null, timeoutMs: 90_000 };
 
   it("is the main provider's until a scoring provider is saved", () => {
     expect(resolveAiConfigFor("scoring", off, main)).toBe(main);
@@ -116,6 +117,17 @@ describe("a model of its own for a purpose: scoring (E37-6, public issue 170)", 
     });
     const own = { scoringProvider: "OPENAI" as const, scoringBaseUrl: "https://llm.example/v1", scoringModel: "m", scoringApiKeyEnc: encryptSecret(SCORING_AI_KEY, "sk-score") };
     expect(resolveAiConfigFor("scoring", own, main)).toMatchObject({ baseUrl: "https://llm.example/v1", model: "m", apiKey: "sk-score" });
+  });
+
+  it("can be AI Gateway, with its address and a model from the gateway's list", () => {
+    expect(resolveAiConfigFor("scoring", { ...off, scoringProvider: "AI_GATEWAY", scoringModel: "openai/gpt-5-mini" }, main)).toEqual({
+      provider: "AI_GATEWAY",
+      baseUrl: "https://ai-gateway.vercel.sh/v1",
+      model: "openai/gpt-5-mini",
+      apiKey: null,
+      apiKeyProblem: null,
+      timeoutMs: 90_000,
+    });
   });
 
   it("reports a key it can't read, and never lends the main provider's key", () => {
@@ -142,13 +154,13 @@ describe("the purposes a model of its own can be set for (E37-6)", () => {
 
 describe("loadAiConfigFor and loadAiSettingsViewFor", () => {
   it("fall back to the main provider while the override is off", async () => {
-    saved.settings = { provider: "LOCAL", baseUrl: null, model: "qwen", apiKeyEnc: null, scoringProvider: null };
-    expect(await loadAiConfigFor("scoring")).toMatchObject({ provider: "LOCAL", model: "qwen" });
+    saved.settings = { provider: "AI_GATEWAY", baseUrl: null, model: "qwen", apiKeyEnc: null, scoringProvider: null };
+    expect(await loadAiConfigFor("scoring")).toMatchObject({ provider: "AI_GATEWAY", model: "qwen" });
     expect(await loadAiSettingsViewFor("scoring")).toBeNull();
   });
 
   it("use the override, with the main timeout, and show its key state without the key", async () => {
-    saved.settings = { provider: "LOCAL", baseUrl: null, model: "qwen", apiKeyEnc: null, aiTimeoutSeconds: 900, scoringProvider: "OPENAI", scoringBaseUrl: "https://llm.example/v1", scoringModel: "m", scoringApiKeyEnc: encryptSecret(SCORING_AI_KEY, "sk-score-1234") };
+    saved.settings = { provider: "AI_GATEWAY", baseUrl: null, model: "qwen", apiKeyEnc: null, aiTimeoutSeconds: 900, scoringProvider: "OPENAI", scoringBaseUrl: "https://llm.example/v1", scoringModel: "m", scoringApiKeyEnc: encryptSecret(SCORING_AI_KEY, "sk-score-1234") };
     expect(await loadAiConfigFor("scoring")).toMatchObject({ provider: "OPENAI", model: "m", apiKey: "sk-score-1234", timeoutMs: 900_000 });
     expect(await loadAiSettingsViewFor("scoring")).toEqual({
       provider: "OPENAI",
@@ -172,7 +184,7 @@ describe("Thinking: Automatic or Off (E37-7)", () => {
   });
 
   it("is the same for a purpose's own provider, as the timeout is", () => {
-    const main = { provider: "LOCAL" as const, baseUrl: "http://localhost:11434", model: "qwen", apiKey: null, apiKeyProblem: null, timeoutMs: 90_000, thinking: "off" as const };
+    const main = { provider: "AI_GATEWAY" as const, baseUrl: "https://ai-gateway.vercel.sh/v1", model: "qwen", apiKey: null, apiKeyProblem: null, timeoutMs: 90_000, thinking: "off" as const };
     const scoring = { scoringProvider: "OPENAI" as const, scoringBaseUrl: "https://llm.example/v1", scoringModel: "m", scoringApiKeyEnc: null };
     expect(resolveAiConfigFor("scoring", scoring, main)).toMatchObject({ provider: "OPENAI", thinking: "off" });
     expect(resolveAiConfigFor("scoring", scoring, { ...main, thinking: undefined })).not.toHaveProperty("thinking");
@@ -182,11 +194,10 @@ describe("Thinking: Automatic or Off (E37-7)", () => {
 describe("createProvider", () => {
   it("picks the implementation for the provider", () => {
     const base = { baseUrl: "http://x", model: "m", apiKey: "k", apiKeyProblem: null, timeoutMs: 1000 };
-    expect(createProvider({ ...base, provider: "LOCAL" }).kind).toBe("LOCAL");
+    expect(createProvider({ ...base, provider: "AI_GATEWAY" }).kind).toBe("AI_GATEWAY");
     expect(createProvider({ ...base, provider: "OPENAI" }).kind).toBe("OPENAI");
     expect(createProvider({ ...base, provider: "ANTHROPIC" }).kind).toBe("ANTHROPIC");
     expect(createProvider({ ...base, provider: "MISTRAL" }).kind).toBe("MISTRAL");
-    expect(createProvider({ ...base, provider: "LMSTUDIO" }).kind).toBe("LMSTUDIO");
   });
 });
 
@@ -198,8 +209,10 @@ describe("isAiUsable (#221)", () => {
 
   it("needs a provider with its model", async () => {
     expect(await usable({})).toBe(false);
-    expect(await usable({ provider: "LOCAL" })).toBe(false);
-    expect(await usable({ provider: "LOCAL", model: "qwen2.5:7b" })).toBe(true);
+    expect(await usable({ provider: "AI_GATEWAY" })).toBe(false);
+    // Hosted, so it needs its key even with a model (ADR-0005).
+    expect(await usable({ provider: "AI_GATEWAY", model: "anthropic/claude-sonnet-5-5" })).toBe(false);
+    expect(await usable({ provider: "AI_GATEWAY", model: "anthropic/claude-sonnet-5-5", apiKeyEnc: encryptApiKey("gw-key") })).toBe(true);
     // An OpenAI-compatible server may need no key.
     expect(await usable({ provider: "OPENAI", baseUrl: "http://llm.lan/v1", model: "gpt-x" })).toBe(true);
   });
@@ -217,7 +230,7 @@ describe("sameServer", () => {
     expect(sameServer("OPENAI", "", "https://api.openai.com/v1")).toBe(true);
     expect(sameServer("OPENAI", "https://openrouter.ai/api/v1", "https://openrouter.ai.example/api/v1")).toBe(false);
     expect(sameServer("OPENAI", "https://openrouter.ai", "http://openrouter.ai")).toBe(false);
-    expect(sameServer("LMSTUDIO", "http://localhost:1234", "http://host.docker.internal:1234")).toBe(false);
+    expect(sameServer("AI_GATEWAY", "https://ai-gateway.vercel.sh/v1", "https://ai-gateway.vercel.sh.example/v1")).toBe(false);
     expect(sameServer("OPENAI", "https://", "https://")).toBe(false);
   });
 });

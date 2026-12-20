@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getJob, isFinished, subscribeJob, type JobView } from "@/lib/jobs/runner";
 import { route } from "@/lib/route";
 
-/** Keeps proxies from closing a quiet stream while a local model thinks. */
+/** Keeps proxies from closing a quiet stream while a model thinks. */
 const HEARTBEAT_MS = 15_000;
 
 /**

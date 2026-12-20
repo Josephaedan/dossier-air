@@ -2,38 +2,26 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { AnthropicProvider } from "./providers/anthropic";
-import { LmStudioProvider } from "./providers/lmstudio";
-import { LocalProvider } from "./providers/local";
 import { MistralProvider } from "./providers/mistral";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible";
 import type { AIProvider } from "./provider";
 import { extractProfile } from "./tasks";
-import { liveAnthropic, liveLmStudio, liveMistral } from "./test-live";
+import { liveAiGateway, liveAnthropic, liveMistral } from "./test-live";
 
 // Checks against real models, skipped unless asked for:
 //
-//   docker compose up -d ollama   # with qwen2.5:3b pulled (see compose.yml)
-//   AI_LIVE=ollama yarn vitest run src/lib/ai/providers.live.test.ts
+//   AI_LIVE=ai-gateway yarn vitest run src/lib/ai/providers.live.test.ts
 //   AI_LIVE=anthropic yarn vitest run src/lib/ai/providers.live.test.ts
 //   AI_LIVE=mistral yarn vitest run src/lib/ai/providers.live.test.ts
 //
-// Anthropic's and Mistral's keys are DOSSIER_AI_KEY when that's set, or else
-// the one saved in Settings → AI provider with that provider chosen.
-// DOSSIER_AI_MODEL goes with DOSSIER_AI_KEY; Anthropic's checks use
-// claude-haiku-4-5 when no model is given.
+// Each key is DOSSIER_AI_KEY when that's set, or else the one saved in
+// Settings → AI provider with that provider chosen. DOSSIER_AI_MODEL goes with
+// DOSSIER_AI_KEY; without a model, Anthropic's checks use claude-haiku-4-5 and
+// AI Gateway's use anthropic/claude-haiku-5-5.
 //
-//   AI_LIVE=lmstudio yarn vitest run src/lib/ai/providers.live.test.ts
-//
-// LM Studio's model is DOSSIER_AI_MODEL (at DOSSIER_AI_URL, by default on the
-// Docker host), or else the one saved in Settings with LM Studio chosen.
-// A model that isn't loaded gets loaded, and stays loaded until ejected.
-//
-// AI_LIVE takes a comma-separated list. OLLAMA_URL and OLLAMA_MODEL override
-// the defaults below.
+// AI_LIVE takes a comma-separated list.
 
 const live = new Set((process.env.AI_LIVE ?? "").split(",").map((name) => name.trim()));
-const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://ollama:11434";
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL ?? "qwen2.5:3b";
 
 const Posting = z.object({
   company: z.string(),
@@ -90,15 +78,6 @@ function checks(name: string, make: () => AIProvider, model: string) {
   });
 }
 
-describe.runIf(live.has("ollama"))("live: Ollama", () => {
-  checks("native API", () => new LocalProvider(OLLAMA_URL, OLLAMA_MODEL, 300_000), OLLAMA_MODEL);
-  checks("OpenAI-compatible /v1", () => new OpenAICompatibleProvider("OPENAI", `${OLLAMA_URL}/v1`, null, OLLAMA_MODEL, 300_000), OLLAMA_MODEL);
-
-  it("names a model that isn't installed", async () => {
-    await expect(new LocalProvider(OLLAMA_URL, "no-such-model:1b", 60_000).test()).rejects.toMatchObject({ kind: "model" });
-  });
-});
-
 const anthropic = live.has("anthropic") ? await liveAnthropic() : null;
 
 describe.runIf(anthropic)("live: Anthropic", () => {
@@ -144,14 +123,14 @@ describe.runIf(mistral)("live: Mistral", () => {
   });
 });
 
-const lmStudio = live.has("lmstudio") ? await liveLmStudio() : null;
+const gateway = live.has("ai-gateway") ? await liveAiGateway() : null;
 
-describe.runIf(lmStudio)("live: LM Studio", () => {
-  const { url, key, model } = lmStudio ?? { url: "", key: null, model: "" };
-  const make = (name = model) => new LmStudioProvider(url, key, name, 300_000);
+describe.runIf(gateway)("live: Vercel AI Gateway", () => {
+  const { key, model } = gateway ?? { key: "", model: "" };
+  const make = (name = model) => new OpenAICompatibleProvider("AI_GATEWAY", "https://ai-gateway.vercel.sh/v1", key, name, 300_000);
   checks("OpenAI-compatible endpoint", () => make(), model);
 
-  it("answers a reading task in plain JSON, with thinking off", async () => {
+  it("answers a reading task in plain JSON", async () => {
     const result = await make().complete({
       task: "extract-posting",
       system: "Extract the job details from the posting.",
@@ -165,9 +144,5 @@ describe.runIf(lmStudio)("live: LM Studio", () => {
 
   it("refuses a model it doesn't have", async () => {
     await expect(make("no-such-model").test()).rejects.toMatchObject({ kind: "model" });
-  });
-
-  it("is found by Local model too", async () => {
-    expect(await new LocalProvider(url, model, 300_000).test()).toMatchObject({ model });
   });
 });

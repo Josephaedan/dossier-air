@@ -98,7 +98,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
   const [thinking, setThinking] = useState<Thinking>(initial.thinking ?? "auto");
   const option = providerOption(provider);
   // What an empty Timeout means: the environment's, or the card's own.
-  const fallbackTimeout = initial.envTimeoutSeconds ?? defaultTimeoutSeconds(provider);
+  const fallbackTimeout = initial.envTimeoutSeconds ?? defaultTimeoutSeconds();
 
   const reloadModels = () => {
     setModelList({ loading: true });
@@ -212,7 +212,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
     <>
       {!scoring && (
         <SettingsSectionIntro title="AI provider">
-          The model that reads postings and writes your documents. A local one keeps everything on your hardware.
+          The model that reads postings and writes your documents. Hosted models only: Vercel AI Gateway by default, or your own key.
         </SettingsSectionIntro>
       )}
 
@@ -312,7 +312,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
           )}
         </div>
 
-        {option.apiKey ? (
+        {(
           (keyState === "set" || keyState === "env") && !replacingKey ? (
             // ST4: the saved key's last four characters, and Replace to type a new one.
             <div role="group" aria-labelledby={`${prefix}ai-key-label`} className="flex flex-col gap-[7px]">
@@ -380,11 +380,6 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
               )}
             </div>
           )
-        ) : (
-          <div className="flex flex-col gap-[7px]">
-            <span className="text-label text-muted">API key</span>
-            <p className="py-[11px] text-sm text-muted">Not needed for a local model</p>
-          </div>
         )}
 
         {/* Thinking (E37-7, public issue 181), where Dossier can't tell the server's own way of switching it off. Shared, like the timeout. */}
@@ -419,7 +414,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
                 ? undefined
                 : initial.envTimeoutSeconds !== null
                   ? `How long one request may take before Dossier gives up. Empty uses ${fallbackTimeout}, from DOSSIER_AI_TIMEOUT_SECONDS.`
-                  : `How long one request may take before Dossier gives up. Empty uses ${fallbackTimeout}, the default for ${option.local ? "a model on your own hardware" : "a hosted model"}.`
+                  : `How long one request may take before Dossier gives up. Empty uses ${fallbackTimeout}, the default for a hosted model.`
             }
             onChange={(event) => setTimeoutInput(event.target.value)}
             onBlur={() => void saveTimeout()}
@@ -442,7 +437,7 @@ export function AiProviderSection({ initial, scoring }: { initial: AiSettingsVie
 
 /**
  * Under the main provider (#170): a switch for a different model that only
- * scores. Turning it on starts from the local model's defaults, saved at
+ * scores. Turning it on starts from Vercel AI Gateway's defaults, saved at
  * once, since the form below saves on its own from there.
  */
 export function ScoringProviderSwitch({ initial }: { initial: AiSettingsView | null }) {
@@ -450,7 +445,7 @@ export function ScoringProviderSwitch({ initial }: { initial: AiSettingsView | n
   const [view, setView] = useState(initial);
 
   const toggle = async (on: boolean) => {
-    const start = providerOption("LOCAL");
+    const start = providerOption("AI_GATEWAY");
     const fresh = { provider: start.value, baseUrl: start.defaultUrl, model: start.defaultModel };
     const result = toastResult(await track(saveScoringAiProvider(on ? fresh : { provider: null, baseUrl: "", model: "" })));
     if (!result.ok) return;

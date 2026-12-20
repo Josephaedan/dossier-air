@@ -4,9 +4,8 @@ import { describe, expect, it } from "vitest";
 import { AiDataFlows, publishAiChoice, whereItRuns } from "./ai-data-flows";
 
 describe("whereItRuns (ST3)", () => {
-  it("puts local providers on this computer, an OpenAI-compatible server by its address, and the rest hosted", () => {
-    expect(whereItRuns("LOCAL", "http://ollama:11434")).toBe("computer");
-    expect(whereItRuns("LMSTUDIO", "http://host.docker.internal:1234")).toBe("computer");
+  it("puts an OpenAI-compatible server by its address, on this computer or the network, and every other provider hosted (ADR-0005)", () => {
+    expect(whereItRuns("AI_GATEWAY", "https://ai-gateway.vercel.sh/v1")).toBe("hosted");
     expect(whereItRuns("OPENAI", "http://localhost:8080/v1")).toBe("computer");
     expect(whereItRuns("OPENAI", "http://10.0.0.5:8080/v1")).toBe("network");
     expect(whereItRuns("OPENAI", "https://api.openai.com/v1")).toBe("hosted");
@@ -29,8 +28,8 @@ describe("AiDataFlows (E34-4)", () => {
     ]);
     expect(within(column).getByRole("link", { name: /Read the privacy page/ })).toHaveAttribute("href", "https://github.com/AienTech/dossier/blob/main/PRIVACY.md");
 
-    act(() => publishAiChoice({ provider: "LOCAL", baseUrl: "http://ollama:11434" }));
-    expect(column).toHaveTextContent(/^Where your data goesNothing leaves this computer\. With Local model chosen/);
+    act(() => publishAiChoice({ provider: "OPENAI", baseUrl: "http://localhost:8080/v1" }));
+    expect(column).toHaveTextContent(/^Where your data goesNothing leaves this computer\. With OpenAI-compatible chosen/);
     expect(within(column).getAllByRole("listitem").every((item) => item.textContent?.includes("stays here"))).toBe(true);
   });
 });

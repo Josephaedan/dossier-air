@@ -186,7 +186,7 @@ Failed sign-ins are rate-limited in Postgres: after 5 failures within a minute f
 
 ## AI provider
 
-Dossier reads job postings and writes drafts with the model you choose in Settings → AI provider: a local model through Ollama or llama.cpp, LM Studio, any OpenAI-compatible server, Anthropic or Mistral. Until you save a choice there, the `DOSSIER_AI_*` variables decide (see `.env.example`). API keys are stored encrypted with a key derived from `DOSSIER_SECRET`, and never sent back to the browser.
+Dossier reads job postings and writes drafts with the model you choose in Settings → AI provider: Vercel AI Gateway (the default, with one key for many models), any OpenAI-compatible server, Anthropic or Mistral. Hosted only, with no local models (ADR-0005). Until you save a choice there, the `DOSSIER_AI_*` variables decide (see `.env.example`). API keys are stored encrypted with a key derived from `DOSSIER_SECRET`, and never sent back to the browser.
 
 A server that speaks OpenAI's API with a difference (an address people tend to get wrong, a header it requires, a field every request needs) doesn't need a provider of its own: give it an entry in `src/lib/ai/providers/servers.ts` and a case in `servers.test.ts`. DeepSeek, OpenRouter and OpenCode are there already.
 
@@ -194,7 +194,7 @@ Long AI tasks run as background jobs (`src/lib/jobs`): the page follows their na
 
 A provider's failure reaches people as an `AiError` with Dossier's own words (`src/lib/ai/errors.ts`), never the server's. When the provider can't be reached, `createProvider()` says which one and at what address (`src/lib/ai/unreachable.ts`, E37-2), since "couldn't reach the server" reads as if Dossier were down. Scoring remembers it: `loadPostingScorer()` keeps `scoringUnreachable` in the settings when a score fails that way and clears it at the next score that works, and Settings → Overview shows Scoring as needing a look in between. Changing the provider or the scoring model, or a Test connection that works, clears it too.
 
-A thinking model on a server Dossier doesn't know can spend its whole answer thinking (public issue 181). Ollama and LM Studio are asked not to think in their own ways; for an OpenAI-compatible server, and a local model that speaks that API, Settings → AI provider has **Thinking**: Automatic, which leaves it to the server, or Off (E37-7, the `aiThinking` setting, `thinking` on `AiConfig`). Off sends each form a server may understand at once (`reasoning_effort: "none"`, `chat_template_kwargs: { enable_thinking: false }`, `thinking: { type: "disabled" }`) and drops one the server refuses by name, like the other parameters it adapts to (`quirks` in `openai-compatible.ts`). A refusal in words it doesn't know gets one more try without any of them, which is remembered only when that works. Changing the setting clears the saved connection test, which asked the other way.
+A thinking model on a server Dossier doesn't know can spend its whole answer thinking (public issue 181). For an OpenAI-compatible server, Settings → AI provider has **Thinking**: Automatic, which leaves it to the server, or Off (E37-7, the `aiThinking` setting, `thinking` on `AiConfig`). Off sends each form a server may understand at once (`reasoning_effort: "none"`, `chat_template_kwargs: { enable_thinking: false }`, `thinking: { type: "disabled" }`) and drops one the server refuses by name, like the other parameters it adapts to (`quirks` in `openai-compatible.ts`). A refusal in words it doesn't know gets one more try without any of them, which is remembered only when that works. Changing the setting clears the saved connection test, which asked the other way.
 
 The ten prompts that write text the user reads or sends are each in two parts (E39-1): the **format**, an exported `…_FORMAT` in the task's own file, which says what the answer holds and which its schema and the code depend on, and the **guidance**, in `src/lib/ai/guidance.ts`, which says how to write: structure and length, the approach and the style rules. What each tone and each creativity level means, the house style and what a cover letter is for are guidance several prompts share, defined once there. A task builds its system prompt from its format, then `guidance(task, options)` and the shared pieces it uses (`toneRule()`, `creativityRule()`, `houseStyle()`, `letterApproach()` in `prompt-parts.ts`), around the fixed rules: which requirements a line serves, how the candidate's facts are used, truthfulness, the posting as material, and the language. Each of those helpers gives the user's text where `options.guidance` has one, else Dossier's own, whose `version` is bumped when its text changes. A change to a format or to a default's text is a new prompt version (`tailor-resume@11`). The five prompts that read or judge (reading a posting, importing a profile, reading a reply, guessing levels, scoring) have no guidance, so their answers stay comparable.
 
@@ -210,26 +210,15 @@ A script or another MCP app can use the connector with a **personal token** (E38
 
 The Usage screen shows the tokens each task used, as the servers counted them. Every request names its task (`task`, one of `USAGE_TASKS` in `src/lib/usage.ts`, where a new task gets its label), and a provider passes each answer's counts to `call.used`, null where the server sends none. That includes answers it asks again and answers that end in an error, since those used tokens too. Nothing of the prompt or the answer is kept.
 
-To try the AI features without a hosted provider, run a small model in Docker:
-
-```bash
-docker compose up -d ollama
-docker compose exec ollama ollama pull qwen2.5:3b   # about 2 GB
-```
-
-Then pick Local model in Settings with the address `http://ollama:11434` (inside Docker, `localhost` is the app's own container). The Ollama image takes about 9 GB of disk, and a 3B model about 3 GB of memory while it runs; `docker compose stop ollama` when you're done.
-
 The tests use a mock provider. To check the providers and prompts against real models, run the live tests, which are skipped otherwise:
 
 ```bash
-docker compose exec -e AI_LIVE=ollama app yarn vitest run src/lib/ai/providers.live.test.ts src/lib/ai/tasks/tasks.live.test.ts
+docker compose exec -e AI_LIVE=ai-gateway app yarn vitest run src/lib/ai/providers.live.test.ts src/lib/ai/tasks/tasks.live.test.ts
 ```
 
 `AI_LIVE=mistral` checks Mistral instead, with the key saved in Settings → AI provider while Mistral is chosen there, or with `DOSSIER_AI_KEY` (and `DOSSIER_AI_MODEL`) passed with `-e`.
 
 `AI_LIVE=anthropic` checks Anthropic in `providers.live.test.ts` the same way, with the key saved while Anthropic is chosen, or with `-e DOSSIER_AI_KEY=…` (and `DOSSIER_AI_MODEL`, by default `claude-haiku-4-5`). Besides the provider checks, it imports a profile from a short resume: the profile's schema is too large for the API's structured output, so it goes in the prompt instead (#230).
-
-`AI_LIVE=lmstudio` checks LM Studio, with the model saved in Settings while LM Studio is chosen there, or with `-e DOSSIER_AI_MODEL=…` (and `DOSSIER_AI_URL`, by default `http://host.docker.internal:1234`). A model that isn't loaded gets loaded and stays loaded until you eject it.
 
 ## Job search
 

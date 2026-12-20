@@ -75,7 +75,7 @@ describe("settingsStatus (E34-1)", () => {
   });
 
   it("doesn't say Scoring is on after its model couldn't be reached, until a score works again (E37-2)", () => {
-    const message = "Couldn't reach your Local model at http://localhost:11434. Check that Ollama or llama.cpp is running there, or pick another provider in Settings → AI provider.";
+    const message = "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.";
     const status = settingsStatus({ ...healthy, scoring: { ...healthy.scoring, unreachable: { at: daysAgo(1), message } } });
     expect(status.scoring).toMatchObject({ tone: "look", state: "Your AI model", meta: message, note: "Couldn't reach it", problem: { summary: "scoring couldn't reach its model", fix: "See scoring" } });
     expect(problemsBanner(status)).not.toBeNull();

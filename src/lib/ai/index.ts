@@ -5,11 +5,8 @@ import { recordUsage } from "@/lib/usage-data";
 
 import { loadAiConfig, type AiConfig } from "./config";
 import { AiError } from "./errors";
-import { providerOption } from "./provider-options";
 import type { AIProvider } from "./provider";
 import { AnthropicProvider } from "./providers/anthropic";
-import { LocalProvider } from "./providers/local";
-import { LmStudioProvider } from "./providers/lmstudio";
 import { MistralProvider } from "./providers/mistral";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible";
 import { namedWhenUnreachable } from "./unreachable";
@@ -28,18 +25,16 @@ export function createProvider(config: AiConfig): AIProvider {
 
 function providerFor(config: AiConfig): AIProvider {
   const { provider, baseUrl, model, apiKey, apiKeyProblem, timeoutMs, thinking } = config;
-  if (apiKeyProblem && providerOption(provider).apiKey) throw AiError.config(apiKeyProblem);
+  if (apiKeyProblem) throw AiError.config(apiKeyProblem);
   switch (provider) {
-    case AiProvider.LOCAL:
-      return new LocalProvider(baseUrl, model, timeoutMs, recordUsage, thinking);
+    case AiProvider.AI_GATEWAY:
+      return new OpenAICompatibleProvider("AI_GATEWAY", baseUrl, apiKey, model, timeoutMs, recordUsage);
     case AiProvider.OPENAI:
       return new OpenAICompatibleProvider("OPENAI", baseUrl, apiKey, model, timeoutMs, recordUsage, thinking);
     case AiProvider.ANTHROPIC:
       return new AnthropicProvider(baseUrl, apiKey, model, timeoutMs, recordUsage);
     case AiProvider.MISTRAL:
       return new MistralProvider(baseUrl, apiKey, model, timeoutMs, recordUsage);
-    case AiProvider.LMSTUDIO:
-      return new LmStudioProvider(baseUrl, apiKey, model, timeoutMs, recordUsage);
   }
 }
 

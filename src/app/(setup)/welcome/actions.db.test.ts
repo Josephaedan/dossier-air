@@ -1,13 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { decryptApiKey, encryptApiKey } from "@/lib/ai/api-key";
+import { decryptApiKey } from "@/lib/ai/api-key";
 import type { AiConfig } from "@/lib/ai/config";
 import { AiError } from "@/lib/ai/errors";
 import { MockProvider } from "@/lib/ai/providers/mock";
 import { loadSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
-import { connectAi, findLocalAi, saveSetupGuide } from "./actions";
+import { connectAi, saveSetupGuide } from "./actions";
 
 // The actions run against the test database, signed in.
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
@@ -71,46 +71,6 @@ describe("the setup guide's AI step (E21-2)", () => {
   it("says when the account has none of the guide's models", async () => {
     ai.make = (config) => new MockProvider({ model: config.model, models: ["something-else"] });
     expect(await connectAi({ choice: "mistral", key: "k" })).toMatchObject({ ok: true, data: { connected: false, kind: "model" } });
-  });
-
-  it("finds a local model where it answers, and keeps the model chosen before", async () => {
-    ai.make = (config) => {
-      if (config.baseUrl !== "http://host.docker.internal:1234") throw AiError.of("unreachable", "ECONNREFUSED");
-      return new MockProvider({ model: null, models: ["qwen2.5-7b-instruct", "llama-3.1-8b"] });
-    };
-    expect(await findLocalAi({ choice: "lmstudio" })).toMatchObject({
-      ok: true,
-      data: { found: true, baseUrl: "http://host.docker.internal:1234", model: "qwen2.5-7b-instruct" },
-    });
-    expect(await loadSettings()).toMatchObject({ provider: "LMSTUDIO", baseUrl: "http://host.docker.internal:1234", model: "qwen2.5-7b-instruct" });
-
-    await prisma().setting.update({ where: { key: "model" }, data: { value: "llama-3.1-8b" } });
-    expect(await findLocalAi({ choice: "lmstudio" })).toMatchObject({ ok: true, data: { model: "llama-3.1-8b" } });
-  });
-
-  it("keeps LM Studio's token only on the server it was saved for", async () => {
-    ai.make = (config) => {
-      if (config.baseUrl !== "http://localhost:1234") throw AiError.of("unreachable", "ECONNREFUSED");
-      return new MockProvider({ model: null, models: ["qwen2.5-7b-instruct"] });
-    };
-    await prisma().setting.createMany({
-      data: [
-        { key: "provider", value: "LMSTUDIO" },
-        { key: "baseUrl", value: "http://192.168.1.20:1234" },
-        { key: "apiKeyEnc", value: encryptApiKey("lm-token") },
-      ],
-    });
-    await findLocalAi({ choice: "lmstudio" });
-    expect(await loadSettings()).toMatchObject({ provider: "LMSTUDIO", baseUrl: "http://localhost:1234", apiKeyEnc: null });
-  });
-
-  it("says when it can't find one", async () => {
-    ai.make = () => {
-      throw AiError.of("unreachable", "ECONNREFUSED");
-    };
-    expect(await findLocalAi({ choice: "ollama" })).toEqual({ ok: true, data: { found: false } });
-    expect(ai.configs.map((config) => config.baseUrl)).toEqual(["http://localhost:11434", "http://host.docker.internal:11434", "http://ollama:11434"]);
-    expect((await loadSettings()).provider).toBeNull();
   });
 
   it("remembers the step, and finishes on Done", async () => {

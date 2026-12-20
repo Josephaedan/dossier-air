@@ -5,7 +5,6 @@ import { AiError } from "./errors";
 import { extractJson, validateJson, type AIProvider } from "./provider";
 import { AnthropicProvider } from "./providers/anthropic";
 import { MockProvider } from "./providers/mock";
-import { OllamaProvider } from "./providers/ollama";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible";
 import { json, stubFetch, type FakeRequest } from "./test-http";
 
@@ -59,12 +58,6 @@ type Harness = {
 };
 
 const harnesses: Harness[] = [
-  {
-    name: "Ollama",
-    make: () => new OllamaProvider("http://ollama:11434", "qwen2.5:3b", 60_000),
-    respond: (content, cutOff) => json({ model: "qwen2.5:3b", message: { role: "assistant", content }, done: true, done_reason: cutOff ? "length" : "stop" }),
-    conversation: (request) => (request.body as { messages: unknown[] }).messages,
-  },
   {
     name: "OpenAI-compatible",
     make: () => new OpenAICompatibleProvider("OPENAI", `https://llm-${Math.random()}.example/v1`, "sk", "gpt-x", 60_000),

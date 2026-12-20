@@ -10,7 +10,7 @@ const SECRET_MIN_LENGTH = 32;
 const GENERATE_SECRET = "for example the output of `openssl rand -base64 32`";
 const HASH_PASSWORD = "Make one with `yarn hash-password`";
 
-const AI_PROVIDERS = ["local", "openai", "anthropic", "mistral", "lmstudio"] as const;
+const AI_PROVIDERS = ["ai-gateway", "openai", "anthropic", "mistral"] as const;
 const JOB_SOURCE_NAMES = ["jsearch", "adzuna", "freehire", "off"] as const;
 const SCORER_NAMES = ["ai", "jev", "openai-decisions", "openrouter"] as const;
 

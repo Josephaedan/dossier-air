@@ -5,9 +5,9 @@ import { z } from "zod";
 import { action, ActionError } from "@/lib/action";
 import { AiError, createProvider } from "@/lib/ai";
 import { applyApiKeyChange } from "@/lib/ai/api-key";
-import { loadAiConfig, sameServer } from "@/lib/ai/config";
+import { loadAiConfig } from "@/lib/ai/config";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
-import { AI_CHOICES, aiChoice, LOCAL_ADDRESSES, pickModel, type AiChoiceId } from "@/lib/setup/ai-choices";
+import { AI_CHOICES, aiChoice, pickModel, type AiChoiceId } from "@/lib/setup/ai-choices";
 import { SETUP_STEPS } from "@/lib/setup-guide";
 
 /** Remembers the step the guide is on; Done, or leaving the guide, finishes it (E21). */
@@ -55,31 +55,4 @@ export const connectAi = action(z.object({ choice: z.enum(choiceIds), key: z.str
     if (error instanceof AiError) return { connected: false as const, kind: error.kind, message: error.message };
     throw error;
   }
-});
-
-/**
- * The AI step's Find (E21-2): looks for LM Studio or Ollama where they
- * usually answer on this computer, with Docker or without, and saves the
- * first that does, with a model it has.
- */
-export const findLocalAi = action(z.object({ choice: z.enum(["lmstudio", "ollama"]) }), async ({ choice: id }) => {
-  const choice = aiChoice(id);
-  const saved = await loadSettings();
-  for (const baseUrl of LOCAL_ADDRESSES[id]) {
-    let models: string[];
-    try {
-      models = await createProvider({ provider: choice.provider, baseUrl, model: null, apiKey: null, apiKeyProblem: null, timeoutMs: 5_000 }).listModels(
-        AbortSignal.timeout(5_000),
-      );
-    } catch (error) {
-      if (error instanceof AiError) continue;
-      throw error;
-    }
-    const same = saved.provider === choice.provider;
-    const model = same && saved.model && models.includes(saved.model) ? saved.model : (models[0] ?? null);
-    // LM Studio's token stays with the server it was saved for.
-    await saveSettings({ provider: choice.provider, baseUrl, model, apiKeyEnc: same && sameServer(choice.provider, saved.baseUrl, baseUrl) ? saved.apiKeyEnc : null });
-    return { found: true as const, baseUrl, models, model };
-  }
-  return { found: false as const };
 });

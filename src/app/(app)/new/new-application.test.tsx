@@ -256,7 +256,7 @@ describe("the reading step (E7-2)", () => {
     expect(screen.getByRole("heading", { name: "Reading the posting…" })).toBeInTheDocument();
     emit({ step: "Picking out the role, company and requirements" });
     expect(screen.getByText("Picking out the role, company and requirements").closest("li")).toHaveAttribute("aria-current", "step");
-    expect(screen.getByText("This can take a little longer on a local model.")).toBeInTheDocument();
+    expect(screen.getByText("This can take a little longer.")).toBeInTheDocument();
   });
 
   it("offers Retry and a way back with the text intact when it fails", async () => {

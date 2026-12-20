@@ -7,13 +7,11 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { toastResult } from "@/components/toast";
 import type { AiErrorKind } from "@/lib/ai/errors";
 import { AI_CHOICES, AI_PRIORITIES, aiChoice, type AiChoice, type AiChoiceId, type AiPriority } from "@/lib/setup/ai-choices";
 
-import { saveAiProvider } from "../../(app)/settings/actions";
-import { connectAi, findLocalAi } from "./actions";
+import { connectAi } from "./actions";
 import { ChoiceCards } from "./choice-cards";
 import { InstructionList } from "./instruction-list";
 
@@ -24,9 +22,7 @@ type Status =
   | { state: "idle" }
   | { state: "checking" }
   | { state: "connected"; model: string; seconds: number }
-  | { state: "failed"; kind: AiErrorKind; message: string }
-  | { state: "found"; baseUrl: string; models: string[]; model: string | null }
-  | { state: "missing" };
+  | { state: "failed"; kind: AiErrorKind; message: string };
 
 /** What to try next after a failed check, in plain words. */
 function hint(kind: AiErrorKind, choice: AiChoice): ReactNode {
@@ -56,7 +52,7 @@ function hint(kind: AiErrorKind, choice: AiChoice): ReactNode {
 /**
  * The guide's AI step (E21-2): what matters most, then one or two choices
  * for it, then that choice's steps, its key and a check that says in plain
- * words what went wrong. Local ones are found on this computer instead.
+ * words what went wrong.
  */
 export function AiStep({ current }: { current: AiStepView }) {
   const router = useRouter();
@@ -128,17 +124,9 @@ export function AiStep({ current }: { current: AiStepView }) {
 function ChoicePanel({ choice, onConnected }: { choice: AiChoice; onConnected: () => void }) {
   const [key, setKey] = useState("");
   const [status, setStatus] = useState<Status>({ state: "idle" });
-  const local = choice.key === null;
 
   const check = async () => {
     setStatus({ state: "checking" });
-    if (local) {
-      const result = toastResult(await findLocalAi({ choice: choice.id as "lmstudio" | "ollama" }));
-      if (!result.ok) return setStatus({ state: "idle" });
-      setStatus(result.data.found ? { state: "found", ...result.data } : { state: "missing" });
-      if (result.data.found && result.data.model) onConnected();
-      return;
-    }
     const result = toastResult(await connectAi({ choice: choice.id, key: key.trim() || undefined }));
     if (!result.ok) return setStatus({ state: "idle" });
     if (result.data.connected) {
@@ -150,12 +138,6 @@ function ChoicePanel({ choice, onConnected }: { choice: AiChoice; onConnected: (
     }
   };
 
-  const chooseModel = async (model: string) => {
-    if (status.state !== "found") return;
-    setStatus({ ...status, model });
-    if (toastResult(await saveAiProvider({ provider: choice.provider, baseUrl: status.baseUrl, model })).ok) onConnected();
-  };
-
   return (
     <Card className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -165,12 +147,6 @@ function ChoicePanel({ choice, onConnected }: { choice: AiChoice; onConnected: (
       <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[140px_1fr]">
         <dt className="font-medium">What it costs</dt>
         <dd className="text-pretty text-muted">{choice.cost}</dd>
-        {choice.needs && (
-          <>
-            <dt className="font-medium">Your computer</dt>
-            <dd className="text-pretty text-muted">{choice.needs}</dd>
-          </>
-        )}
         <dt className="font-medium">Your data</dt>
         <dd className="text-pretty text-muted">{choice.data}</dd>
       </dl>
@@ -183,19 +159,17 @@ function ChoicePanel({ choice, onConnected }: { choice: AiChoice; onConnected: (
           if (status.state !== "checking") void check();
         }}
       >
-        {choice.key && (
-          <Input
-            label={choice.key.label}
-            type="password"
-            autoComplete="off"
-            placeholder={choice.key.startsWith ? `Starts with ${choice.key.startsWith}` : "Paste it here"}
-            hint="Stored encrypted on your server, and never shown again."
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-          />
-        )}
+        <Input
+          label={choice.key.label}
+          type="password"
+          autoComplete="off"
+          placeholder={choice.key.startsWith ? `Starts with ${choice.key.startsWith}` : "Paste it here"}
+          hint="Stored encrypted on your server, and never shown again."
+          value={key}
+          onChange={(event) => setKey(event.target.value)}
+        />
         <Button type="submit" className="self-start" aria-disabled={status.state === "checking" || undefined}>
-          {status.state === "checking" ? (local ? "Looking…" : "Checking…") : local ? `Find ${choice.name}` : "Check it"}
+          {status.state === "checking" ? "Checking…" : "Check it"}
         </Button>
       </form>
 
@@ -211,32 +185,6 @@ function ChoicePanel({ choice, onConnected }: { choice: AiChoice; onConnected: (
             {hint(status.kind, choice) && <p>{hint(status.kind, choice)}</p>}
           </div>
         )}
-        {status.state === "missing" && (
-          <div className="flex flex-col gap-1.5 rounded-card bg-warning-surface px-4 py-3 text-warning">
-            <p className="font-medium">Dossier couldn&apos;t find {choice.name}.</p>
-            <p>
-              Check that it&apos;s running{choice.id === "lmstudio" ? ", with its server switched on in the Developer tab" : ""}, then try again. If Dossier runs on a
-              server rather than this computer, it can&apos;t reach {choice.name} here: pick another option, or see the wiki to run a model on the server.
-            </p>
-          </div>
-        )}
-        {status.state === "found" &&
-          (status.models.length === 0 ? (
-            <p className="rounded-card bg-warning-surface px-4 py-3 text-warning">
-              Found {choice.name}, but it has no models yet. Download one, then press Find again.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-3">
-              <p className="text-success">Found {choice.name}. Dossier will write with the model below.</p>
-              <Select label="Model" value={status.model ?? ""} onChange={(event) => void chooseModel(event.target.value)} className="max-w-[420px]">
-                {status.models.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          ))}
       </div>
 
       <a href={choice.help} target="_blank" rel="noopener noreferrer" className="self-start text-meta text-muted underline underline-offset-2 hover:text-ink">

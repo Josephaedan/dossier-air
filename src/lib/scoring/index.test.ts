@@ -31,7 +31,7 @@ vi.mock("@/lib/settings-data", () => ({
 vi.mock("./config", async (importOriginal) => ({ ...(await importOriginal<typeof import("./config")>()), loadScoringConfig: async () => state.config }));
 vi.mock("@/lib/ai/config", () => ({
   isAiConfigured: async () => state.aiReady,
-  loadAiConfigFor: async () => state.override ?? { provider: "LOCAL", baseUrl: "http://main", model: "main-model", apiKey: null, apiKeyProblem: null, timeoutMs: 60_000 },
+  loadAiConfigFor: async () => state.override ?? { provider: "AI_GATEWAY", baseUrl: "http://main", model: "main-model", apiKey: null, apiKeyProblem: null, timeoutMs: 60_000 },
 }));
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),
@@ -79,7 +79,7 @@ beforeEach(() => {
 });
 
 describe("a scoring model that can't be reached (E37-2, public issue 184)", () => {
-  const unreachable = new AiError("unreachable", "Couldn't reach your Local model at http://localhost:11434. Check that Ollama or llama.cpp is running there, or pick another provider in Settings → AI provider.");
+  const unreachable = new AiError("unreachable", "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.");
 
   it("is remembered with what was said, once for a run of scores, and forgotten by the next score that works", async () => {
     let down = true;

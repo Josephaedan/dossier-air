@@ -12,7 +12,7 @@ vi.mock("@/lib/prisma", async () => {
   db.client = createTestClient();
   return { prisma: db.client };
 });
-const ai = vi.hoisted(() => ({ provider: "LOCAL" }));
+const ai = vi.hoisted(() => ({ provider: "AI_GATEWAY" }));
 vi.mock("@/lib/ai/config", () => ({ loadAiConfig: async () => ({ provider: ai.provider }) }));
 vi.spyOn(console, "error").mockImplementation(() => {});
 vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -76,7 +76,7 @@ const release = (name: string) => eventually(async () => {
 
 beforeEach(async () => {
   await resetDatabase(prisma());
-  ai.provider = "LOCAL";
+  ai.provider = "AI_GATEWAY";
   later.hold = false;
   later.queued.length = 0;
 });
@@ -210,27 +210,24 @@ describe("the job runner", () => {
     stop();
   });
 
-  it("runs one job at a time for a local model, more for hosted ones", async () => {
-    const first = await startJob(gated, { name: "First", fail: "no" });
-    const second = await startJob(gated, { name: "Second", fail: "no" });
-    await eventually(async () => (await status(first)).toBe("RUNNING"));
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    (await status(second)).toBe("QUEUED");
-    await release("First");
-    await eventually(async () => (await status(second)).toBe("RUNNING"));
-    await release("Second");
-    await eventually(async () => (await status(second)).toBe("DONE"));
-
+  it("runs up to three jobs at once, with a hosted provider, and queues the fourth (ADR-0005)", async () => {
     ai.provider = "ANTHROPIC";
-    const a = await startJob(gated, { name: "A", fail: "no" });
-    const b = await startJob(gated, { name: "B", fail: "no" });
-    await eventually(async () => {
-      (await status(a)).toBe("RUNNING");
-      (await status(b)).toBe("RUNNING");
-    });
-    await release("A");
-    await release("B");
-    await eventually(async () => (await status(b)).toBe("DONE"));
+    const names = ["A", "B", "C", "D"];
+    const ids: string[] = [];
+    for (const name of names) ids.push(await startJob(gated, { name, fail: "no" }));
+    const statuses = async () => Promise.all(ids.map(async (id) => (await getJob(id))?.status));
+    const count = (all: unknown[], value: string) => all.filter((s) => s === value).length;
+    await eventually(async () => expect(count(await statuses(), "RUNNING")).toBe(3));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Any one of the four may be the one that waits: slots aren't handed out in order.
+    const now = await statuses();
+    expect(count(now, "RUNNING")).toBe(3);
+    const waiting = now.indexOf("QUEUED");
+    expect(waiting).toBeGreaterThanOrEqual(0);
+    await release(names[(waiting + 1) % 4]);
+    await eventually(async () => (await status(ids[waiting])).toBe("RUNNING"));
+    for (const [i, name] of names.entries()) if (i !== (waiting + 1) % 4) await release(name);
+    await eventually(async () => expect(count(await statuses(), "DONE")).toBe(4));
   });
 
   it("cancels an application's unfinished jobs, and only those", async () => {

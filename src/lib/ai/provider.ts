@@ -8,8 +8,8 @@ import { withoutNul } from "@/lib/without-nul";
 
 import { AiError, toAiError } from "./errors";
 
-// One interface for every AI provider (E6-1): a local model through Ollama or
-// llama.cpp, LM Studio, any OpenAI-compatible server, Anthropic or Mistral.
+// One interface for every AI provider (E6-1): Vercel AI Gateway, any
+// OpenAI-compatible server, Anthropic or Mistral. Hosted only (ADR-0005).
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 

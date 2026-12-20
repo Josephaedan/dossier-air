@@ -43,10 +43,10 @@ test("opens by itself on a fresh install and walks through every step", async ({
   await expect(page.getByText(/set it to Never expire/)).toBeVisible();
   await expectAccessible(page);
 
-  // A model on this computer that isn't there: found nowhere, and nothing saved.
-  await page.getByRole("radio", { name: "Free and private" }).click();
-  await page.getByRole("button", { name: "Find LM Studio" }).click();
-  await expect(page.getByText("Dossier couldn't find LM Studio.")).toBeVisible({ timeout: 30_000 });
+  // Vercel AI Gateway is the first choice, with its key to paste (ADR-0005). Nothing is saved until a key is checked.
+  await page.getByRole("radio", { name: "One key for many models" }).click();
+  await expect(page.getByRole("radio", { name: "Vercel AI Gateway" })).toBeChecked();
+  await expect(page.getByLabel("AI Gateway API key")).toBeVisible();
   const [saved] = await sql<{ count: number }>(`SELECT count(*)::int AS count FROM "Setting" WHERE key = 'provider'`);
   expect(saved.count).toBe(0);
   await page.getByRole("link", { name: "Continue →" }).click();

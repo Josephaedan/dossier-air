@@ -6,9 +6,7 @@ import { after } from "next/server";
 
 import { Prisma } from "@/generated/prisma/client";
 import { JobStatus } from "@/generated/prisma/enums";
-import { loadAiConfig } from "@/lib/ai/config";
 import { AiError } from "@/lib/ai/errors";
-import { providerOption } from "@/lib/ai/provider-options";
 import { logServerError, logServerWarning } from "@/lib/log";
 import { lockForTransaction } from "@/lib/db-lock";
 import { prisma } from "@/lib/prisma";
@@ -62,8 +60,7 @@ const JOB_MESSAGES = {
   cancelled: "Cancelled.",
 } as const;
 
-/** Jobs at once: local models do best with one request at a time (PRD §11). */
-const LOCAL_CONCURRENCY = 1;
+/** Jobs at once, whichever hosted provider (ADR-0005). */
 const HOSTED_CONCURRENCY = 3;
 /** How often a job waiting for a free slot looks again, and a follower reads the row. */
 const WAIT_MS = 200;
@@ -220,14 +217,6 @@ async function finish(
   await prisma.job.updateMany({ where: { id, status: JobStatus.RUNNING }, data: { ...data, finishedAt: new Date() } });
 }
 
-async function concurrency(): Promise<number> {
-  try {
-    return providerOption((await loadAiConfig()).provider).local ? LOCAL_CONCURRENCY : HOSTED_CONCURRENCY;
-  } catch {
-    return LOCAL_CONCURRENCY;
-  }
-}
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Makes claims wait for each other, so two jobs can't both take the last free slot. */
@@ -240,7 +229,7 @@ const CLAIM_LOCK = 621746011;
  */
 async function claim(id: string, type: string): Promise<boolean> {
   const free = Boolean(state.definitions.get(type)?.beside);
-  const limit = free ? Infinity : await concurrency();
+  const limit = free ? Infinity : HOSTED_CONCURRENCY;
   const beside = [...state.definitions.values()].filter((definition) => definition.beside).map((definition) => definition.type);
   return prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, CLAIM_LOCK);
