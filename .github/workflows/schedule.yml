@@ -1,6 +1,6 @@
 name: Schedule
 
-# Calls Dossier's schedule endpoints (ADR-0003) every 15 minutes, for the job
+# Calls Dossier Air's schedule endpoints (ADR-0003) every 15 minutes, for the job
 # agent, inbox, notifications and the rest. Vercel's own daily schedule
 # (vercel.json) runs without this. The workflow does nothing, and passes,
 # until the repository secrets DOSSIER_URL and CRON_SECRET are set.
