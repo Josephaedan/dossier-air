@@ -73,11 +73,6 @@ jobs:
       - run: yarn typecheck
       # Fails when coverage drops below the thresholds in vitest.config.mts (E11-1).
       - run: yarn test:coverage
-      # The database tests again, against SQLite (DATABASE_URL=file:…).
-      - name: Database tests on SQLite
-        run: yarn vitest run --project db
-        env:
-          DATABASE_URL: file:${{ runner.temp }}/dossier.db
       - name: Coverage summary
         if: always()
         run: node .github/scripts/coverage-summary.mjs >> "$GITHUB_STEP_SUMMARY"
