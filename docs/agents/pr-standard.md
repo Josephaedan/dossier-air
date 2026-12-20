@@ -18,7 +18,10 @@ No production code without a failing test first. If something truly can't be tes
 
 - **Screenshots** of each main feature change, showing the end state (and the before state where it helps).
 - **A recording of the end-to-end flow** the change affects: a Playwright video (`video: 'on'` for the run, or `--video=on`) or a GIF, from the entry point to the outcome.
-- Upload them into the PR body (drag them into the GitHub editor, or attach them with `gh`). Don't commit media to the repo.
+- Put them in the PR body. Don't commit media to the repo. In order of preference:
+  1. **`gh` 2.99 or later:** `gh pr edit <n> --attach './shot.png#Alt text' --attach './flow.webm'` uploads each file to GitHub and appends it to the body (up to 50 files; a video takes no `#alt`). Then move each one under its heading in the Visual evidence section. Check `gh --version` first.
+  2. **If that isn't possible** (an older `gh` you can't upgrade, or an environment that blocks GitHub's GraphQL API or binary uploads), publish the screenshots and recordings as one page with whatever artifact or file-hosting tool your agent has (a page that holds images and plays video, reachable by a link), and link it from the Visual evidence section, one anchor per PR where the page covers several. For Claude, a Claude artifact works: publish the page with its files and link the artifact's URL. Make sure reviewers can open the link (share it if the tool starts it private), and say in the PR body that the media is behind a link.
+  3. A person can always drag the files into the GitHub editor.
 - Where it is cheap, capture them from the Playwright E2E test itself, so the recording shows the tested flow.
 
 Changes with no UI (refactors, tooling, docs) write **"No user-facing change"** under the visual evidence heading, instead of leaving it out.
