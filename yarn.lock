@@ -5223,7 +5223,6 @@ __metadata:
     next: "npm:16.4.6"
     node-html-parser: "npm:^9.0.7"
     nodemailer: "npm:^10.5.0"
-    ollama: "npm:^0.6.4"
     openai: "npm:^7.57.0"
     pg: "npm:^8.23.1"
     playwright-core: "npm:^1.65.1"
@@ -7717,15 +7716,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ollama@npm:^0.6.4":
-  version: 0.6.4
-  resolution: "ollama@npm:0.6.4"
-  dependencies:
-    whatwg-fetch: "npm:^3.6.20"
-  checksum: 10c0/f734e60ac1ac1d83ce81587e626982695cd6f639c3729b9a300529ab1b67e65b475d81dbf0add6e94057a47edf4823fd7e7a8d9065d66470a1d88584ddea5bdd
-  languageName: node
-  linkType: hard
-
 "openai@npm:^7.57.0":
   version: 7.57.0
   resolution: "openai@npm:7.57.0"
@@ -9891,13 +9881,6 @@ __metadata:
   version: 8.0.1
   resolution: "webidl-conversions@npm:8.0.1"
   checksum: 10c0/3f6f327ca5fa0c065ed8ed0ef3b72f33623376e68f958e9b7bd0df49fdb0b908139ac2338d19fb45bd0e05595bda96cb6d1622222a8b413daa38a17aacc4dd46
-  languageName: node
-  linkType: hard
-
-"whatwg-fetch@npm:^3.6.20":
-  version: 3.6.20
-  resolution: "whatwg-fetch@npm:3.6.20"
-  checksum: 10c0/fa972dd14091321d38f36a4d062298df58c2248393ef9e8b154493c347c62e2756e25be29c16277396046d6eaa4b11bd174f34e6403fff6aaca9fb30fa1ff46d
   languageName: node
   linkType: hard
 

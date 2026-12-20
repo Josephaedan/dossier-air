@@ -51,7 +51,7 @@ export function JobProgress({
           </div>
         </div>
       ) : (
-        <p className="text-meta text-muted">This can take a little longer on a local model.</p>
+        <p className="text-meta text-muted">This can take a little longer.</p>
       )}
     </Card>
   );

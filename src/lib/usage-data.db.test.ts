@@ -35,7 +35,7 @@ describe("recordUsage (#290)", () => {
   it("never fails the request when the count can't be kept", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const create = vi.spyOn(prisma().aiUsage, "create").mockRejectedValueOnce(new Error("connection lost"));
-    await expect(recordUsage({ task: "write-email", provider: "LOCAL", model: "qwen", input: 1, output: 1 })).resolves.toBeUndefined();
+    await expect(recordUsage({ task: "write-email", provider: "AI_GATEWAY", model: "qwen", input: 1, output: 1 })).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(expect.stringContaining("[Usage] Error: connection lost"));
     create.mockRestore();
     error.mockRestore();
@@ -48,7 +48,7 @@ describe("loadUsage", () => {
       data: [
         { task: "tailor-resume", provider: "OPENAI", model: "gpt", inputTokens: 5_000, outputTokens: 1_500, createdAt: daysAgo(2) },
         { task: "tailor-resume", provider: "OPENAI", model: "gpt", inputTokens: 4_000, outputTokens: 1_000, createdAt: daysAgo(10) },
-        { task: "tailor-resume", provider: "LOCAL", model: "llama", inputTokens: null, outputTokens: null, createdAt: daysAgo(20) },
+        { task: "tailor-resume", provider: "AI_GATEWAY", model: "llama", inputTokens: null, outputTokens: null, createdAt: daysAgo(20) },
         { task: "classify-reply", provider: "OPENAI", model: "gpt", inputTokens: 700, outputTokens: 20, createdAt: daysAgo(60) },
       ],
     });

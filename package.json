@@ -35,7 +35,6 @@
     "next": "16.4.6",
     "node-html-parser": "^9.0.7",
     "nodemailer": "^10.5.0",
-    "ollama": "^0.6.4",
     "openai": "^7.57.0",
     "playwright-core": "^1.65.1",
     "radix-ui": "^1.8.1",

@@ -132,20 +132,20 @@ test("says which AI provider Score couldn't reach, and Settings stops saying Sco
   await list.getByRole("button", { name: /Canalworks/ }).click();
   await expect(preview).toContainText("Canalworks");
 
-  // A Local model at an address nothing answers on, as with no Ollama running. Saved settings win over the environment's.
+  // An OpenAI-compatible server at an address nothing answers on. Saved settings win over the environment's.
   // (Not a port Node refuses to connect to at all, such as 9: that's another failure.)
-  const unreachable = { provider: "LOCAL", baseUrl: "http://127.0.0.1:59999", model: "none" };
+  const unreachable = { provider: "OPENAI", baseUrl: "http://127.0.0.1:59999", model: "none" };
   for (const [key, value] of Object.entries(unreachable)) {
     await sql(`INSERT INTO "Setting" (key, value, "updatedAt") VALUES ($1, $2, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [key, value]);
   }
   try {
     await preview.getByRole("button", { name: /^Score( again)?$/ }).click();
-    await expect(page.getByText("Couldn't reach your Local model at http://127.0.0.1:59999. Check that Ollama or llama.cpp is running there, or pick another provider in Settings → AI provider.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Couldn't reach the OpenAI-compatible server at http://127.0.0.1:59999. Check the address and that the server is running, or pick another provider in Settings → AI provider.")).toBeVisible({ timeout: 30_000 });
 
     await page.goto("/settings");
     const scoring = page.getByRole("region", { name: "Writing" }).getByRole("link", { name: /^Scoring/ });
     await expect(scoring).toContainText("Needs a look");
-    await expect(scoring).toContainText("Couldn't reach your Local model at http://127.0.0.1:59999.");
+    await expect(scoring).toContainText("Couldn't reach the OpenAI-compatible server at http://127.0.0.1:59999.");
     // Alone, or with other things to look at ("… and there's no backup from the last 3 days").
     await expect(page.getByRole("region", { name: "Needs a look" })).toContainText("Scoring couldn't reach its model");
   } finally {

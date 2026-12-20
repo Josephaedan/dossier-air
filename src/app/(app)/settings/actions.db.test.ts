@@ -71,11 +71,11 @@ afterAll(() => prisma().$disconnect());
 
 describe("saveAiProvider", () => {
   it("saves the provider, address and model (SET-1)", async () => {
-    expect(await saveAiProvider({ provider: "LOCAL", baseUrl: " http://ollama:11434 ", model: "qwen2.5:3b" })).toEqual({
+    expect(await saveAiProvider({ provider: "OPENAI", baseUrl: " http://ollama:11434 ", model: "qwen2.5:3b" })).toEqual({
       ok: true,
       data: { keyState: "none", keyEnding: null },
     });
-    expect(await settings()).toMatchObject({ provider: "LOCAL", baseUrl: "http://ollama:11434", model: "qwen2.5:3b" });
+    expect(await settings()).toMatchObject({ provider: "OPENAI", baseUrl: "http://ollama:11434", model: "qwen2.5:3b" });
   });
 
   it("removes the key when the provider changes, so it never reaches another server", async () => {
@@ -108,15 +108,15 @@ describe("saveAiProvider", () => {
 
 describe("the separate scoring provider (public issue 170)", () => {
   it("saves a provider and its key apart from the main one's, and null turns it off with everything it had", async () => {
-    await saveAiProvider({ provider: "LOCAL", baseUrl: "", model: "qwen2.5:3b" });
+    await saveAiProvider({ provider: "OPENAI", baseUrl: "", model: "qwen2.5:3b" });
     await saveScoringAiProvider({ provider: "OPENAI", baseUrl: "https://openrouter.ai/v1", model: "" });
     expect(await saveScoringApiKey({ provider: "OPENAI", change: { action: "set", value: "sk-score-secret" } })).toEqual({ ok: true, data: { keyState: "set", keyEnding: "cret" } });
     const saved = await settings();
     expect(decryptSecret(SCORING_AI_KEY, saved.scoringApiKeyEnc!)).toBe("sk-score-secret");
-    expect(saved).toMatchObject({ provider: "LOCAL", apiKeyEnc: null });
+    expect(saved).toMatchObject({ provider: "OPENAI", apiKeyEnc: null });
 
     expect(await saveScoringAiProvider({ provider: null, baseUrl: "x", model: "y" })).toEqual({ ok: true, data: { keyState: "none", keyEnding: null } });
-    expect(await settings()).toMatchObject({ scoringProvider: null, scoringBaseUrl: null, scoringModel: null, scoringApiKeyEnc: null, provider: "LOCAL" });
+    expect(await settings()).toMatchObject({ scoringProvider: null, scoringBaseUrl: null, scoringModel: null, scoringApiKeyEnc: null, provider: "OPENAI" });
   });
 
   it("keeps the key for another path or model, and removes it for another host or provider", async () => {
@@ -138,7 +138,7 @@ describe("the separate scoring provider (public issue 170)", () => {
   });
 
   it("tests the connection without keeping the result", async () => {
-    await saveScoringAiProvider({ provider: "LOCAL", baseUrl: "", model: "qwen" });
+    await saveScoringAiProvider({ provider: "OPENAI", baseUrl: "", model: "qwen" });
     expect(await testScoringAiConnection({})).toMatchObject({ ok: true, data: { connected: true } });
     expect((await settings()).aiTest).toBeNull();
   });
@@ -205,7 +205,7 @@ describe("testAiConnection and listAiModels", () => {
 
   it("keep the result with what it tested (E34-1)", async () => {
     const { data } = (await testAiConnection({})) as { data: { at: string; seconds: number } };
-    expect((await settings()).aiTest).toEqual({ at: data.at, provider: "LOCAL", baseUrl: "http://localhost:11434", model: expect.any(String), ok: true, seconds: data.seconds, error: null });
+    expect((await settings()).aiTest).toEqual({ at: data.at, provider: "AI_GATEWAY", baseUrl: "https://ai-gateway.vercel.sh/v1", model: expect.any(String), ok: true, seconds: data.seconds, error: null });
     provider.current = new MockProvider({ model: null });
     await testAiConnection({});
     expect((await settings()).aiTest).toMatchObject({ ok: false, seconds: null, error: "Choose a model in Settings → AI provider first." });
@@ -432,11 +432,11 @@ describe("the MCP connector (#221, #281)", () => {
 });
 
 describe("what scoring last couldn't reach (E37-2)", () => {
-  const trouble = { at: "2026-12-13T10:00:00.000Z", message: "Couldn't reach your Local model at http://localhost:11434." };
+  const trouble = { at: "2026-12-13T10:00:00.000Z", message: "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1." };
 
   it("is forgotten when the AI provider or the scoring model changes: it's no longer what's asked", async () => {
     await saveSettings({ scoringUnreachable: trouble });
-    await saveAiProvider({ provider: "LOCAL", baseUrl: "http://ollama:11434", model: "qwen2.5:3b" });
+    await saveAiProvider({ provider: "OPENAI", baseUrl: "http://ollama:11434", model: "qwen2.5:3b" });
     expect((await settings()).scoringUnreachable).toBeNull();
     await saveSettings({ scoringUnreachable: trouble });
     await saveScorer({ scorer: "JEV" });

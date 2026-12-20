@@ -343,7 +343,7 @@ export function Gallery({ application }: { application: DemoApplication | null }
           <div className="font-serif text-section">Reading the posting…</div>
           <ProgressSteps steps={READING_STEPS} current={readingStep} />
           <div className="flex items-center justify-between gap-3">
-            <p className="text-meta text-muted">This can take a little longer on a local model.</p>
+            <p className="text-meta text-muted">This can take a little longer.</p>
             <Button
               variant="secondary"
               size="sm"

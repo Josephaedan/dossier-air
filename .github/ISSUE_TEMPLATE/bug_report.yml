@@ -70,8 +70,7 @@ body:
       label: AI provider
       description: Only if the problem has to do with something the AI does, such as reading a posting or writing a draft.
       options:
-        - Local model (Ollama or llama.cpp)
-        - LM Studio
+        - Vercel AI Gateway
         - OpenAI-compatible
         - Anthropic
         - Mistral

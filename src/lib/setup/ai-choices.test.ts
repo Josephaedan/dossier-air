@@ -5,17 +5,20 @@ import { AiProvider } from "@/generated/prisma/enums";
 import { AI_CHOICES, AI_PRIORITIES, choiceOf, pickModel } from "./ai-choices";
 
 describe("the setup guide's AI choices (E21-2)", () => {
-  it("offer one or two choices for each priority, the free one only on your own computer", () => {
+  it("are all hosted, each with a key to paste, and Vercel AI Gateway first as the default", () => {
+    expect(AI_CHOICES[0]).toMatchObject({ id: "ai-gateway", provider: AiProvider.AI_GATEWAY, baseUrl: "https://ai-gateway.vercel.sh/v1" });
+    for (const choice of AI_CHOICES) {
+      expect(choice.key, choice.id).not.toBeNull();
+      expect(choice.cost.startsWith("Free"), choice.id).toBe(false);
+    }
+    expect(AI_CHOICES.map((choice) => choice.id)).not.toEqual(expect.arrayContaining(["ollama", "lmstudio"]));
+  });
+
+  it("offer one or two choices for each priority that's left", () => {
     for (const { value } of AI_PRIORITIES) {
       const choices = AI_CHOICES.filter((choice) => choice.priority === value);
       expect(choices.length, value).toBeGreaterThanOrEqual(1);
       expect(choices.length, value).toBeLessThanOrEqual(2);
-    }
-    for (const choice of AI_CHOICES) {
-      const local = choice.provider === AiProvider.LOCAL || choice.provider === AiProvider.LMSTUDIO;
-      expect(choice.cost.startsWith("Free"), choice.id).toBe(local);
-      expect(choice.key === null, choice.id).toBe(local);
-      expect(Boolean(choice.needs), choice.id).toBe(local);
     }
   });
 
@@ -41,6 +44,6 @@ describe("the setup guide's AI choices (E21-2)", () => {
     expect(choiceOf(AiProvider.OPENAI, "https://generativelanguage.googleapis.com/v1beta/openai")).toBe("gemini");
     expect(choiceOf(AiProvider.OPENAI, "https://api.openai.com/v1")).toBe("openai");
     expect(choiceOf(AiProvider.OPENAI, "http://my-server:8000/v1")).toBeNull();
-    expect(choiceOf(AiProvider.LMSTUDIO, "http://localhost:1234")).toBe("lmstudio");
+    expect(choiceOf(AiProvider.AI_GATEWAY, "https://ai-gateway.vercel.sh/v1")).toBe("ai-gateway");
   });
 });

@@ -14,7 +14,7 @@ vi.mock("@/lib/auth/session", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/settings-data", () => ({ loadSettings: async () => ({ setupGuide: null }) }));
 vi.mock("@/lib/ai/config", () => ({
   isAiUsable: async () => false,
-  loadAiSettingsView: async () => ({ provider: "LOCAL", baseUrl: "http://localhost:11434" }),
+  loadAiSettingsView: async () => ({ provider: "AI_GATEWAY", baseUrl: "https://ai-gateway.vercel.sh/v1" }),
 }));
 vi.mock("@/lib/job-search/config", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/job-search/config")>(),

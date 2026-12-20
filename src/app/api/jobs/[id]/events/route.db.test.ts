@@ -16,7 +16,7 @@ vi.mock("@/lib/prisma", async () => {
   return { prisma: db.client };
 });
 vi.mock("@/lib/auth/session", () => ({ getSession: vi.fn() }));
-vi.mock("@/lib/ai/config", () => ({ loadAiConfig: async () => ({ provider: "LOCAL" }) }));
+vi.mock("@/lib/ai/config", () => ({ loadAiConfig: async () => ({ provider: "AI_GATEWAY" }) }));
 
 /** Holds the job after its step until the test opens it; made before each job starts, so opening can't come too early. */
 let gate = { opened: Promise.resolve(), open: () => {} };

@@ -32,10 +32,10 @@ export async function liveMistral(): Promise<{ key: string; model: string } | nu
   return saved.provider === AiProvider.MISTRAL && saved.apiKey ? { key: saved.apiKey, model: saved.model ?? fallbackModel } : null;
 }
 
-/** LM Studio's address, token and model: DOSSIER_AI_MODEL (and DOSSIER_AI_URL, DOSSIER_AI_KEY), or what's saved in Settings with LM Studio chosen. */
-export async function liveLmStudio(): Promise<{ url: string; key: string | null; model: string } | null> {
-  const { DOSSIER_AI_URL, DOSSIER_AI_KEY, DOSSIER_AI_MODEL } = process.env;
-  if (DOSSIER_AI_MODEL) return { url: DOSSIER_AI_URL ?? "http://host.docker.internal:1234", key: DOSSIER_AI_KEY ?? null, model: DOSSIER_AI_MODEL };
+/** AI Gateway's key and model: DOSSIER_AI_KEY (and DOSSIER_AI_MODEL), or what's saved in Settings with AI Gateway chosen. */
+export async function liveAiGateway(): Promise<{ key: string; model: string } | null> {
+  const fallbackModel = "anthropic/claude-haiku-5-5";
+  if (process.env.DOSSIER_AI_KEY) return { key: process.env.DOSSIER_AI_KEY, model: process.env.DOSSIER_AI_MODEL ?? fallbackModel };
   const saved = await savedAiConfig();
-  return saved.provider === AiProvider.LMSTUDIO && saved.model ? { url: saved.baseUrl, key: saved.apiKey, model: saved.model } : null;
+  return saved.provider === AiProvider.AI_GATEWAY && saved.apiKey ? { key: saved.apiKey, model: saved.model ?? fallbackModel } : null;
 }

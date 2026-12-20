@@ -21,8 +21,6 @@ const now = new Date("2026-11-17T10:00:00Z");
 
 describe("the parts of the status (E34-1)", () => {
   it("counts an OpenAI-compatible server on this computer or its network as local (ST3)", () => {
-    expect(aiRunsLocally("LOCAL", "https://example.com")).toBe(true);
-    expect(aiRunsLocally("LMSTUDIO", "http://host.docker.internal:1234")).toBe(true);
     expect(aiRunsLocally("OPENAI", "http://192.168.1.20:8080/v1")).toBe(true);
     expect(aiRunsLocally("OPENAI", "http://llm.local/v1")).toBe(true);
     expect(aiRunsLocally("OPENAI", "https://api.openai.com/v1")).toBe(false);
@@ -33,7 +31,7 @@ describe("the parts of the status (E34-1)", () => {
     const test = { at: now.toISOString(), provider: "ANTHROPIC", baseUrl: "https://api.anthropic.com", model: "claude-sonnet-5-5", ok: true, seconds: 1.4, error: null };
     expect(currentAiTest(test, { provider: "ANTHROPIC", baseUrl: "https://api.anthropic.com", model: "claude-sonnet-5-5" })).toEqual({ at: now, ok: true, seconds: 1.4, error: null });
     expect(currentAiTest(test, { provider: "ANTHROPIC", baseUrl: "https://api.anthropic.com", model: "claude-opus-5-5" })).toBeNull();
-    expect(currentAiTest(null, { provider: "LOCAL", baseUrl: "", model: "" })).toBeNull();
+    expect(currentAiTest(null, { provider: "OPENAI", baseUrl: "", model: "" })).toBeNull();
   });
 
   it("calls a run failed when it was interrupted or every search failed", () => {
@@ -57,9 +55,9 @@ describe("loadSettingsStatus (E34-1)", () => {
   });
 
   it("doesn't say Scoring is on while its model couldn't be reached at the last score (E37-2)", async () => {
-    const message = "Couldn't reach your Local model at http://localhost:11434. Check that Ollama or llama.cpp is running there, or pick another provider in Settings → AI provider.";
+    const message = "Couldn't reach Vercel AI Gateway at https://ai-gateway.vercel.sh/v1. Check that Dossier's server can reach the internet, or pick another provider in Settings → AI provider.";
     // With a model chosen, so scoring is set up: one that isn't says that first.
-    await saveSettings({ provider: "LOCAL", baseUrl: "http://localhost:11434", model: "qwen2.5:3b", scoringUnreachable: { at: "2026-11-16T09:00:00.000Z", message } });
+    await saveSettings({ provider: "AI_GATEWAY", baseUrl: "https://ai-gateway.vercel.sh/v1", model: "anthropic/claude-sonnet-5-5", scoringUnreachable: { at: "2026-11-16T09:00:00.000Z", message } });
     expect((await loadSettingsStatus(now)).scoring).toMatchObject({ tone: "look", note: "Couldn't reach it", meta: message });
     await saveSettings({ scoringUnreachable: null });
     expect((await loadSettingsStatus(now)).scoring.note).not.toBe("Couldn't reach it");

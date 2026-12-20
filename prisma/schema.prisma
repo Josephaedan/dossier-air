@@ -520,15 +520,13 @@ model Theme {
 }
 
 enum AiProvider {
-  /// Ollama or llama.cpp on the user's own hardware.
-  LOCAL
+  /// Vercel AI Gateway: one key for many hosted models, and the default (ADR-0005).
+  AI_GATEWAY
   /// Any server that speaks the OpenAI chat completions API.
   OPENAI
   ANTHROPIC
   /// Mistral's own API (#206).
   MISTRAL
-  /// LM Studio on the user's own hardware (#210).
-  LMSTUDIO
 }
 
 enum Creativity {

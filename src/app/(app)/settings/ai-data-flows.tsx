@@ -30,11 +30,11 @@ const subscribe = (listener: () => void) => {
 };
 
 /**
- * Where the AI provider runs (ST3): Ollama and LM Studio on your hardware,
- * an OpenAI-compatible server by its address, the others hosted.
+ * Where the AI provider runs (ST3): an OpenAI-compatible server by its
+ * address, on this computer or the local network, and every other provider
+ * hosted (ADR-0005).
  */
 export function whereItRuns(provider: AiProvider, baseUrl: string): "computer" | "network" | "hosted" {
-  if (providerOption(provider).local) return "computer";
   if (provider === "OPENAI" && isPrivateAddress(baseUrl)) return /\/\/(localhost|127\.|\[::1\]|host\.docker\.internal)/.test(baseUrl) ? "computer" : "network";
   return "hosted";
 }

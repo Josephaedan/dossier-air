@@ -33,12 +33,11 @@ import { appVersion } from "@/lib/version";
 const RECENT_SEARCHES = 20;
 
 /**
- * Whether the AI runs on the user's hardware (ST3): Ollama and LM Studio do,
- * an OpenAI-compatible server does when its address is this computer or
- * the local network, and the hosted ones never do.
+ * Whether the AI runs on the user's hardware (ST3): an OpenAI-compatible
+ * server does when its address is this computer or the local network, and
+ * the hosted ones never do.
  */
 export function aiRunsLocally(provider: AiProvider, baseUrl: string): boolean {
-  if (providerOption(provider).local) return true;
   return provider === AiProvider.OPENAI && isPrivateAddress(baseUrl);
 }
 
@@ -59,8 +58,8 @@ async function aiInputs(settings: SettingsData): Promise<StatusInputs["ai"]> {
   const [configured, view] = await Promise.all([isAiConfigured(), loadAiSettingsView()]);
   const option = providerOption(view.provider);
   const local = aiRunsLocally(view.provider, view.baseUrl);
-  // A hosted provider can't write without its key; a local server, or LM Studio, may not want one.
-  const needsKey = view.provider === AiProvider.ANTHROPIC || view.provider === AiProvider.MISTRAL || (view.provider === AiProvider.OPENAI && !local);
+  // A hosted provider can't write without its key; a server on the local network may not want one.
+  const needsKey = view.provider === AiProvider.AI_GATEWAY || view.provider === AiProvider.ANTHROPIC || view.provider === AiProvider.MISTRAL || (view.provider === AiProvider.OPENAI && !local);
   return {
     configured,
     name: option.name,

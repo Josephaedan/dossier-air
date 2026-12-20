@@ -26,19 +26,17 @@ export type AiConfig = {
 };
 
 const PROVIDER_DEFAULTS: Record<AiProvider, { baseUrl: string; model: string | null; timeoutSeconds: number }> = {
-  [AiProvider.LOCAL]: { baseUrl: "http://localhost:11434", model: null, timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.local },
+  [AiProvider.AI_GATEWAY]: { baseUrl: "https://ai-gateway.vercel.sh/v1", model: "anthropic/claude-sonnet-5-5", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.OPENAI]: { baseUrl: "https://api.openai.com/v1", model: null, timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.ANTHROPIC]: { baseUrl: "https://api.anthropic.com", model: "claude-sonnet-5-5", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.MISTRAL]: { baseUrl: "https://api.mistral.ai/v1", model: "mistral-small-2603", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
-  [AiProvider.LMSTUDIO]: { baseUrl: "http://host.docker.internal:1234", model: null, timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.local },
 };
 
 const FROM_ENV: Record<NonNullable<Env["DOSSIER_AI_PROVIDER"]>, AiProvider> = {
-  local: AiProvider.LOCAL,
+  "ai-gateway": AiProvider.AI_GATEWAY,
   openai: AiProvider.OPENAI,
   anthropic: AiProvider.ANTHROPIC,
   mistral: AiProvider.MISTRAL,
-  lmstudio: AiProvider.LMSTUDIO,
 };
 
 type SavedSettings = {
@@ -66,7 +64,7 @@ type AiEnv = Pick<
 export function resolveAiConfig(saved: SavedSettings | null, source: AiEnv, secret?: string): AiConfig {
   const envProvider = source.DOSSIER_AI_PROVIDER ? FROM_ENV[source.DOSSIER_AI_PROVIDER] : null;
   const useSaved = Boolean(saved?.provider);
-  const provider = (useSaved ? saved!.provider : envProvider) ?? AiProvider.LOCAL;
+  const provider = (useSaved ? saved!.provider : envProvider) ?? AiProvider.AI_GATEWAY;
   const defaults = PROVIDER_DEFAULTS[provider];
 
   let apiKey: string | null = null;
@@ -252,6 +250,6 @@ export async function isAiUsable(): Promise<boolean> {
   if (!(await isAiConfigured())) return false;
   const config = await loadAiConfig();
   if (!config.model || config.apiKeyProblem) return false;
-  const needsKey = config.provider === AiProvider.ANTHROPIC || config.provider === AiProvider.MISTRAL;
+  const needsKey = config.provider === AiProvider.AI_GATEWAY || config.provider === AiProvider.ANTHROPIC || config.provider === AiProvider.MISTRAL;
   return !needsKey || Boolean(config.apiKey);
 }

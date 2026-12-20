@@ -17,17 +17,15 @@ export function shownAddress(baseUrl: string): string {
 }
 
 const WHAT_TO_CHECK: Record<AiProvider, string> = {
-  [AiProvider.LOCAL]: "Check that Ollama or llama.cpp is running there",
-  [AiProvider.LMSTUDIO]: "Check that its server is running (Developer tab) and, with Dossier in Docker, that Serve on Local Network is on",
+  [AiProvider.AI_GATEWAY]: "Check that Dossier's server can reach the internet",
   [AiProvider.OPENAI]: "Check the address and that the server is running",
   [AiProvider.ANTHROPIC]: "Check that Dossier's server can reach the internet",
   [AiProvider.MISTRAL]: "Check that Dossier's server can reach the internet",
 };
 
-/** "your Local model", "LM Studio", "the OpenAI-compatible server", "Anthropic". */
+/** "Vercel AI Gateway", "the OpenAI-compatible server", "Anthropic". */
 const CALLED: Record<AiProvider, string> = {
-  [AiProvider.LOCAL]: "your Local model",
-  [AiProvider.LMSTUDIO]: providerOption(AiProvider.LMSTUDIO).name,
+  [AiProvider.AI_GATEWAY]: providerOption(AiProvider.AI_GATEWAY).name,
   [AiProvider.OPENAI]: "the OpenAI-compatible server",
   [AiProvider.ANTHROPIC]: providerOption(AiProvider.ANTHROPIC).name,
   [AiProvider.MISTRAL]: providerOption(AiProvider.MISTRAL).name,

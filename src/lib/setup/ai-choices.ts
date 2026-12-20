@@ -7,22 +7,19 @@ import { WIKI, type Instruction } from "./instructions";
 // the steps to a key. Free hosted tiers aren't offered: Google's may train on
 // what's sent and have people read it, Mistral's says it may train, and
 // OpenRouter's free models can go to providers that do. Resumes don't belong
-// there (decided 5 November 2026). The only free choice is your own computer.
+// there (decided 5 November 2026). Hosted only (ADR-0005): Vercel AI Gateway is
+// the default, with one key for many models.
 
-export type AiPriority = "private" | "writing" | "cost" | "other";
+export type AiPriority = "simple" | "writing" | "cost" | "other";
 
 export const AI_PRIORITIES: readonly { value: AiPriority; name: string; description: string }[] = [
-  {
-    value: "private",
-    name: "Free and private",
-    description: "AI that runs on your own computer: nothing leaves it, and it costs nothing. It needs a recent computer, and writing takes minutes rather than seconds.",
-  },
+  { value: "simple", name: "One key for many models", description: "Vercel's AI Gateway: one key reaches models from many companies, and you pay Vercel for what you use. Dossier's default." },
   { value: "writing", name: "Best writing", description: "The best-known AI companies. You buy a little credit, and pay for what you use." },
   { value: "cost", name: "Lowest cost", description: "Smaller models from Google and Mistral that cost less. You buy a little credit, and pay for what you use." },
   { value: "other", name: "Something else", description: "OpenRouter, which reaches many companies' models with one key, or an AI server you already have." },
 ];
 
-export type AiChoiceId = "lmstudio" | "ollama" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter";
+export type AiChoiceId = "ai-gateway" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter";
 
 export type AiChoice = {
   id: AiChoiceId;
@@ -31,17 +28,15 @@ export type AiChoice = {
   /** Who's behind it, or what it is, in a few words. */
   about: string;
   provider: AiProvider;
-  /** A hosted one's address; a local one is looked for on this computer instead (LOCAL_ADDRESSES). */
+  /** The provider's address. */
   baseUrl: string;
-  /** Models in the order Dossier would pick them; the first one the account has is used. Empty for a local one, whose models are the user's. */
+  /** Models in the order Dossier would pick them; the first one the account has is used. */
   models: readonly string[];
   cost: string;
   data: string;
-  /** For a local one: what the computer needs. */
-  needs?: string;
   steps: readonly Instruction[];
-  /** The key to paste, if any. */
-  key: { label: string; startsWith?: string } | null;
+  /** The key to paste. */
+  key: { label: string; startsWith?: string };
   help: string;
 };
 
@@ -49,44 +44,22 @@ const OPENROUTER_KEYS = "https://openrouter.ai/keys";
 
 export const AI_CHOICES: readonly AiChoice[] = [
   {
-    id: "lmstudio",
-    priority: "private",
-    name: "LM Studio",
-    about: "An app that runs AI models on your computer, with no typing of commands.",
-    provider: AiProvider.LMSTUDIO,
-    baseUrl: "",
-    models: [],
-    cost: "Free.",
-    data: "Nothing leaves your computer.",
-    needs: "16 GB of memory or more works best; on Windows, a graphics card with 4 GB of its own memory helps a lot. Apple computers need an M-series chip.",
+    id: "ai-gateway",
+    priority: "simple",
+    name: "Vercel AI Gateway",
+    about: "Models from many companies behind one key, billed by Vercel. Dossier's default.",
+    provider: AiProvider.AI_GATEWAY,
+    baseUrl: "https://ai-gateway.vercel.sh/v1",
+    models: ["anthropic/claude-sonnet-5-5", "openai/gpt-6.1-terra", "google/gemini-3.8-flash"],
+    cost: "You add credit in Vercel's dashboard first. Each resume or letter uses a little of it, at the model's price.",
+    data: "Your profile without your contact details, and the postings you add, go to Vercel and on to the model's company, under their terms.",
     steps: [
-      { text: "Download LM Studio and install it.", link: { href: "https://lmstudio.ai/download", label: "LM Studio's download page" } },
-      { text: "Open its **Discover** tab, search for **Qwen**, and download a 7B model. It's a download of a few gigabytes." },
-      { text: "Open the **Developer** tab and switch the server on at the top. Leave LM Studio open." },
-      { text: "If Dossier runs on another computer in your home, turn on **Serve on Local Network** in the server's settings." },
-      { text: "Press **Find LM Studio** below." },
+      { text: "Sign up or sign in on Vercel.", link: { href: "https://vercel.com/dashboard", label: "Vercel's dashboard" } },
+      { text: "Open **AI Gateway** and add credit under its billing.", link: { href: "https://vercel.com/dashboard/ai-gateway", label: "Vercel's AI Gateway" } },
+      { text: "Create an API key, copy it right away: it's shown only once. Paste it below." },
     ],
-    key: null,
-    help: `${WIKI}/Choosing-an-AI-provider#lm-studio`,
-  },
-  {
-    id: "ollama",
-    priority: "private",
-    name: "Ollama",
-    about: "Runs AI models on your computer. Getting a model takes one typed command.",
-    provider: AiProvider.LOCAL,
-    baseUrl: "",
-    models: [],
-    cost: "Free.",
-    data: "Nothing leaves your computer, as long as you use a model that runs on it. Models whose names end in “cloud” run on Ollama's servers instead.",
-    needs: "A recent computer: models are a download of several gigabytes, and they're slow without a strong graphics card. On a Mac, macOS Sonoma or newer.",
-    steps: [
-      { text: "Download Ollama and install it.", link: { href: "https://ollama.com/download", label: "Ollama's download page" } },
-      { text: "Open a terminal (on Windows, **PowerShell**), type **ollama pull qwen2.5:7b** and press Enter. It downloads about 5 GB." },
-      { text: "Leave Ollama running, then press **Find Ollama** below." },
-    ],
-    key: null,
-    help: `${WIKI}/Choosing-an-AI-provider#local-model-with-ollama`,
+    key: { label: "AI Gateway API key" },
+    help: `${WIKI}/Choosing-an-AI-provider#vercel-ai-gateway`,
   },
   {
     id: "openai",
@@ -200,12 +173,6 @@ export function aiChoice(id: AiChoiceId): AiChoice {
   return AI_CHOICES.find((choice) => choice.id === id)!;
 }
 
-/** Where a model on this computer usually answers: without Docker, from Docker on the same computer, and Compose's Ollama service. */
-export const LOCAL_ADDRESSES: Record<"lmstudio" | "ollama", readonly string[]> = {
-  lmstudio: ["http://localhost:1234", "http://host.docker.internal:1234"],
-  ollama: ["http://localhost:11434", "http://host.docker.internal:11434", "http://ollama:11434"],
-};
-
 /** The model to use: the first of `wanted` the server lists (Gemini lists them as models/…), else the first wanted, if the list said nothing. */
 export function pickModel(wanted: readonly string[], served: readonly string[]): string | null {
   const found = wanted.find((model) => served.some((id) => id === model || id === `models/${model}`));
@@ -215,8 +182,6 @@ export function pickModel(wanted: readonly string[], served: readonly string[]):
 
 /** Which of the guide's choices a saved provider and address are, if any. */
 export function choiceOf(provider: AiProvider, baseUrl: string): AiChoiceId | null {
-  if (provider === AiProvider.LMSTUDIO) return "lmstudio";
-  if (provider === AiProvider.LOCAL) return "ollama";
   const host = URL.canParse(baseUrl) ? new URL(baseUrl).hostname : "";
   return AI_CHOICES.find((choice) => choice.provider === provider && choice.baseUrl && new URL(choice.baseUrl).hostname === host)?.id ?? null;
 }

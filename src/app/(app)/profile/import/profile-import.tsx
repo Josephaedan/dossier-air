@@ -160,7 +160,7 @@ export function ProfileImport({
                 </Link>
               </p>
             )}
-            {aiReady && !providerOption(provider).local && (
+            {aiReady && (
               <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
                 The resume&apos;s text, contact details included, is sent to {providerOption(provider).vendor ?? "your AI server"} to sort
                 it into your profile.
