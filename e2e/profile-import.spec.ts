@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { docxWith } from "../src/test/resume-files";
 
-import { resetData } from "./support";
+import { FIRST_PROFILE, resetData, sql } from "./support";
 
 // Importing a profile from a resume file (E4-10), with the fake AI server:
 // reading, the preview, merging and replacing.
@@ -79,10 +79,40 @@ test("shows what the merge would change against the profile before it's merged",
   await expect(page.getByRole("heading", { name: "What would change in your profile" })).toBeVisible();
   // The role the resume adds is new; the demo profile's other role isn't in the resume, so a merge keeps it and a replace drops it.
   await expect(page.locator("li", { hasText: "Design Lead · Acme Payments" })).toBeVisible();
-  await expect(page.locator("li", { hasText: "Senior Product Designer · Northwind" })).toBeVisible();
+  // What a merge keeps is folded into one row; opening it lists the role.
+  const kept = page.locator("summary", { hasText: /not in the resume · stays? as/ }).first();
+  await expect(kept).toBeVisible();
+  await kept.click();
+  await expect(page.locator("li", { hasText: "Senior Product Designer · Northwind" }).last()).toBeVisible();
   const shot = testInfo.outputPath("preview.png");
   await page.screenshot({ path: shot, fullPage: true });
   await testInfo.attach("preview", { path: shot, contentType: "image/png" });
+  // Replace previews dropping the role the resume doesn't have.
+  await page.getByRole("group", { name: "Preview" }).getByRole("button", { name: "Replace" }).click();
+  await expect(page.locator("li", { hasText: "Senior Product Designer · Northwind" })).toContainText("Removed:");
+  // The buttons follow the preview.
+  await expect(page.getByRole("button", { name: "Replace my profile…" })).toBeVisible();
+  const replaced = testInfo.outputPath("preview-replace.png");
+  await page.screenshot({ path: replaced, fullPage: true });
+  await testInfo.attach("preview-replace", { path: replaced, contentType: "image/png" });
+});
+
+test("shows a changed role beside the profile's, with what differs marked", async ({ page }, testInfo) => {
+  // The profile's role becomes the resume's one, with its own dates and bullets.
+  await sql(
+    `UPDATE "Experience" SET role = 'Design Lead', company = 'Acme Payments', "startYear" = 2021, "startMonth" = 3, "endYear" = 2024, "endMonth" = 8, current = false,
+       bullets = E'Led the redesign of the checkout flow\nHired and mentored three designers'
+     WHERE id = (SELECT id FROM "Experience" WHERE "profileId" = ${FIRST_PROFILE} ORDER BY sort LIMIT 1)`,
+  );
+  await readResume(page);
+  const role = page.locator("li", { hasText: "Design Lead · Acme Payments" }).filter({ has: page.getByRole("table") });
+  await expect(role).toContainText("Changed:");
+  await expect(role.getByRole("columnheader", { name: "In your profile" })).toBeVisible();
+  await expect(role.locator("del", { hasText: "checkout" })).toBeVisible();
+  await expect(role.locator("ins", { hasText: "payout" }).first()).toBeVisible();
+  const shot = testInfo.outputPath("changed.png");
+  await role.screenshot({ path: shot });
+  await testInfo.attach("changed", { path: shot, contentType: "image/png" });
 });
 
 test("replaces the profile after asking", async ({ page }) => {

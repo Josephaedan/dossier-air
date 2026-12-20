@@ -15,7 +15,8 @@ import { providerOption } from "@/lib/ai/provider-options";
 import { retry } from "@/lib/jobs/actions";
 import type { ImportProfileResult } from "@/lib/jobs/import-profile";
 import { messages } from "@/lib/messages";
-import type { EntryChange, ImportChanges, SectionChanges } from "@/lib/profile-import-changes";
+import type { EntryChange, FieldChange, ImportChanges, SectionChanges } from "@/lib/profile-import-changes";
+import { diffLines, diffWords, type DiffLine, type DiffPart } from "@/lib/text-diff";
 import { citationText } from "@/lib/citation";
 import { BASICS_FIELDS, formatDateRange, formatMonthYear, languageLevelLabel, type BasicsField } from "@/lib/profile";
 import { BASICS_LABELS, IMPORT_PROFILE_STEPS, importCounts, type ImportedProfile, type ImportMode } from "@/lib/profile-import";
@@ -65,6 +66,8 @@ export function ProfileImport({
   const [chosenLevels, setLevels] = useState<LevelChoice | null>(null);
   // What the reading would change in this profile (D2), kept with the reading it's for.
   const [changes, setChanges] = useState<{ jobId: string; changes: ImportChanges | null } | null>(null);
+  // Which of the two the change card previews; the buttons at the end follow it, so what's previewed is what's offered first.
+  const [previewMode, setPreviewMode] = useState<ImportMode>("merge");
   const job = useJob<ImportProfileResult>(jobId, revision);
   // The reading's guess fills the picker (E24-3) until the user changes it.
   const guessed = job?.status === "DONE" ? job.result?.profile.levels : null;
@@ -198,8 +201,9 @@ export function ProfileImport({
 
         {phase === "preview" && job?.result && (
           <>
+            {/* What would change comes first: on a re-import it's what the choice turns on. */}
+            {changes?.jobId === jobId && changes.changes && <Changes changes={changes.changes} mode={previewMode} onModeChange={setPreviewMode} />}
             <Preview profile={job.result.profile} />
-            {changes?.jobId === jobId && changes.changes && <Changes changes={changes.changes} />}
             {needsLevels && (
               <Card className="flex flex-col gap-3">
                 <h3 className="text-[15px] font-medium">The levels this profile is for</h3>
@@ -216,10 +220,14 @@ export function ProfileImport({
                 profile first.
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                <Button aria-disabled={applying || undefined} onClick={() => void (applying ? undefined : apply("merge"))}>
+                <Button
+                  variant={previewMode === "merge" ? "primary" : "secondary"}
+                  aria-disabled={applying || undefined}
+                  onClick={() => void (applying ? undefined : apply("merge"))}
+                >
                   Merge into my profile
                 </Button>
-                <Button variant="secondary" aria-disabled={applying || undefined} onClick={() => setConfirmReplace(true)}>
+                <Button variant={previewMode === "replace" ? "primary" : "secondary"} aria-disabled={applying || undefined} onClick={() => setConfirmReplace(true)}>
                   Replace my profile…
                 </Button>
                 <Button variant="text" onClick={startOver}>
@@ -242,81 +250,293 @@ export function ProfileImport({
   );
 }
 
-/** What the import would change in the profile, entry by entry (D2): new, changed, and what the resume lacks. */
-function Changes({ changes }: { changes: ImportChanges }) {
-  const sections: [string, SectionChanges][] = [
-    ["Experience", changes.experience],
-    ["Projects", changes.projects],
-    ["Education", changes.education],
-    ["Certifications", changes.certifications],
-    ["Publications", changes.publications],
-    ["References", changes.references],
-  ];
-  const shown = sections.filter(([, section]) => section.added.length + section.changed.length + section.missing.length > 0);
+type ChangeKind = "added" | "changed" | "kept" | "removed";
+
+// Marked like a diff (D2): a sign and a colour for each kind, and a word for screen readers.
+// Kept entries take a neutral dot rather than "=", which reads as "the same in both".
+const KINDS: Record<ChangeKind, { sign: string; word: string; row: string; badge: string }> = {
+  added: { sign: "+", word: "New", row: "border-success/30 bg-change", badge: "bg-success text-card" },
+  changed: { sign: "~", word: "Changed", row: "border-warning/30 bg-warning-surface", badge: "bg-warning text-card" },
+  kept: { sign: "·", word: "Kept", row: "border-dashed border-line-field bg-hover text-muted", badge: "border-[1.5px] border-muted text-muted" },
+  removed: { sign: "−", word: "Removed", row: "border-danger/30 bg-danger-surface", badge: "bg-danger text-card" },
+};
+
+function Sign({ kind }: { kind: ChangeKind }) {
   return (
-    <Card className="flex flex-col gap-7">
+    <span aria-hidden className={`grid size-5 flex-none place-items-center rounded-[5px] font-mono text-[13px] leading-none font-semibold ${KINDS[kind].badge}`}>
+      {KINDS[kind].sign}
+    </span>
+  );
+}
+
+const SECTIONS = [
+  ["experience", "Experience", "company"],
+  ["projects", "Projects", null],
+  ["education", "Education", "school"],
+  ["certifications", "Certifications", null],
+  ["publications", "Publications", null],
+  ["references", "References", null],
+] as const;
+
+/** A changed entry as a replace sees it: the fields the resume says differently, then those it leaves blank, which a replace empties. */
+function forReplace(section: SectionChanges): EntryChange[] {
+  const entries = section.changed.map((entry) => ({ ...entry, fields: [...entry.fields] }));
+  for (const cleared of section.cleared) {
+    const entry = entries.find((other) => other.title === cleared.title);
+    if (entry) entry.fields.push(...cleared.fields);
+    else entries.push(cleared);
+  }
+  return entries;
+}
+
+/** Whether a replace would do anything a merge wouldn't. */
+function replaceDiffers(changes: ImportChanges): boolean {
+  const also = changes.replaceAlso;
+  return (
+    SECTIONS.some(([key]) => changes[key].missing.length + changes[key].cleared.length > 0) ||
+    Boolean(also.headline || also.summary) ||
+    also.skills.length + also.order.length > 0
+  );
+}
+
+/**
+ * What the import would change in the profile, entry by entry (D2), marked like a diff:
+ * new, changed (the profile's value beside the resume's), and what the resume lacks,
+ * which a merge keeps and a replace removes. The Preview switch shows either; it's
+ * the same choice as the buttons at the end, which follow it, and it applies nothing.
+ */
+function Changes({ changes, mode, onModeChange }: { changes: ImportChanges; mode: ImportMode; onModeChange: (mode: ImportMode) => void }) {
+  const switchId = useId();
+  const replace = mode === "replace";
+  const differs = replaceDiffers(changes);
+  const sections = SECTIONS.map(([key, title, shared]) => {
+    const section = changes[key];
+    return { key, title, shared, section, changed: replace ? forReplace(section) : section.changed };
+  });
+  const shown = sections.filter(({ section, changed }) => section.added.length + changed.length + section.missing.length > 0);
+  const total = (pick: (entry: (typeof sections)[number]) => unknown[]) => sections.reduce((sum, entry) => sum + pick(entry).length, 0);
+  const counts: [ChangeKind, number, string][] = [
+    ["added", total(({ section }) => section.added), "new"],
+    ["changed", total(({ changed }) => changed), "changed"],
+    [replace ? "removed" : "kept", total(({ section }) => section.missing), replace ? "removed" : "kept, not in the resume"],
+  ];
+  const also = changes.replaceAlso;
+  const cleared: [string, string][] = [
+    ...(also.headline ? [["Headline", also.headline] as [string, string]] : []),
+    ...(also.summary ? [["Summary", also.summary] as [string, string]] : []),
+    ...(also.skills.length > 0 ? [[also.skills.length === 1 ? "Skill" : "Skills", also.skills.join(", ")] as [string, string]] : []),
+    ...also.order.map((section): [string, string] => [`${section} order`, "Your own order; by date again after a replace"]),
+  ];
+  return (
+    <Card className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h2 className="font-serif text-section">What would change in your profile</h2>
-        <p className="text-meta text-muted">
-          Compared with the profile this goes into. A merge adds the new entries and changes the changed ones; a replace also removes the entries the
-          resume doesn&apos;t have.
+        <p className="text-meta text-pretty text-muted">
+          Compared with the profile this goes into. Nothing changes until you choose below.
+          {differs ? " Preview Merge or Replace to see what each would do." : " Merge and Replace would do the same here."}
         </p>
       </div>
-      {shown.length === 0 && <p className="text-sm text-muted">Every entry in the resume is already in your profile as it is.</p>}
-      {/* Plain labels rather than headings: the preview above already has a heading per section. */}
-      {shown.map(([title, section]) => (
-        <div key={title} className="flex flex-col gap-4 border-t border-line pt-5">
-          <p className="text-[15px] font-medium">{title}</p>
-          {section.added.length > 0 && (
-            <div className="flex flex-col gap-1.5 text-sm">
-              <p className="font-medium">New</p>
-              <ul className="flex list-disc flex-col gap-1 pl-5">
-                {section.added.map((name) => (
-                  <li key={name}>{name}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {section.changed.length > 0 && (
-            <div className="flex flex-col gap-3 text-sm">
-              <p className="font-medium">Changed</p>
-              {section.changed.map((entry) => (
-                <ChangedEntry key={entry.title} entry={entry} />
+      <div className="flex flex-wrap items-center gap-2">
+        {counts
+          .filter(([, count]) => count > 0)
+          .map(([kind, count, label]) => (
+            <span key={kind} className={`inline-flex items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1.5 text-meta font-medium ${KINDS[kind].row}`}>
+              <Sign kind={kind} />
+              <span>
+                {count} {label}
+              </span>
+            </span>
+          ))}
+        {differs && (
+          <div className="ml-auto flex items-center gap-2">
+            <span id={switchId} className="text-meta text-muted">
+              Preview
+            </span>
+            <div role="group" aria-labelledby={switchId} className="inline-flex rounded-control border border-line-field p-0.5">
+              {(["merge", "replace"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={mode === option}
+                  onClick={() => onModeChange(option)}
+                  className={`rounded-[6px] px-3 py-1.5 text-meta font-medium ${mode === option ? "bg-selected text-ink" : "text-muted hover:text-ink"}`}
+                >
+                  {option === "merge" ? "Merge" : "Replace"}
+                </button>
               ))}
             </div>
-          )}
-          {section.missing.length > 0 && (
-            <div className="flex flex-col gap-1.5 text-sm">
-              <p className="font-medium">Not in the resume</p>
-              <p className="text-meta text-muted">A merge keeps these; a replace removes them.</p>
-              <ul className="flex list-disc flex-col gap-1 pl-5">
-                {section.missing.map((name) => (
-                  <li key={name}>{name}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          </div>
+        )}
+      </div>
+      {shown.length === 0 && cleared.length === 0 && <p className="text-sm text-muted">Every entry in the resume is already in your profile as it is.</p>}
+      {/* Plain labels rather than headings: the preview has a heading per section. */}
+      {shown.map(({ key, title, shared, section, changed }) => (
+        <div key={key} className="flex flex-col gap-2 border-t border-line pt-4">
+          <p className="text-[15px] font-medium">{title}</p>
+          <ul className="flex flex-col gap-2">
+            {changed.map((entry) => (
+              <ChangedEntry key={entry.title} entry={entry} />
+            ))}
+            {section.added.map((name) => {
+              const old = section.related.find((pair) => pair.added === name)?.missing;
+              return (
+                <EntryRow key={name} kind="added" title={name}>
+                  {old && shared && (
+                    <p className="px-3 pb-2 pl-10 text-meta text-pretty text-muted">
+                      Same {shared} as “{old}”, which isn&apos;t in the resume.{" "}
+                      {replace ? "A replace keeps only this one." : "A merge keeps both, as separate entries."}
+                    </p>
+                  )}
+                </EntryRow>
+              );
+            })}
+            {section.missing.length > 0 && replace
+              ? section.missing.map((name) => <EntryRow key={name} kind="removed" title={name} note="Not in the resume · removed" />)
+              : section.missing.length > 0 && <KeptEntries names={section.missing} />}
+          </ul>
         </div>
       ))}
+      {replace && cleared.length > 0 && (
+        <div className="flex flex-col gap-2 border-t border-line pt-4">
+          <p className="text-[15px] font-medium">Also cleared by a replace</p>
+          <ul className="flex flex-col gap-2">
+            {cleared.map(([label, value]) => (
+              <EntryRow key={label} kind="removed" title={label} note={value} />
+            ))}
+          </ul>
+        </div>
+      )}
     </Card>
   );
 }
 
+/** What a merge leaves alone, folded into one row: it changes nothing, so it shouldn't crowd out what does. */
+function KeptEntries({ names }: { names: string[] }) {
+  return (
+    <li className={`overflow-hidden rounded-control border ${KINDS.kept.row}`}>
+      <details>
+        <summary className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm">
+          <Sign kind="kept" />
+          <span className="font-medium">
+            {names.length} not in the resume · {names.length === 1 ? "stays" : "stay"} as {names.length === 1 ? "it is" : "they are"}
+          </span>
+          <span className="ml-auto text-meta">Show</span>
+        </summary>
+        <ul className="flex flex-col gap-1 px-3 pb-2 pl-10 text-sm">
+          {names.map((name) => (
+            <li key={name}>
+              <span className="sr-only">{KINDS.kept.word}: </span>
+              {name}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </li>
+  );
+}
+
+function EntryHead({ kind, title, note }: { kind: ChangeKind; title: string; note?: string }) {
+  return (
+    <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 px-3 py-2 text-sm ${KINDS[kind].row} border-0`}>
+      <Sign kind={kind} />
+      <span className="sr-only">{KINDS[kind].word}:</span>
+      <span className={`font-medium ${kind === "removed" ? "line-through decoration-danger/60" : ""}`}>{title}</span>
+      {note && <span className="ml-auto text-meta text-pretty text-muted max-sm:basis-full max-sm:pl-7.5">{note}</span>}
+    </div>
+  );
+}
+
+function EntryRow({ kind, title, note, children }: { kind: ChangeKind; title: string; note?: string; children?: ReactNode }) {
+  return (
+    <li className={`overflow-hidden rounded-control border ${KINDS[kind].row}`}>
+      <EntryHead kind={kind} title={title} note={note} />
+      {children}
+    </li>
+  );
+}
+
+function Marked({ parts, as: Mark }: { parts: DiffPart[]; as: "del" | "ins" }) {
+  const mark = Mark === "del" ? "bg-danger-line" : "bg-change-line";
+  return parts.map((part, index) =>
+    part.changed ? (
+      <Mark key={index} className={`rounded-[3px] px-0.5 no-underline ${mark}`}>
+        {part.text}
+      </Mark>
+    ) : (
+      <span key={index}>{part.text}</span>
+    ),
+  );
+}
+
+/** A changed entry: each field with the profile's value beside the resume's, what differs marked. */
 function ChangedEntry({ entry }: { entry: EntryChange }) {
   return (
-    <div className="flex flex-col gap-1">
-      <p>{entry.title}</p>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 pl-2 text-meta">
-        {entry.fields.map((field) => (
-          <div key={field.label} className="contents">
-            <dt className="text-muted">{field.label}</dt>
-            <dd>
-              {field.before ? `was “${field.before}”` : "was empty"} → now “{field.after}”
-            </dd>
-          </div>
+    <li className={`overflow-hidden rounded-control border ${KINDS.changed.row}`}>
+      <EntryHead kind="changed" title={entry.title} note={`${entry.fields.length} ${entry.fields.length === 1 ? "field" : "fields"}`} />
+      <table className="w-full table-fixed border-collapse bg-card text-sm">
+        {/* On a phone the columns stack, and each cell says which side it is instead. */}
+        <thead className="max-sm:hidden">
+          <tr className="text-left text-[12px] text-muted">
+            <th className="w-28 px-3 py-1 font-normal">
+              <span className="sr-only">Field</span>
+            </th>
+            <th className="px-3 py-1 font-normal">In your profile</th>
+            <th className="px-3 py-1 font-normal">From the resume</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entry.fields.map((field) => (
+            <FieldRow key={field.label} field={field} />
+          ))}
+        </tbody>
+      </table>
+    </li>
+  );
+}
+
+const Side = ({ children }: { children: ReactNode }) => <span className="mb-0.5 block text-[12px] text-muted sm:hidden">{children}</span>;
+const Empty = () => <span className="text-muted">Empty</span>;
+
+function FieldRow({ field }: { field: FieldChange }) {
+  const cell = "border-t border-line px-3 py-1.5 align-top max-sm:block max-sm:border-0";
+  if (field.label === "Bullets") {
+    const lines = diffLines(field.before, field.after);
+    const list = (side: DiffLine[], as: "del" | "ins") => (
+      <ul className="flex list-disc flex-col gap-0.5 pl-4">
+        {side.map((line, index) => (
+          <li key={index} className={line.changed ? "" : "text-muted"}>
+            <Marked parts={line.parts} as={as} />
+          </li>
         ))}
-      </dl>
-    </div>
+      </ul>
+    );
+    return (
+      <tr className="max-sm:block">
+        <th className={`${cell} text-left text-meta font-normal text-muted`}>{field.label}</th>
+        <td className={`${cell} bg-danger-surface`}>
+          <Side>In your profile</Side>
+          {lines.before.length > 0 ? list(lines.before, "del") : <Empty />}
+        </td>
+        <td className={`${cell} bg-change`}>
+          <Side>From the resume</Side>
+          {lines.after.length > 0 ? list(lines.after, "ins") : <Empty />}
+        </td>
+      </tr>
+    );
+  }
+  const words = diffWords(field.before, field.after);
+  return (
+    <tr className="max-sm:block">
+      <th className={`${cell} text-left text-meta font-normal text-muted`}>{field.label}</th>
+      <td className={`${cell} bg-danger-surface`}>
+        <Side>In your profile</Side>
+        {words.before.length > 0 ? <Marked parts={words.before} as="del" /> : <Empty />}
+      </td>
+      <td className={`${cell} bg-change`}>
+        <Side>From the resume</Side>
+        {words.after.length > 0 ? <Marked parts={words.after} as="ins" /> : <Empty />}
+      </td>
+    </tr>
   );
 }
 

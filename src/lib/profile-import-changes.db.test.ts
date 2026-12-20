@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { LanguageLevel } from "@/generated/prisma/enums";
 import type { ImportedProfile } from "@/lib/profile-import";
+import { profileSettingValues } from "@/lib/profile-settings";
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { importChanges } from "./profile-import-changes";
@@ -81,7 +82,7 @@ describe("importChanges (D2: what a resume import would change)", () => {
     expect(changes?.projects.missing).toEqual(["Old side project"]);
 
     // The same on every field: nothing to show.
-    expect(changes?.education).toEqual({ added: [], changed: [], missing: [] });
+    expect(changes?.education).toEqual({ added: [], changed: [], missing: [], cleared: [], related: [] });
 
     expect(changes?.certifications.added).toEqual(["First aid · Red Cross"]);
     expect(changes?.certifications.changed).toEqual([
@@ -120,5 +121,37 @@ describe("importChanges (D2: what a resume import would change)", () => {
     const changes = await importChanges(prisma(), TEST_PROFILE_ID, volunteer);
     expect(changes?.experience.changed).toEqual([{ title: "Product Designer · Fieldnote", fields: [{ label: "Volunteering", before: "No", after: "Yes" }] }]);
     expect(changes?.experience.missing).toEqual([]);
+  });
+
+  it("for a replace, lists what it would also clear: fields the resume leaves blank, the headline, summary and skills it lacks, and a hand-set order", async () => {
+    await profileWithEntries();
+    await prisma().profile.update({
+      where: { id: TEST_PROFILE_ID },
+      data: { headline: "Senior Product Designer", summary: "I design calm tools.", settings: profileSettingValues({}, { experienceOrder: "manual" }) },
+    });
+    await prisma().skill.createMany({ data: [{ profileId: TEST_PROFILE_ID, name: "Figma", sort: 0 }, { profileId: TEST_PROFILE_ID, name: "Workshops", sort: 1 }] });
+    const withSkills = { ...resume, basics: { summary: "Payments designer." }, skills: [{ name: "figma", found: true }] };
+    const changes = await importChanges(prisma(), TEST_PROFILE_ID, withSkills);
+
+    // A merge keeps what the resume leaves blank; a replace starts the entry again from the resume, so those go.
+    expect(changes?.experience.cleared).toEqual([
+      { title: "Product Designer · Fieldnote", fields: [{ label: "Location", before: "Amsterdam", after: "" }, { label: "Dates", before: "2018", after: "" }] },
+    ]);
+    expect(changes?.projects.cleared).toEqual([
+      { title: "Payout simulator", fields: [{ label: "Dates", before: "2023", after: "" }, { label: "Bullets", before: "My own project bullets", after: "" }] },
+    ]);
+    expect(changes?.education.cleared).toEqual([]);
+    expect(changes?.references.cleared).toEqual([{ title: "jane doe", fields: [{ label: "Company", before: "Fieldnote", after: "" }] }]);
+    // The resume gives a summary, which either way takes the profile's place; the headline it lacks is only cleared by a replace.
+    expect(changes?.replaceAlso).toEqual({ headline: "Senior Product Designer", summary: "", skills: ["Workshops"], order: ["Experience"] });
+  });
+
+  it("points out a new role at the same company as one the resume lacks, which a merge keeps beside it", async () => {
+    await profileWithEntries();
+    const promoted = { ...resume, experience: [{ ...resume.experience[1], role: "Senior Product Designer" }] };
+    const changes = await importChanges(prisma(), TEST_PROFILE_ID, promoted);
+    expect(changes?.experience.added).toEqual(["Senior Product Designer · Fieldnote"]);
+    expect(changes?.experience.missing).toEqual(["Product Designer · Fieldnote"]);
+    expect(changes?.experience.related).toEqual([{ added: "Senior Product Designer · Fieldnote", missing: "Product Designer · Fieldnote" }]);
   });
 });
