@@ -2,6 +2,8 @@ import "server-only";
 
 import type { z } from "zod";
 
+import { after } from "next/server";
+
 import { Prisma } from "@/generated/prisma/client";
 import { JobStatus } from "@/generated/prisma/enums";
 import { loadAiConfig } from "@/lib/ai/config";
@@ -11,11 +13,12 @@ import { logServerError, logServerWarning } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 import { withoutNul } from "@/lib/without-nul";
 
-// Long AI tasks run as background jobs (E6-7): the request that starts one
-// returns at once with its id, the work goes on in this process, and the
-// page follows its named steps (/api/jobs/[id]/events). Progress lives in
-// the Job table, so a reloaded page can pick the job up again. Dossier runs
-// as a single instance, so an in-process queue is enough.
+// Long AI tasks run as background jobs (E6-7). A job's state is only its Job
+// row (ADR-0006): the request that starts one returns at once with its id,
+// the work runs after that response (`after`) and writes its named steps and
+// result to the row. Nothing about a job is kept between requests, so any
+// instance can read, follow or cancel it from the row, and a job waits for a
+// free slot by looking at the rows of the jobs running now.
 
 export type JobContext = {
   /** The job's own id, e.g. to link it to the application it makes. */
@@ -61,28 +64,25 @@ const JOB_MESSAGES = {
 /** Jobs at once: local models do best with one request at a time (PRD §11). */
 const LOCAL_CONCURRENCY = 1;
 const HOSTED_CONCURRENCY = 3;
+/** How often a job waiting for a free slot looks again, and a follower reads the row. */
+const WAIT_MS = 200;
+const FOLLOW_MS = 500;
 
 type Listener = (job: JobView) => void;
 
 type RunnerState = {
   definitions: Map<string, JobDefinition<unknown, unknown>>;
-  queue: string[];
-  /** Jobs that run beside the others, outside the limit (JobDefinition.beside). */
-  beside?: Set<string>;
-  running: Map<string, AbortController>;
-  listeners: Map<string, Set<Listener>>;
-  pumping: boolean;
 };
 
-// On globalThis, so the dev server's hot reloads keep one queue.
+// On globalThis, so the dev server's hot reloads keep the registry of job types.
 const globalForJobs = globalThis as unknown as { jobRunner?: RunnerState };
-const state: RunnerState = (globalForJobs.jobRunner ??= {
-  definitions: new Map(),
-  queue: [],
-  running: new Map(),
-  listeners: new Map(),
-  pumping: false,
-});
+const state: RunnerState = (globalForJobs.jobRunner ??= { definitions: new Map() });
+
+/**
+ * Aborts the AI calls of the jobs running in this instance right now. Only
+ * while a job runs; a job cancelled elsewhere stops at its next step instead.
+ */
+const controllers = new Map<string, AbortController>();
 
 /** Registers a job type; call at module level where the job is defined. */
 export function defineJob<I, R>(definition: JobDefinition<I, R>): JobDefinition<I, R> {
@@ -115,7 +115,7 @@ export function isFinished(job: Pick<JobView, "status">): boolean {
 }
 
 /**
- * Queues a job and returns its id right away. A job that works on an
+ * Starts a job and returns its id right away. A job that works on an
  * application names it, so deleting the application deletes the job too.
  */
 export async function startJob<I, R>(
@@ -133,13 +133,20 @@ export async function startJob<I, R>(
     },
     select: { id: true },
   });
-  if (definition.beside) besideJobs().add(job.id);
-  enqueue(job.id);
+  schedule(job.id);
   return job.id;
 }
 
-/** The jobs outside the limit; kept with the queue, so dev reloads keep it. */
-const besideJobs = () => (state.beside ??= new Set());
+/** Runs the job after the response that started it, here; its row says whether it's still wanted. */
+function schedule(id: string): void {
+  const work = () => runJob(id).catch((error: unknown) => logServerError(`job ${id}`, error));
+  try {
+    after(work);
+  } catch {
+    // Outside a request (a script, a test) nothing holds a response, so start it now.
+    void work();
+  }
+}
 
 /** Runs a failed job again, as the same job with the same input. */
 export async function retryJob(id: string): Promise<boolean> {
@@ -148,20 +155,21 @@ export async function retryJob(id: string): Promise<boolean> {
     data: { status: JobStatus.QUEUED, step: null, error: null, result: Prisma.DbNull, startedAt: null, finishedAt: null },
   });
   if (count === 0) return false;
-  await notify(id);
-  enqueue(id);
+  schedule(id);
   return true;
 }
 
-/** Stops a queued or running job; it ends as failed with "Cancelled.". */
+/**
+ * Stops a queued or running job; it ends as failed with "Cancelled.". Works
+ * from any instance: a run that's going on elsewhere finds the row ended at
+ * its next step and stops there.
+ */
 export async function cancelJob(id: string): Promise<void> {
-  const queued = state.queue.indexOf(id);
-  if (queued >= 0) {
-    state.queue.splice(queued, 1);
-    await finish(id, { status: JobStatus.FAILED, error: JOB_MESSAGES.cancelled });
-    return;
-  }
-  state.running.get(id)?.abort();
+  const { count } = await prisma.job.updateMany({
+    where: { id, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
+    data: { status: JobStatus.FAILED, error: JOB_MESSAGES.cancelled, finishedAt: new Date() },
+  });
+  if (count > 0) controllers.get(id)?.abort();
 }
 
 /** Stops every queued or running job that works on an application, e.g. before it's deleted. */
@@ -173,36 +181,42 @@ export async function cancelApplicationJobs(applicationId: string): Promise<void
   for (const job of unfinished) await cancelJob(job.id);
 }
 
-/** Calls `listener` with the job's state after every change; returns how to stop. */
+/** Calls `listener` with the job's state whenever it changes, until it's finished; returns how to stop. Reads the row, so any instance can follow it. */
 export function subscribeJob(id: string, listener: Listener): () => void {
-  const listeners = state.listeners.get(id) ?? new Set();
-  listeners.add(listener);
-  state.listeners.set(id, listeners);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) state.listeners.delete(id);
+  let stopped = false;
+  let last: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    stopped = true;
+    clearTimeout(timer);
   };
+  const check = async (): Promise<void> => {
+    try {
+      const job = await getJob(id);
+      if (stopped) return;
+      // Gone (deleted, or its application with it): nothing more will come.
+      if (!job) return stop();
+      const json = JSON.stringify(job);
+      if (json !== last) {
+        last = json;
+        listener(job);
+      }
+      if (isFinished(job)) return stop();
+    } catch {
+      // Offline for a moment: try again.
+    }
+    if (!stopped) timer = setTimeout(check, FOLLOW_MS);
+  };
+  void check();
+  return stop;
 }
 
-async function notify(id: string): Promise<void> {
-  const listeners = state.listeners.get(id);
-  if (!listeners?.size) return;
-  const job = await getJob(id);
-  if (job) for (const listener of listeners) listener(job);
-}
-
-/** Records how a job ended; one deleted meanwhile (its application, a discarded import) just ends. */
+/** Ends a job's row, unless it was ended meanwhile (cancelled, or deleted with its application). */
 async function finish(
   id: string,
   data: { status: JobStatus; result?: Prisma.InputJsonValue; error?: string },
 ): Promise<void> {
-  const { count } = await prisma.job.updateMany({ where: { id }, data: { ...data, finishedAt: new Date() } });
-  if (count > 0) await notify(id);
-}
-
-function enqueue(id: string): void {
-  if (!state.queue.includes(id)) state.queue.push(id);
-  void pump();
+  await prisma.job.updateMany({ where: { id, status: JobStatus.RUNNING }, data: { ...data, finishedAt: new Date() } });
 }
 
 async function concurrency(): Promise<number> {
@@ -213,44 +227,48 @@ async function concurrency(): Promise<number> {
   }
 }
 
-async function pump(): Promise<void> {
-  if (state.pumping) return;
-  state.pumping = true;
-  try {
-    const limit = await concurrency();
-    const beside = besideJobs();
-    let counted = [...state.running.keys()].filter((id) => !beside.has(id)).length;
-    // In order; a job beside the others starts whatever the limit, the rest while there's room.
-    for (const id of [...state.queue]) {
-      const free = beside.has(id);
-      if (!free && counted >= limit) continue;
-      state.queue.splice(state.queue.indexOf(id), 1);
-      if (!free) counted++;
-      const controller = new AbortController();
-      state.running.set(id, controller);
-      void execute(id, controller).finally(() => {
-        state.running.delete(id);
-        beside.delete(id);
-        void pump();
-      });
-    }
-  } finally {
-    state.pumping = false;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Whether a job of this type may start now: beside the others always, else while fewer than the limit run here and elsewhere. */
+async function hasRoom(type: string): Promise<boolean> {
+  if (state.definitions.get(type)?.beside) return true;
+  const beside = [...state.definitions.values()].filter((definition) => definition.beside).map((definition) => definition.type);
+  // Counted from the rows, so every instance sees the same jobs running. Two starting at once can
+  // still briefly pass the limit; for one person's jobs that's harmless.
+  const running = await prisma.job.count({ where: { status: JobStatus.RUNNING, type: { notIn: beside } } });
+  return running < (await concurrency());
+}
+
+/** Marks a queued job as running, if it still is queued. */
+async function claim(id: string): Promise<boolean> {
+  const { count } = await prisma.job.updateMany({
+    where: { id, status: JobStatus.QUEUED },
+    data: { status: JobStatus.RUNNING, startedAt: new Date() },
+  });
+  return count > 0;
+}
+
+/** Runs a queued job once there's room for it; stops as soon as the row says it's no longer queued. */
+async function runJob(id: string): Promise<void> {
+  // Job types register when their module loads; make sure they all have.
+  await import("./definitions");
+  for (;;) {
+    const job = await prisma.job.findUnique({ where: { id }, select: { type: true, status: true } });
+    if (job?.status !== JobStatus.QUEUED) return;
+    if ((await hasRoom(job.type)) && (await claim(id))) return execute(id);
+    await sleep(WAIT_MS);
   }
 }
 
-async function execute(id: string, controller: AbortController): Promise<void> {
+async function execute(id: string): Promise<void> {
+  const controller = new AbortController();
+  controllers.set(id, controller);
   let type: string | undefined;
   try {
-    const job = await prisma.job.update({
-      where: { id },
-      data: { status: JobStatus.RUNNING, startedAt: new Date() },
-      select: { type: true, input: true },
-    });
+    const job = await prisma.job.findUnique({ where: { id }, select: { type: true, input: true } });
+    // Deleted between starting and here: nothing to do.
+    if (!job) return;
     type = job.type;
-    await notify(id);
-    // Job types register when their module loads; make sure they all have.
-    await import("./definitions");
     const definition = state.definitions.get(job.type);
     if (!definition) throw new Error(`No job type "${job.type}" is defined.`);
 
@@ -258,10 +276,9 @@ async function execute(id: string, controller: AbortController): Promise<void> {
       id,
       signal: controller.signal,
       step: async (name) => {
-        // Deleted meanwhile: there's no one left to do it for.
-        const { count } = await prisma.job.updateMany({ where: { id }, data: { step: name } });
+        // Deleted or cancelled meanwhile: there's no one left to do it for.
+        const { count } = await prisma.job.updateMany({ where: { id, status: JobStatus.RUNNING }, data: { step: name } });
         if (count === 0) controller.abort();
-        else await notify(id);
       },
     });
     // A NUL character can't be saved; the schema checks the result without them, as it will be saved.
@@ -279,6 +296,8 @@ async function execute(id: string, controller: AbortController): Promise<void> {
       logServerWarning(`job ${id}`, `${type ?? "job"} failed: AI ${error.kind}${error.detail ? ` (${error.detail})` : ""}`);
     }
     await finish(id, { status: JobStatus.FAILED, error: message }).catch((cause: unknown) => logServerError(`job ${id}`, cause));
+  } finally {
+    controllers.delete(id);
   }
 }
 

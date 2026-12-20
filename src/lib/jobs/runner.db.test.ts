@@ -19,6 +19,20 @@ vi.spyOn(console, "warn").mockImplementation(() => {});
 
 const prisma = () => db.client!;
 
+// `after` runs work once the response is sent; outside a request it would throw. Here it runs the
+// work at once, or, while `hold` is set, keeps it for the test to run, as a later request would.
+const later = vi.hoisted(() => ({ hold: false, queued: [] as Array<() => unknown> }));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (work: () => unknown) => {
+    if (later.hold) later.queued.push(work);
+    else void work();
+  },
+}));
+const runLater = () => {
+  for (const work of later.queued.splice(0)) void work();
+};
+
 /** Waits until `check` passes, for work that runs in the background. */
 async function eventually(check: () => Promise<void>, timeout = 3000) {
   const started = Date.now();
@@ -63,6 +77,8 @@ const release = (name: string) => eventually(async () => {
 beforeEach(async () => {
   await resetDatabase(prisma());
   ai.provider = "LOCAL";
+  later.hold = false;
+  later.queued.length = 0;
 });
 afterAll(() => prisma().$disconnect());
 
@@ -71,13 +87,11 @@ describe("the job runner", () => {
     const seen: string[] = [];
     const id = await startJob(gated, { name: "Jane", fail: "no" }, { key: "application:1" });
     const stop = subscribeJob(id, (job) => seen.push(`${job.status}${job.step ? ` · ${job.step}` : ""}`));
-    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    await eventually(async () => expect(seen).toContain("RUNNING · Waiting"));
     await release("Jane");
-    await eventually(async () => (await status(id)).toBe("DONE"));
+    await eventually(async () => expect(seen.at(-1)).toBe("DONE · Greeting"));
     stop();
     expect(await getJob(id)).toMatchObject({ step: "Greeting", error: null, result: { greeting: "Hello, Jane" } });
-    expect(seen).toContain("RUNNING · Waiting");
-    expect(seen.at(-1)).toBe("DONE · Greeting");
     const row = await prisma().job.findUniqueOrThrow({ where: { id } });
     expect(row).toMatchObject({ type: "test-gated", key: "application:1", input: { name: "Jane", fail: "no" } });
     expect(row.startedAt).not.toBeNull();
@@ -143,6 +157,57 @@ describe("the job runner", () => {
     await release("Retry");
     await eventually(async () => (await status(id)).toBe("FAILED"));
     expect(await prisma().job.count()).toBe(1);
+  });
+
+  it("runs a job after the response, not while starting it (A6a)", async () => {
+    later.hold = true;
+    const id = await startJob(gated, { name: "Later", fail: "no" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    (await status(id)).toBe("QUEUED");
+    expect(later.queued).toHaveLength(1);
+    later.hold = false;
+    runLater();
+    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    await release("Later");
+    await eventually(async () => (await status(id)).toBe("DONE"));
+  });
+
+  it("keeps no state between requests: another instance cancels a running job from its row (A6a)", async () => {
+    const id = await startJob(gated, { name: "Elsewhere", fail: "no" });
+    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    vi.resetModules();
+    const another = await import("./runner");
+    await another.cancelJob(id);
+    expect(await getJob(id)).toMatchObject({ status: "FAILED", error: "Cancelled." });
+    await release("Elsewhere");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await getJob(id)).toMatchObject({ status: "FAILED", error: "Cancelled." });
+  });
+
+  it("cancels a queued job from another instance, and its run then does nothing (A6a)", async () => {
+    later.hold = true;
+    const id = await startJob(gated, { name: "Waiting elsewhere", fail: "no" });
+    vi.resetModules();
+    const another = await import("./runner");
+    await another.cancelJob(id);
+    expect(await getJob(id)).toMatchObject({ status: "FAILED", error: "Cancelled." });
+    later.hold = false;
+    runLater();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(gates.has("Waiting elsewhere")).toBe(false);
+    expect(await getJob(id)).toMatchObject({ status: "FAILED", error: "Cancelled." });
+  });
+
+  it("follows a job's progress from another instance, through its row (A6a)", async () => {
+    const id = await startJob(gated, { name: "Followed", fail: "no" });
+    await eventually(async () => (await status(id)).toBe("RUNNING"));
+    vi.resetModules();
+    const another = await import("./runner");
+    const seen: string[] = [];
+    const stop = another.subscribeJob(id, (job) => seen.push(job.status));
+    await release("Followed");
+    await eventually(async () => expect(seen.at(-1)).toBe("DONE"));
+    stop();
   });
 
   it("runs one job at a time for a local model, more for hosted ones", async () => {
