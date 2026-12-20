@@ -31,7 +31,7 @@ import { JobsStep } from "./jobs-step";
 import { ScoringStep } from "./scoring-step";
 import { SetupFrame } from "./setup-frame";
 
-export const metadata: Metadata = { title: "Set up Dossier" };
+export const metadata: Metadata = { title: "Set up Dossier Air" };
 
 /** The setup guide (E21); the step is in `?step=`, else where it was left. */
 export default async function WelcomePage({ searchParams }: PageProps<"/welcome">) {
@@ -44,7 +44,7 @@ export default async function WelcomePage({ searchParams }: PageProps<"/welcome"
     return (
       <SetupFrame
         step="start"
-        title="Welcome to Dossier"
+        title="Welcome to Dossier Air"
         complete
         lead={
           <>

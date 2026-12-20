@@ -1,6 +1,7 @@
 {
-  "name": "dossier.aien.me",
+  "name": "dossier-air",
   "version": "1.16.0",
+  "description": "Dossier Air: a fork of Dossier that runs without a server of your own.",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
