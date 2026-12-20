@@ -42,12 +42,30 @@ describe("nightly backups (E10-7)", () => {
     const at = (iso: string) => new Date(iso);
     // 03:30 in Amsterdam (CEST, UTC+2) on 28 September 2026.
     expect(backupDue(at("2026-09-28T01:30:00Z"), amsterdam, null)).toBe(true);
-    // Mid-afternoon there is not night, whatever the server's zone says.
-    expect(backupDue(at("2026-09-28T12:00:00Z"), amsterdam, null)).toBe(false);
+    // Mid-afternoon, two hours after the last: not night, and not a day yet.
+    expect(backupDue(at("2026-09-28T12:00:00Z"), amsterdam, at("2026-09-28T10:00:00Z"))).toBe(false);
     // Already written on this Amsterdam day: not again tonight.
     expect(backupDue(at("2026-09-28T01:45:00Z"), amsterdam, at("2026-09-28T01:30:00Z"))).toBe(false);
     // Yesterday's, written at 22:30 there: due again.
     expect(backupDue(at("2026-09-28T01:30:00Z"), amsterdam, at("2026-09-27T20:30:00Z"))).toBe(true);
+    // A day after the last, even in the afternoon, when the calls never come at night.
+    expect(backupDue(at("2026-09-28T12:00:00Z"), amsterdam, at("2026-09-27T11:00:00Z"))).toBe(true);
+  });
+
+  it("writes one a day from a once-a-day call at 02:00 UTC, which is the evening before in Los Angeles", async () => {
+    await saveSettings({ nightlyBackup: true, timeZone: "America/Los_Angeles" });
+    expect(await runDueNightlyBackup(new Date("2026-09-28T02:00:00Z"))).toBe("written");
+    expect(await runDueNightlyBackup(new Date("2026-09-29T02:00:00Z"))).toBe("written");
+    expect(await runDueNightlyBackup(new Date("2026-09-29T02:00:05Z"))).toBe("not-due");
+    expect(await backups()).toHaveLength(2);
+  });
+
+  it("writes one backup however often it's called, even when the backups folder is emptied between calls", async () => {
+    await saveSettings({ nightlyBackup: true, timeZone: "Europe/Amsterdam" });
+    expect(await runDueNightlyBackup(new Date("2026-09-28T01:30:00Z"))).toBe("written");
+    await rm(path.join(dataDir.path, "backups"), { recursive: true, force: true });
+    expect(await runDueNightlyBackup(new Date("2026-09-28T01:50:00Z"))).toBe("not-due");
+    expect(await backups()).toEqual([]);
   });
 
   it("write an export while they're on", async () => {

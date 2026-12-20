@@ -1,33 +1,32 @@
 import "server-only";
 
-import { stat, unlink } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
 import path from "node:path";
 
 import { backupsDir, listBackups, writeBackup } from "@/lib/backups";
-import { dayOf } from "@/lib/calendar-view";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
-import { isNight } from "@/lib/schedule/night";
+import { dailyDue } from "@/lib/schedule/night";
 
 // Nightly backups (E10-7, SET-10): while "Nightly backups" is on, one export
 // is written each night, and backups older than DOSSIER_BACKUP_RETENTION_DAYS
 // are removed. Run from the schedule endpoint (ADR-0003), which may be called
-// late, twice or not at all: a night's backup is written once, and only in
-// the night in the Owner's time zone, so a computer that's off at night, or a
-// call from a server in another zone, still gets its one.
+// late, twice or not at all: a backup is written at night in the Owner's time
+// zone when there's one to write, or once a day however the calls fall, and
+// when it was last written is kept in the database, not the backups folder.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Whether a nightly backup should be written now: it's night in `timeZone`,
- * and the last nightly backup (if any) wasn't written on this day there.
+ * Whether a nightly backup should be written now (see dailyDue): it's night
+ * in `timeZone` and the last one was on an earlier day there, or it's been a
+ * day since the last one, or there's none yet.
  */
 export function backupDue(now: Date, timeZone: string, lastBackup: Date | null): boolean {
-  if (!isNight(now, timeZone)) return false;
-  return !lastBackup || dayOf(lastBackup, timeZone) !== dayOf(now, timeZone);
+  return dailyDue(now, timeZone, lastBackup);
 }
 
 /** Deletes backups older than the retention; returns how many went. */
@@ -47,7 +46,7 @@ export async function runNightlyBackup(now = new Date()): Promise<"written" | "o
   try {
     await writeBackup("nightly", now);
     await pruneBackups(now);
-    await saveSettings({ backupProblem: null });
+    await saveSettings({ backupProblem: null, lastNightlyBackup: now.toISOString() });
     return "written";
   } catch (error) {
     logServerError("nightly backup", error);
@@ -56,11 +55,10 @@ export async function runNightlyBackup(now = new Date()): Promise<"written" | "o
   }
 }
 
-/** When the newest nightly backup was written, if any. */
+/** When the last nightly backup was written, if any: kept in Settings, so it holds wherever the backups folder doesn't. */
 export async function lastNightlyBackup(): Promise<Date | null> {
-  const [latest] = (await listBackups()).filter((backup) => backup.name.startsWith("dossier-backup-nightly-"));
-  if (!latest) return null;
-  return (await stat(path.join(backupsDir(), latest.name)).catch(() => null))?.mtime ?? null;
+  const { lastNightlyBackup: at } = await loadSettings();
+  return at ? new Date(at) : null;
 }
 
 /**

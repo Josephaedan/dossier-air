@@ -64,6 +64,7 @@ describe("stored settings", () => {
       dashboardPeriod: "all",
       quietDays: 7,
       backupProblem: null,
+      lastNightlyBackup: null,
       portals: null,
       portalKeysEnc: {},
       portalWithdrawalsKept: {},

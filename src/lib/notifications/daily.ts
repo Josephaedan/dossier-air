@@ -4,21 +4,19 @@ import { ApplicationStatus } from "@/generated/prisma/enums";
 import { dayOf } from "@/lib/calendar-view";
 import { quietApplications } from "@/lib/dashboard";
 import { loadDashboardApplications } from "@/lib/dashboard-data";
+import { hourIn } from "@/lib/schedule/night";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
 import { emit } from "./notify";
 
 // The daily notification check (E26-7, #422): once a day at 18:00 in the
-// user's time zone, like the agent's schedule, the events that come with a
+// Owner's time zone, like the agent's schedule, the events that come with a
 // date: an interview tomorrow, follow-ups due ("No news for N days", as the
 // dashboard counts them). The schedule endpoint calls it (ADR-0003); a call
 // that's after 18:00 runs it, and one that's off all evening skips the day.
 
 const DAILY_HOUR = 18;
-
-/** The hour in `timeZone`, 0 to 23. */
-const hourIn = (moment: Date, timeZone: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).format(moment));
 
 /** "2026-11-17" for "2026-11-16". */
 function nextDay(day: string): string {
@@ -42,7 +40,7 @@ export async function runDailyCheck(now = new Date()): Promise<"waiting" | "done
 
   const applications = (await loadDashboardApplications()).filter((application) => !application.archived);
 
-  // An interview tomorrow: one message each, with its time in the user's zone.
+  // An interview tomorrow: one message each, with its time in the Owner's zone.
   const tomorrow = nextDay(today);
   const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   for (const application of applications) {

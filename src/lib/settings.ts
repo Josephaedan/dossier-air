@@ -208,6 +208,8 @@ const settingsSchema = z.object({
   setupGuide: json(setupGuideSchema).nullable().catch(null),
   /** Why the last nightly backup failed; null once one works again (E10-7). */
   backupProblem: z.string().nullable().catch(null),
+  /** When the last nightly backup was written (E10-7), so a call that's repeated doesn't write another; kept here, not in the backups folder, which a server may not keep. */
+  lastNightlyBackup: z.iso.datetime().nullable().catch(null),
   // Job search (E22-3): which portals are on and their fields, by portal id.
   // Null means "not set in the app": DOSSIER_JOBS_SOURCE decides. Secrets are
   // in portalKeysEnc, each encrypted like the AI key, and never exported.
