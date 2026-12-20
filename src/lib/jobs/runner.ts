@@ -56,10 +56,16 @@ export type JobView<R = unknown> = {
 
 const JOB_MESSAGES = {
   failed: "Something went wrong while working on this. Try again.",
-  interrupted: "Dossier restarted before this finished. Try again.",
+  stalled: "Stopped without finishing. Try again.",
   cancelled: "Cancelled.",
 } as const;
 
+/**
+ * How long a running job may go without progress (every step, and its start, moves the row's
+ * updatedAt) before it's reported as stopped. Vercel's default function duration limit is 300 s;
+ * this sits a little above it, so a job whose function is still alive is never failed early.
+ */
+export const STALLED_AFTER_MS = 330 * 1000;
 /** Jobs at once, whichever hosted provider (ADR-0005). */
 const HOSTED_CONCURRENCY = 3;
 /** How often a job waiting for a free slot looks again, and a follower reads the row. */
@@ -90,17 +96,31 @@ export function defineJob<I, R>(definition: JobDefinition<I, R>): JobDefinition<
 
 const VIEW_FIELDS = { id: true, type: true, status: true, step: true, error: true, result: true } as const;
 
+/**
+ * Marks the running jobs matching `where` that have made no progress past the limit as failed, so
+ * their page offers Retry. A job whose function was killed never writes its own end.
+ */
+async function failStalledJobs(where: Prisma.JobWhereInput, db: Pick<typeof prisma, "job"> = prisma): Promise<void> {
+  await db.job.updateMany({
+    where: { ...where, status: JobStatus.RUNNING, updatedAt: { lt: new Date(Date.now() - STALLED_AFTER_MS) } },
+    data: { status: JobStatus.FAILED, error: JOB_MESSAGES.stalled, finishedAt: new Date() },
+  });
+}
+
 export async function getJob(id: string): Promise<JobView | null> {
+  await failStalledJobs({ id });
   return prisma.job.findUnique({ where: { id }, select: VIEW_FIELDS });
 }
 
 /** The newest job for something on screen, e.g. "application:<id>", to reattach after a reload. */
 export async function findLatestJob(key: string): Promise<JobView | null> {
+  await failStalledJobs({ key });
   return prisma.job.findFirst({ where: { key }, orderBy: { createdAt: "desc" }, select: VIEW_FIELDS });
 }
 
 /** Jobs for something on screen that are still queued or running, oldest first, with their input. */
 export async function findUnfinishedJobs(key: string): Promise<{ id: string; type: string; input: unknown }[]> {
+  await failStalledJobs({ key });
   return prisma.job.findMany({
     where: { key, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
     orderBy: { createdAt: "asc" },
@@ -233,6 +253,8 @@ async function claim(id: string, type: string): Promise<boolean> {
   const beside = [...state.definitions.values()].filter((definition) => definition.beside).map((definition) => definition.type);
   return prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, CLAIM_LOCK);
+    // A stalled job holds no slot: fail it first, so it doesn't count against the limit.
+    await failStalledJobs({}, tx);
     if (!free && (await tx.job.count({ where: { status: JobStatus.RUNNING, type: { notIn: beside } } })) >= limit) return false;
     const { count } = await tx.job.updateMany({
       where: { id, status: JobStatus.QUEUED },
@@ -294,16 +316,4 @@ async function execute(id: string): Promise<void> {
   } finally {
     controllers.delete(id);
   }
-}
-
-/**
- * Called once at startup: jobs a previous process left queued or running
- * can't finish, so they're marked failed and the page offers Retry.
- */
-export async function recoverInterruptedJobs(): Promise<number> {
-  const { count } = await prisma.job.updateMany({
-    where: { status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
-    data: { status: JobStatus.FAILED, error: JOB_MESSAGES.interrupted, finishedAt: new Date() },
-  });
-  return count;
 }
