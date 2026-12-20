@@ -15,19 +15,29 @@ _Avoid_: user, recruiter (a visitor may be one, but nothing depends on it)
 **Portfolio**:
 The Owner's own public website, separate from Dossier Air, which may show their experiences and embed the resume.
 
+**Content source**:
+Where the Public profile's content comes from, one per deployment: Dossier Air itself (the default, filled by importing a resume and editing), or a connected Git repository of Portfolio content.
+_Avoid_: CMS, data source
+
 **Portfolio content**:
-Files in a GitHub repository, in Dossier Air's documented content format, describing experiences, projects, education, achievements and technologies. When the Owner connects one, it is the source of truth for everything it describes; without one, Dossier Air's own data is.
-_Avoid_: portfolio data, CMS
+Files in a Git repository, in Dossier Air's documented content format, describing experiences, projects, education, achievements and technologies. Only exists when the Owner connects a repository as the Content source.
+_Avoid_: portfolio data
+
+**Resume import**:
+Filling a profile from an existing resume (a PDF, Word or Markdown file, or a Google Doc), by merging into it or replacing it, after the Owner sees what changes.
+
+**Content API**:
+The read-only, public JSON Resume view of the Public profile that Portfolios can build from; a webhook tells them when it changes.
 
 **Public profile**:
-The one Dossier profile that Visitors' resumes are made from. It mirrors the Portfolio content; a change to it in Dossier is proposed back to the Portfolio as a pull request.
+The one profile that Visitors' resumes and the Content API are made from. When the Content source is a Git repository, it mirrors the Portfolio content and changes made in Dossier Air are proposed back as a pull request.
 _Avoid_: main profile, default profile
 
 **Public field**:
 A contact detail of the Public profile that the Owner allows on resumes given to Visitors.
 
 **Proposed change**:
-An edit the Owner makes to the Public profile in Dossier that isn't in the Portfolio content yet. It counts at once (Visitors' resumes use it) and stays proposed until merged; if it's turned down, the Portfolio content wins again.
+In Git mode only: an edit the Owner makes to the Public profile in Dossier Air that isn't in the Portfolio content yet. It counts at once (Visitors' resumes use it) and stays proposed until merged; if it's turned down, the Portfolio content wins again.
 _Avoid_: draft, pending edit
 
 **Headline** and **Summary**:
@@ -59,10 +69,11 @@ One job the Owner applies to, tracked from draft to offer. Only the Owner makes 
 - A **Visitor** gets a **Latest resume** or a **Tailored resume**, both made from the **Public profile**.
 - Each **Tailored resume** a Visitor asks for leaves one **Lead**.
 - A **Lead** becomes at most one **Application**.
-- The **Public profile** mirrors the **Portfolio content**. Other profiles are Dossier's alone.
+- Each deployment has one **Content source**. When it's a Git repository, the **Public profile** mirrors the **Portfolio content**; other profiles are Dossier Air's alone either way.
+- The **Content API** always reads the **Public profile**, whatever the Content source.
 - **Proposed changes** to the Public profile travel together, as one proposal to the Portfolio, until it's merged or turned down.
 - The Public profile's Headline, Summary and other Dossier-only sections never become Portfolio content.
 
 ## Flagged ambiguities
 
-- "Source of truth" for the Public profile: resolved as the **Portfolio content**. Dossier's copy is a mirror, and its edits are proposals until merged.
+- "Source of truth" for the Public profile: resolved per deployment as the **Content source**. Dossier Air by default; the Portfolio content when a Git repository is connected, where Dossier Air's edits are proposals until merged.
