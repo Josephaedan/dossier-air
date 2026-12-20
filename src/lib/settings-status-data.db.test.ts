@@ -11,7 +11,7 @@ vi.mock("@/lib/prisma", async () => {
   db.client = createTestClient();
   return { prisma: db.client };
 });
-vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32), DOSSIER_BACKUP_RETENTION_DAYS: 14, DATABASE_URL: process.env.DATABASE_URL, DOSSIER_DATA_DIR: "/tmp/dossier-status-test" } }));
+vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32), DOSSIER_BACKUP_RETENTION_DAYS: 14, DATABASE_URL: process.env.DATABASE_URL } }));
 const prisma = () => db.client!;
 
 beforeEach(() => resetDatabase(prisma()));

@@ -1,7 +1,5 @@
 import "server-only";
 
-import path from "node:path";
-
 import { z } from "zod";
 
 import { isPasswordHash } from "@/lib/auth/password-hash";
@@ -55,9 +53,6 @@ const schema = z.object({
       error: "DATABASE_URL must be a PostgreSQL connection string starting with postgresql://.",
     }),
   ),
-  DOSSIER_DATA_DIR: z
-    .preprocess(unsetIfEmpty, z.string().default("/data"))
-    .transform((dir) => path.resolve(dir)),
   DOSSIER_BACKUP_RETENTION_DAYS: z
     .preprocess(unsetIfEmpty, z.string().trim().default("14"))
     .pipe(

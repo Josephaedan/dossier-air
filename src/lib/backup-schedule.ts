@@ -1,19 +1,18 @@
 import "server-only";
 
-import { unlink } from "node:fs/promises";
-import path from "node:path";
-
-import { backupsDir, listBackups, writeBackup } from "@/lib/backups";
+import { BACKUP_PREFIX, listBackups, writeBackup } from "@/lib/backups";
+import { blobStore } from "@/lib/blob-store";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
+import { STAGED_IMPORT_PREFIX } from "@/lib/import-staging";
 import { dailyDue } from "@/lib/schedule/night";
 
 // Nightly backups (E10-7, SET-10): while "Nightly backups" is on, one export
-// is written each night, and backups older than DOSSIER_BACKUP_RETENTION_DAYS
-// are removed. Run from the schedule endpoint (ADR-0003), which may be called
+// is written each night to private Blob storage, and backups older than
+// DOSSIER_BACKUP_RETENTION_DAYS are removed. Run from the schedule endpoint (ADR-0003), which may be called
 // late, twice or not at all: a backup is written at night in the Owner's time
 // zone when there's one to write, or once a day however the calls fall, and
 // when it was last written is kept in the database, not the backups folder.
@@ -33,8 +32,16 @@ export function backupDue(now: Date, timeZone: string, lastBackup: Date | null):
 export async function pruneBackups(now: Date, days = env.DOSSIER_BACKUP_RETENTION_DAYS): Promise<number> {
   const cutoff = now.getTime() - days * DAY_MS;
   const old = (await listBackups()).filter((backup) => backup.modified.getTime() < cutoff);
-  await Promise.all(old.map((backup) => unlink(path.join(backupsDir(), backup.name)).catch(() => {})));
+  for (const backup of old) await blobStore().del(`${BACKUP_PREFIX}${backup.name}`);
   return old.length;
+}
+
+/** Removes imports staged for upload and never imported (A9), a day after they were staged. */
+export async function pruneStagedImports(now: Date): Promise<number> {
+  const store = blobStore();
+  const stale = (await store.list(STAGED_IMPORT_PREFIX)).filter((file) => now.getTime() - file.uploadedAt.getTime() > DAY_MS);
+  for (const file of stale) await store.del(file.pathname);
+  return stale.length;
 }
 
 /**
@@ -46,6 +53,7 @@ export async function runNightlyBackup(now = new Date()): Promise<"written" | "o
   try {
     await writeBackup("nightly", now);
     await pruneBackups(now);
+    await pruneStagedImports(now);
     await saveSettings({ backupProblem: null, lastNightlyBackup: now.toISOString() });
     return "written";
   } catch (error) {

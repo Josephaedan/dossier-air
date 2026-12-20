@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import { EnvError, parseEnv } from "./env";
@@ -33,7 +31,6 @@ describe("parseEnv", () => {
   it("accepts the required variables and fills in defaults", () => {
     expect(parseEnv(valid)).toEqual({
       ...valid,
-      DOSSIER_DATA_DIR: "/data",
       DOSSIER_BACKUP_RETENTION_DAYS: 14,
     });
   });
@@ -41,7 +38,6 @@ describe("parseEnv", () => {
   it("reads the optional variables", () => {
     const env = parseEnv({
       ...valid,
-      DOSSIER_DATA_DIR: "/srv/dossier",
       DOSSIER_BACKUP_RETENTION_DAYS: "30",
       DOSSIER_AI_PROVIDER: "ai-gateway",
       DOSSIER_AI_URL: "https://ai-gateway.vercel.sh/v1",
@@ -49,7 +45,6 @@ describe("parseEnv", () => {
       DOSSIER_AI_KEY: "sk-test",
     });
     expect(env).toMatchObject({
-      DOSSIER_DATA_DIR: "/srv/dossier",
       DOSSIER_BACKUP_RETENTION_DAYS: 30,
       DOSSIER_AI_PROVIDER: "ai-gateway",
       DOSSIER_AI_URL: "https://ai-gateway.vercel.sh/v1",
@@ -71,15 +66,9 @@ describe("parseEnv", () => {
     expect(problems({ ...valid, CRON_SECRET: "short" })).toEqual([expect.stringMatching(/^CRON_SECRET is too short \(5 characters\)/)]);
   });
 
-  it("resolves a relative data directory", () => {
-    const env = parseEnv({ ...valid, DOSSIER_DATA_DIR: "./data" });
-    expect(env.DOSSIER_DATA_DIR).toBe(path.resolve("data"));
-  });
-
   it("treats empty values as unset", () => {
-    const env = parseEnv({ ...valid, DOSSIER_AI_KEY: "", DOSSIER_DATA_DIR: " " });
+    const env = parseEnv({ ...valid, DOSSIER_AI_KEY: "" });
     expect(env.DOSSIER_AI_KEY).toBeUndefined();
-    expect(env.DOSSIER_DATA_DIR).toBe("/data");
     expect(problems({ ...valid, DOSSIER_PASSWORD: "" })).toEqual([
       expect.stringMatching(/^DOSSIER_PASSWORD is not set\./),
     ]);

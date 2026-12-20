@@ -3,12 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { toast } from "@/components/toast";
+import { upload } from "@vercel/blob/client";
+import { IMPORT_MAX_BYTES } from "@/lib/import-limits";
 
 import { deleteEverything, startZippingPdfs, updateSettings } from "./actions";
 import { DataSection, type BackupStatus } from "./data-section";
 
-const backups: BackupStatus = { on: true, retentionDays: 14, dir: "/data/backups", lastRun: "today at 03:00", problem: null };
+const backups: BackupStatus = { on: true, retentionDays: 14, where: "private Blob storage", lastRun: "today at 03:00", problem: null };
 
+vi.mock("@vercel/blob/client", () => ({ upload: vi.fn(async (pathname: string) => ({ pathname })) }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 vi.mock("./actions", () => ({
   startZippingPdfs: vi.fn(async () => ({ ok: true, data: { jobId: "zip-1", documents: 12 } })),
@@ -137,6 +140,30 @@ describe("Import (E10-6)", () => {
     }
   });
 
+  it("stages a file bigger than a request body in Blob storage, then imports it from there", async () => {
+    const user = userEvent.setup();
+    const big = new File([new Uint8Array(IMPORT_MAX_BYTES + 1)], "dossier-export-big.json", { type: "application/json" });
+    const fetch = vi.fn(async (url: string) =>
+      url.includes("?preview=1")
+        ? Response.json({ incoming: summary, current: { ...summary, applications: 10, themes: 0 }, exportedAt: "2026-09-27T10:00:00Z" })
+        : Response.json({ incoming: summary, backup: "dossier-backup-before-import-2026-09-28-120000.json" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const { container } = render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+      await user.upload(container.querySelector("input[type=file]")!, big);
+      await screen.findByRole("alertdialog", { name: "Replace everything with this export?" });
+      expect(upload).toHaveBeenCalledWith(expect.stringMatching(/^imports\/.+\.json$/), big, expect.objectContaining({ access: "private", handleUploadUrl: "/api/import/upload" }));
+      const staged = vi.mocked(upload).mock.calls[0][0];
+      expect(fetch).toHaveBeenLastCalledWith(`/api/import?preview=1&blob=${encodeURIComponent(staged)}`, expect.objectContaining({ method: "POST" }));
+      await user.click(screen.getByRole("button", { name: "Import and replace" }));
+      expect(fetch).toHaveBeenLastCalledWith(`/api/import?blob=${encodeURIComponent(staged)}`, expect.objectContaining({ method: "POST" }));
+      expect(toast).toHaveBeenLastCalledWith("Imported. Your previous data is backed up as dossier-backup-before-import-2026-09-28-120000.json.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows why a file can't be imported", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "That file isn't a Dossier Air export." }, { status: 400 })));
@@ -149,22 +176,6 @@ describe("Import (E10-6)", () => {
       vi.unstubAllGlobals();
     }
   });
-
-  it("refuses a file over the size limit without sending it", async () => {
-    const user = userEvent.setup();
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    try {
-      const { container } = render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
-      const big = new File(["x"], "big.json", { type: "application/json" });
-      Object.defineProperty(big, "size", { value: 11 * 1024 * 1024 });
-      await user.upload(container.querySelector("input[type=file]")!, big);
-      expect(fetch).not.toHaveBeenCalled();
-      expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^That file is over 10 MB/));
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
 });
 
 describe("Nightly backups (E10-7)", () => {
@@ -172,12 +183,12 @@ describe("Nightly backups (E10-7)", () => {
     render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     const toggle = screen.getByRole("switch", { name: "Nightly backups" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(toggle).toHaveAccessibleDescription("Kept for 14 days in /data/backups. Last one ran today at 03:00.");
+    expect(toggle).toHaveAccessibleDescription("Kept for 14 days in private Blob storage. Last one ran today at 03:00.");
   });
 
   it("says when the first one will run", () => {
     render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={{ ...backups, lastRun: null }} />);
-    expect(screen.getByRole("switch")).toHaveAccessibleDescription("Kept for 14 days in /data/backups. The first one runs tonight at 03:00.");
+    expect(screen.getByRole("switch")).toHaveAccessibleDescription("Kept for 14 days in private Blob storage. The first one runs tonight at 03:00.");
   });
 
   it("shows a failure", () => {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSession } from "@/lib/auth/session";
 import { writeBackup } from "@/lib/backups";
 import { importExport, parseExport } from "@/lib/data-import";
+import { testBlobStore } from "@/test/blob";
 import { freezeSentApplications, keepSentLinksAsAddresses } from "@/lib/frozen-copy";
 
 import { POST } from "./route";
@@ -75,6 +76,29 @@ describe("POST /api/import (E10-6)", () => {
     const response = await post("", { "content-length": String(11 * 1024 * 1024) });
     expect(response.status).toBe(413);
     expect(parseExport).not.toHaveBeenCalled();
+  });
+
+  it("reads a staged upload from Blob storage, and removes it once imported", async () => {
+    await testBlobStore.put("imports/0b6f.json", JSON.stringify({ exportedAt: "x" }), { contentType: "application/json" });
+    const response = await post("?blob=imports/0b6f.json");
+    expect(response.status).toBe(200);
+    expect(parseExport).toHaveBeenLastCalledWith(JSON.stringify({ exportedAt: "x" }));
+    expect(importExport).toHaveBeenCalledOnce();
+    expect(testBlobStore.pathnames("imports/")).toEqual([]);
+  });
+
+  it("previews a staged upload without changing it", async () => {
+    await testBlobStore.put("imports/0b6f.json", "{}", { contentType: "application/json" });
+    expect((await post("?preview=1&blob=imports/0b6f.json")).status).toBe(200);
+    expect(importExport).not.toHaveBeenCalled();
+    expect(testBlobStore.pathnames("imports/")).toEqual(["imports/0b6f.json"]);
+  });
+
+  it("refuses a staged path outside imports/, or one that isn't there", async () => {
+    await testBlobStore.put("backups/dossier-backup-nightly-2026-09-28-030000.json", "{}", { contentType: "application/json" });
+    expect((await post("?blob=backups/dossier-backup-nightly-2026-09-28-030000.json")).status).toBe(400);
+    expect((await post("?blob=imports/gone.json")).status).toBe(404);
+    expect(importExport).not.toHaveBeenCalled();
   });
 
   it("refuses other sites and signed-out visitors", async () => {

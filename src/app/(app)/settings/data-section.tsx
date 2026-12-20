@@ -1,5 +1,6 @@
 "use client";
 
+import { upload } from "@vercel/blob/client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -13,7 +14,8 @@ import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { useTrackSave } from "@/components/save-tracker";
 import { useJob } from "@/hooks/use-job";
-import { IMPORT_MAX_BYTES, IMPORT_TOO_BIG } from "@/lib/import-limits";
+import { IMPORT_MAX_BYTES } from "@/lib/import-limits";
+import { stagedImportPath } from "@/lib/import-staging";
 import type { JobView } from "@/lib/jobs/runner";
 import { downloadFrom } from "@/lib/save-file";
 import { JOB_RETENTION_OPTIONS } from "@/lib/settings";
@@ -26,8 +28,8 @@ type ZipResult = { file: string; fileName: string; documents: number };
 export type BackupStatus = {
   on: boolean;
   retentionDays: number;
-  /** DOSSIER_DATA_DIR/backups */
-  dir: string;
+  /** Where they're kept, in words: "private Blob storage". */
+  where: string;
   /** "today at 03:00", or null before the first one. */
   lastRun: string | null;
   /** Why the last one failed, if it did. */
@@ -41,7 +43,9 @@ const timeZones = (current: string) => {
 };
 
 type Summary = { applications: number; roles: number; skills: number; themes: number; notes: number };
-type Preview = { file: File; incoming: Summary; current: Summary; exportedAt: string };
+/** An import: the file itself, or the path of one staged in Blob storage (A9). */
+type ImportSource = File | string;
+type Preview = { source: ImportSource; incoming: Summary; current: Summary; exportedAt: string };
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** "8 applications, 3 roles, 12 skills and 1 custom theme" */
@@ -52,12 +56,16 @@ function describe({ applications, roles, skills, themes }: Summary): string {
 }
 
 /** An import request's answer: the JSON, or a plain error. */
-async function send(file: File, preview: boolean): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+async function send(source: ImportSource, preview: boolean): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   try {
-    const response = await fetch(`/api/import${preview ? "?preview=1" : ""}`, {
+    const params = new URLSearchParams();
+    if (preview) params.set("preview", "1");
+    if (typeof source === "string") params.set("blob", source);
+    const query = params.toString();
+    const response = await fetch(`/api/import${query ? `?${query}` : ""}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: file,
+      body: typeof source === "string" ? undefined : source,
     });
     const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     if (response.status === 413) return { ok: false, error: typeof body?.error === "string" ? body.error : "That file is too big for this server to accept." };
@@ -113,22 +121,33 @@ export function DataSection({
   });
   const zipping = starting || (zip !== null && zip.status !== "DONE" && zip.status !== "FAILED");
 
-  // E10-6: read the file, say what it replaces, and only then import.
+  // E10-6: read the file, say what it replaces, and only then import. A file too
+  // big for a request body goes to Blob storage first (A9), and is read from there.
   const chooseFile = async (file: File | undefined) => {
     if (fileInput.current) fileInput.current.value = "";
     if (!file) return;
-    if (file.size > IMPORT_MAX_BYTES) return toast(IMPORT_TOO_BIG);
     setImporting(true);
-    const result = await send(file, true);
+    let source: ImportSource = file;
+    if (file.size > IMPORT_MAX_BYTES) {
+      try {
+        const pathname = stagedImportPath(crypto.randomUUID());
+        await upload(pathname, file, { access: "private", handleUploadUrl: "/api/import/upload", contentType: "application/json" });
+        source = pathname;
+      } catch {
+        setImporting(false);
+        return toast("That file couldn't be uploaded. Try again.");
+      }
+    }
+    const result = await send(source, true);
     setImporting(false);
     if (!result.ok) return toast(result.error);
-    setPreview({ file, ...(result.data as Omit<Preview, "file">) });
+    setPreview({ source, ...(result.data as Omit<Preview, "source">) });
   };
 
-  const runImport = async (file: File) => {
+  const runImport = async (source: ImportSource) => {
     setImporting(true);
     toast("Backing up your data, then importing…");
-    const result = await send(file, false);
+    const result = await send(source, false);
     setImporting(false);
     if (!result.ok) return toast(result.error);
     toast(`Imported. Your previous data is backed up as ${String(result.data.backup)}.`);
@@ -301,7 +320,7 @@ export function DataSection({
             label="Nightly backups"
             description={
               nightly
-                ? `Kept for ${backups.retentionDays} days in ${backups.dir}. ${
+                ? `Kept for ${backups.retentionDays} days in ${backups.where}. ${
                     backups.lastRun ? `Last one ran ${backups.lastRun}.` : "The first one runs tonight at 03:00."
                   }`
                 : "Off. You'll only have what you export yourself."
@@ -330,7 +349,7 @@ export function DataSection({
             </>
           }
           confirmLabel="Import and replace"
-          onConfirm={() => void runImport(preview.file)}
+          onConfirm={() => void runImport(preview.source)}
         />
       )}
     </>
