@@ -8,6 +8,7 @@ import { LanguageLevel } from "@/generated/prisma/enums";
 import { useJob } from "@/hooks/use-job";
 import type { ImportedProfile } from "@/lib/profile-import";
 
+import { buttonClassName } from "@/components/ui/button";
 import type { ImportChanges } from "@/lib/profile-import-changes";
 
 import { applyProfileImport, discardProfileImport, profileImportChanges } from "../actions";
@@ -74,6 +75,9 @@ beforeEach(() => {
   vi.mocked(useJob).mockReturnValue(null);
 });
 
+const none = { added: [], changed: [], missing: [], cleared: [], related: [] };
+const nothingElse = { headline: "", summary: "", skills: [], order: [] };
+
 describe("ProfileImport (E4-10)", () => {
   it("says where a hosted provider sends the resume, and needs a provider at all", () => {
     const { unmount } = render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="ANTHROPIC" initialJobId={null} />);
@@ -131,12 +135,15 @@ describe("ProfileImport (E4-10)", () => {
         added: ["Design Lead · Acme Payments"],
         changed: [{ title: "Product Designer · Fieldnote", fields: [{ label: "Bullets", before: "My own bullets", after: "Led the redesign" }] }],
         missing: ["Senior Designer · Northwind"],
+        cleared: [],
+        related: [],
       },
-      projects: { added: [], changed: [], missing: [] },
-      education: { added: [], changed: [], missing: [] },
-      certifications: { added: [], changed: [], missing: [] },
-      publications: { added: [], changed: [], missing: [] },
-      references: { added: [], changed: [], missing: [] },
+      projects: none,
+      education: none,
+      certifications: none,
+      publications: none,
+      references: none,
+      replaceAlso: nothingElse,
     };
     vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
     render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
@@ -150,6 +157,8 @@ describe("ProfileImport (E4-10)", () => {
     expect(card.getByText("1 kept, not in the resume")).toBeInTheDocument();
     expect(card.getByText("Design Lead · Acme Payments").closest("li")).toHaveTextContent("New:");
     expect(card.getByText("Product Designer · Fieldnote").closest("li")).toHaveTextContent("Changed:");
+    // What a merge keeps is folded into one row, so it doesn't crowd out what changes.
+    expect(card.getByText("1 not in the resume · stays as it is")).toBeInTheDocument();
     expect(card.getByText("Senior Designer · Northwind").closest("li")).toHaveTextContent("Kept:");
     // The profile's value beside the resume's, the words that differ marked on each side.
     expect(card.getByRole("columnheader", { name: "In your profile" })).toBeInTheDocument();
@@ -161,14 +170,14 @@ describe("ProfileImport (E4-10)", () => {
   it("previews what a replace would remove", async () => {
     const user = userEvent.setup();
     vi.mocked(useJob).mockReturnValue(done as never);
-    const none = { added: [], changed: [], missing: [] };
     const changes: ImportChanges = {
-      experience: { added: [], changed: [], missing: ["Senior Designer · Northwind"] },
+      experience: { ...none, missing: ["Senior Designer · Northwind"] },
       projects: none,
       education: none,
       certifications: none,
       publications: none,
       references: none,
+      replaceAlso: nothingElse,
     };
     vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
     render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
@@ -177,8 +186,84 @@ describe("ProfileImport (E4-10)", () => {
     await user.click(card.getByRole("button", { name: "Replace", pressed: false }));
     expect(card.getByText("1 removed")).toBeInTheDocument();
     expect(card.getByText("Senior Designer · Northwind").closest("li")).toHaveTextContent("Removed:");
+    // The buttons at the end follow the preview: what's previewed is offered first.
+    expect(screen.getByRole("button", { name: "Replace my profile…" })).toHaveClass(buttonClassName("primary"));
     await user.click(card.getByRole("button", { name: "Merge", pressed: false }));
     expect(card.getByText("Senior Designer · Northwind").closest("li")).toHaveTextContent("Kept:");
+    expect(screen.getByRole("button", { name: "Merge into my profile" })).toHaveClass(buttonClassName("primary"));
+  });
+
+  it("previews everything a replace clears: fields the resume leaves blank, and the headline, skills and order it doesn't keep", async () => {
+    const user = userEvent.setup();
+    vi.mocked(useJob).mockReturnValue(done as never);
+    const changes: ImportChanges = {
+      experience: { ...none, cleared: [{ title: "Product Designer · Fieldnote", fields: [{ label: "Location", before: "Amsterdam", after: "" }] }] },
+      projects: none,
+      education: none,
+      certifications: none,
+      publications: none,
+      references: none,
+      replaceAlso: { headline: "Senior Product Designer", summary: "", skills: ["Workshops", "Figma"], order: ["Experience"] },
+    };
+    vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+
+    const card = within((await screen.findByRole("heading", { name: "What would change in your profile" })).parentElement!.parentElement!);
+    // A merge keeps all of it, so there's nothing to show until the switch is on Replace.
+    expect(card.queryByText("Product Designer · Fieldnote")).not.toBeInTheDocument();
+    expect(card.getByRole("group", { name: "Preview" })).toBeInTheDocument();
+    await user.click(card.getByRole("button", { name: "Replace", pressed: false }));
+    expect(card.getByText("Product Designer · Fieldnote").closest("li")).toHaveTextContent("Changed:");
+    expect(card.getByText("Amsterdam", { selector: "del" })).toBeInTheDocument();
+    expect(card.getByText("Also cleared by a replace")).toBeInTheDocument();
+    expect(card.getByText("Headline").closest("li")).toHaveTextContent("Removed:Headline");
+    expect(card.getByText("Senior Product Designer")).toBeInTheDocument();
+    expect(card.getByText("Workshops, Figma")).toBeInTheDocument();
+    expect(card.getByText("Experience order")).toBeInTheDocument();
+  });
+
+  it("hides the switch when a replace would do just what a merge does", async () => {
+    vi.mocked(useJob).mockReturnValue(done as never);
+    const changes: ImportChanges = {
+      experience: { ...none, added: ["Design Lead · Acme Payments"] },
+      projects: none,
+      education: none,
+      certifications: none,
+      publications: none,
+      references: none,
+      replaceAlso: nothingElse,
+    };
+    vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+
+    const card = within((await screen.findByRole("heading", { name: "What would change in your profile" })).parentElement!.parentElement!);
+    expect(card.getByText(/Merge and Replace would do the same here\./)).toBeInTheDocument();
+    expect(card.queryByRole("group", { name: "Preview" })).not.toBeInTheDocument();
+  });
+
+  it("points out a new role at the company of one the resume lacks, which a merge keeps beside it", async () => {
+    vi.mocked(useJob).mockReturnValue(done as never);
+    const changes: ImportChanges = {
+      experience: {
+        ...none,
+        added: ["Senior Product Designer · Fieldnote"],
+        missing: ["Product Designer · Fieldnote"],
+        related: [{ added: "Senior Product Designer · Fieldnote", missing: "Product Designer · Fieldnote" }],
+      },
+      projects: none,
+      education: none,
+      certifications: none,
+      publications: none,
+      references: none,
+      replaceAlso: nothingElse,
+    };
+    vi.mocked(profileImportChanges).mockResolvedValue({ ok: true, data: changes });
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="LOCAL" initialJobId="job-1" />);
+
+    const card = within((await screen.findByRole("heading", { name: "What would change in your profile" })).parentElement!.parentElement!);
+    expect(card.getByText("Senior Product Designer · Fieldnote").closest("li")).toHaveTextContent(
+      "Same company as “Product Designer · Fieldnote”, which isn't in the resume. A merge keeps both",
+    );
   });
 
   it("keeps the plain preview for a profile with no entries yet", async () => {

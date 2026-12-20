@@ -23,6 +23,13 @@ describe("diffWords", () => {
     });
     expect(diffWords("", "Berlin")).toEqual({ before: [], after: [{ text: "Berlin", changed: true }] });
   });
+
+  it("marks the whole value when the two share less than half their words, rather than a few stray ones", () => {
+    expect(diffWords("Freight platform for European carriers, 300 people", "Payouts for online marketplaces, 60 people")).toEqual({
+      before: [{ text: "Freight platform for European carriers, 300 people", changed: true }],
+      after: [{ text: "Payouts for online marketplaces, 60 people", changed: true }],
+    });
+  });
 });
 
 describe("diffLines", () => {

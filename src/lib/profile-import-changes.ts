@@ -4,6 +4,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { citationText } from "@/lib/citation";
 import { formatDateRange, formatMonthYear, sameName } from "@/lib/profile";
 import type { ImportedProfile } from "@/lib/profile-import";
+import { profileSettingsFrom } from "@/lib/profile-settings";
 
 // What a resume import would change in a profile (D2): the preview compares the
 // reading with the chosen profile, entry by entry, before the Owner merges or
@@ -20,6 +21,14 @@ export type SectionChanges = {
   changed: EntryChange[];
   /** Entries the profile has and the resume doesn't: kept by a merge, removed by a replace. */
   missing: string[];
+  /**
+   * Entries both have, with the fields the profile fills and the resume leaves
+   * blank: a merge keeps them, a replace starts the entry again from the resume,
+   * so they go ("after" is empty).
+   */
+  cleared: EntryChange[];
+  /** A new entry beside one the resume lacks that looks like the same thing renamed (a new title at the same company): a merge keeps both. */
+  related: { added: string; missing: string }[];
 };
 export type ImportChanges = {
   experience: SectionChanges;
@@ -28,6 +37,16 @@ export type ImportChanges = {
   certifications: SectionChanges;
   publications: SectionChanges;
   references: SectionChanges;
+  /** What else a replace clears, beyond the entries (the merge keeps all of it). */
+  replaceAlso: {
+    /** The profile's headline and summary, when the resume gives none to put in their place; "" when there's nothing to lose. */
+    headline: string;
+    summary: string;
+    /** The profile's skills the resume doesn't list. */
+    skills: string[];
+    /** The sections ordered by hand, which a replace orders by date again. */
+    order: string[];
+  };
 };
 
 type Spec<E> = {
@@ -37,6 +56,8 @@ type Spec<E> = {
   same: (resume: E, profile: E) => boolean;
   /** Each field the merge fills from the resume, with what it reads as text; "" when there's nothing to say. */
   fields: [label: string, text: (entry: E) => string][];
+  /** Whether a new entry and one the resume lacks are likely the same thing renamed, e.g. a new title at the same company. */
+  related?: (resume: E, profile: E) => boolean;
 };
 
 type Experience = Pick<ImportedProfile["experience"][number], "role" | "company" | "location" | "descriptor" | "volunteering" | "bullets" | "startYear" | "startMonth" | "endYear" | "endMonth" | "current">;
@@ -56,6 +77,7 @@ const SPECS = {
   experience: {
     title: (entry: Experience) => joined(entry.role, entry.company),
     same: (resume: Experience, profile: Experience) => sameName(resume.role, profile.role) && sameName(resume.company, profile.company),
+    related: (resume: Experience, profile: Experience) => resume.company.trim() !== "" && sameName(resume.company, profile.company),
     fields: [
       ["Location", (entry: Experience) => entry.location],
       ["Description", (entry: Experience) => entry.descriptor],
@@ -76,6 +98,7 @@ const SPECS = {
   education: {
     title: (entry: Education) => joined(entry.degree, entry.school),
     same: (resume: Education, profile: Education) => sameName(resume.degree, profile.degree) && sameName(resume.school, profile.school),
+    related: (resume: Education, profile: Education) => resume.school.trim() !== "" && sameName(resume.school, profile.school),
     fields: [
       ["Dates", (entry: Education) => formatDateRange(entry)],
       ["Notes", (entry: Education) => entry.notes],
@@ -116,7 +139,9 @@ const SPECS = {
  */
 export async function importChanges(db: PrismaClient, profileId: string, profile: ImportedProfile): Promise<ImportChanges | null> {
   const own = { where: { profileId }, orderBy: { sort: "asc" } } as const;
-  const [experience, projects, education, certifications, publications, references] = await Promise.all([
+  const [row, skills, experience, projects, education, certifications, publications, references] = await Promise.all([
+    db.profile.findUniqueOrThrow({ where: { id: profileId }, select: { headline: true, summary: true, settings: true } }),
+    db.skill.findMany({ ...own, select: { name: true } }),
     db.experience.findMany(own),
     db.project.findMany(own),
     db.education.findMany(own),
@@ -133,28 +158,62 @@ export async function importChanges(db: PrismaClient, profileId: string, profile
     certifications: compareEntries(SPECS.certifications, profile.certifications, certifications),
     publications: compareEntries(SPECS.publications, profile.publications, publications),
     references: compareEntries(SPECS.references, profile.references, references),
+    replaceAlso: replaceAlso(row, skills, profile),
+  };
+}
+
+/** What a replace clears besides the entries: the headline and summary the resume doesn't replace, skills it doesn't list, hand-set orders. */
+function replaceAlso(
+  own: { headline: string; summary: string; settings: unknown },
+  skills: { name: string }[],
+  profile: ImportedProfile,
+): ImportChanges["replaceAlso"] {
+  const given = (key: "headline" | "summary") => (profile.basics[key] ?? "").trim() !== "";
+  const listed = new Set(profile.skills.map((skill) => skill.name.trim().toLowerCase()));
+  const settings = profileSettingsFrom(own.settings);
+  const order = (
+    [
+      ["Experience", settings.experienceOrder],
+      ["Projects", settings.projectOrder],
+      ["Education", settings.educationOrder],
+    ] as const
+  ).flatMap(([label, value]) => (value === "date" ? [] : [label]));
+  return {
+    headline: given("headline") ? "" : own.headline.trim(),
+    summary: given("summary") ? "" : own.summary.trim(),
+    skills: skills.map((skill) => skill.name).filter((name) => !listed.has(name.trim().toLowerCase())),
+    order,
   };
 }
 
 function compareEntries<E>(spec: Spec<E>, resume: E[], profile: E[]): SectionChanges {
   const matched = new Set<E>();
-  const changes: SectionChanges = { added: [], changed: [], missing: [] };
+  const added: E[] = [];
+  const changes: SectionChanges = { added: [], changed: [], missing: [], cleared: [], related: [] };
 
   for (const entry of resume) {
     const existing = profile.find((candidate) => spec.same(entry, candidate));
     if (!existing) {
+      added.push(entry);
       changes.added.push(spec.title(entry));
       continue;
     }
     matched.add(existing);
-    const fields = spec.fields.flatMap(([label, text]): FieldChange[] => {
-      const after = text(entry).trim();
-      const before = text(existing).trim();
-      return after !== "" && after !== before ? [{ label, before, after }] : [];
-    });
+    const texts = spec.fields.map(([label, text]) => ({ label, before: text(existing).trim(), after: text(entry).trim() }));
+    const fields = texts.filter(({ before, after }) => after !== "" && after !== before);
+    const cleared = texts.filter(({ before, after }) => after === "" && before !== "");
     if (fields.length > 0) changes.changed.push({ title: spec.title(existing), fields });
+    if (cleared.length > 0) changes.cleared.push({ title: spec.title(existing), fields: cleared });
   }
 
-  for (const entry of profile) if (!matched.has(entry)) changes.missing.push(spec.title(entry));
+  const missing = profile.filter((entry) => !matched.has(entry));
+  for (const entry of missing) changes.missing.push(spec.title(entry));
+  const related = spec.related;
+  if (related) {
+    for (const entry of added) {
+      const other = missing.find((candidate) => related(entry, candidate));
+      if (other) changes.related.push({ added: spec.title(entry), missing: spec.title(other) });
+    }
+  }
   return changes;
 }

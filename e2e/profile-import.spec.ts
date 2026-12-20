@@ -79,13 +79,19 @@ test("shows what the merge would change against the profile before it's merged",
   await expect(page.getByRole("heading", { name: "What would change in your profile" })).toBeVisible();
   // The role the resume adds is new; the demo profile's other role isn't in the resume, so a merge keeps it and a replace drops it.
   await expect(page.locator("li", { hasText: "Design Lead · Acme Payments" })).toBeVisible();
-  await expect(page.locator("li", { hasText: "Senior Product Designer · Northwind" })).toBeVisible();
+  // What a merge keeps is folded into one row; opening it lists the role.
+  const kept = page.locator("summary", { hasText: /not in the resume · stays? as/ }).first();
+  await expect(kept).toBeVisible();
+  await kept.click();
+  await expect(page.locator("li", { hasText: "Senior Product Designer · Northwind" }).last()).toBeVisible();
   const shot = testInfo.outputPath("preview.png");
   await page.screenshot({ path: shot, fullPage: true });
   await testInfo.attach("preview", { path: shot, contentType: "image/png" });
   // Replace previews dropping the role the resume doesn't have.
-  await page.getByRole("group", { name: "Preview as" }).getByRole("button", { name: "Replace" }).click();
+  await page.getByRole("group", { name: "Preview" }).getByRole("button", { name: "Replace" }).click();
   await expect(page.locator("li", { hasText: "Senior Product Designer · Northwind" })).toContainText("Removed:");
+  // The buttons follow the preview.
+  await expect(page.getByRole("button", { name: "Replace my profile…" })).toBeVisible();
   const replaced = testInfo.outputPath("preview-replace.png");
   await page.screenshot({ path: replaced, fullPage: true });
   await testInfo.attach("preview-replace", { path: replaced, contentType: "image/png" });

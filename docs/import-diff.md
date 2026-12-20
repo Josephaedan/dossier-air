@@ -22,7 +22,7 @@ The comparison happens in two steps:
 
 ### Step 1: matching entries
 
-Sections compared: experience, projects, education, certifications, publications and references. Basics, skills and languages aren't compared. The card only covers entries.
+Sections compared: experience, projects, education, certifications, publications and references. Basics and languages aren't compared entry by entry. For Replace, the card also lists what a replace clears besides entries (see "What only a replace clears" below).
 
 An entry is matched by its key, never by its position:
 
@@ -42,6 +42,8 @@ Each resume entry then ends up in one of three groups:
 - **New** (`added`): no profile entry matches it. A merge adds it.
 - **Changed** (`changed`): a profile entry matches it, and at least one field reads differently (see below). A merge updates that entry.
 - **Missing** (`missing`): a profile entry that no resume entry matched. A merge keeps it; a replace removes it.
+- **Cleared** (`cleared`): a matched entry with fields the profile fills and the resume leaves blank. A merge keeps those fields; a replace deletes the entry and makes it again from the resume, so they go.
+- **Related** (`related`): a new entry next to a missing one that looks like the same thing renamed: the same company (experience) or school (education). A merge keeps both, so the card says so.
 
 A matched entry with no differing fields is left out of the card, because nothing would happen to it.
 
@@ -73,7 +75,7 @@ For each changed field the browser works out the highlights with `text-diff.ts`.
 **`diffWords(before, after)`**, for every field except Bullets:
 
 1. Split both texts into words and the spaces between them (`split(/(\s+)/)`), keeping the spaces.
-2. Find the words both texts share, in order (LCS).
+2. Find the words both texts share, in order (LCS). If they share fewer than half the words of the longer text, mark each text whole and stop: a rewrite that happens to keep "for" and "people" reads better as a rewrite than as scattered highlights.
 3. Mark every other word as changed. A space sitting between two changed words is marked changed too, so "Aug 2024" is highlighted as one piece instead of "Aug" and "2024" separately.
 4. Join neighbouring words of the same kind into parts.
 
@@ -92,20 +94,30 @@ Words are compared exactly, so `led` vs `Led`, or `30%.` vs `30%`, highlight the
 
 ## What the card shows
 
+The card comes first in the preview, above everything read from the resume: on a re-import, it's what the choice turns on.
+
 | Kind | Sign | Look | Screen readers hear |
 | --- | --- | --- | --- |
 | New | **+** | green row | "New: …" |
 | Changed | **~** | amber row, with the fields table under it | "Changed: …" |
-| Kept (Merge) | **=** | grey, dashed border | "Kept: …" |
+| Kept (Merge) | **·** | grey, dashed border, folded into one row per section | "Kept: …" |
 | Removed (Replace) | **−** | red row, title struck through | "Removed: …" |
+
+Kept takes a neutral dot rather than "=", which reads as "the same in both" to anyone who knows diffs. A kept entry isn't in the resume at all.
 
 At the top, one count per kind ("1 new", "2 changed", "3 kept, not in the resume" or "3 removed"). A kind with a count of 0 is hidden.
 
-The **Merge / Replace** switch only changes the preview. It starts on Merge. It changes how the *missing* entries are shown (kept or removed) and the matching count. New and changed entries look the same either way.
+The **Preview** switch (Merge / Replace) changes only the preview. It starts on Merge, and the buttons at the end follow it: the previewed choice is the primary button. On Merge, the kept entries of a section fold into one row ("3 not in the resume · stay as they are") that opens to list them. On Replace:
 
-Inside a section, changed entries come first, then new ones, then missing ones.
+- missing entries are listed one by one as removed;
+- a changed entry also shows the fields a replace would empty (resume side "Empty"), and an entry whose only difference is such fields shows as changed;
+- a last group, **Also cleared by a replace**, lists the headline and summary when the resume gives none, the skills the resume doesn't list, and any section ordered by hand (a replace orders it by date again).
 
-A changed entry shows a table: field name, **In your profile** (red background) and **From the resume** (green background). On narrow screens the columns stack and the column headings are hidden visually but kept for screen readers.
+When a replace would do exactly what a merge does, the switch is hidden and the card says so.
+
+A new entry with a related missing one (same company or school) says so under its title: "Same company as “…”, which isn't in the resume. A merge keeps both".
+
+A changed entry shows a table: field name, **In your profile** (red background) and **From the resume** (green background). On narrow screens the columns stack, the column headings are hidden, and each cell starts with its own label ("In your profile", "From the resume") so the sides never rest on colour alone.
 
 ## Use cases
 
@@ -114,11 +126,11 @@ The cases below show what the card shows for each kind of difference, and what M
 | Situation | What the card shows | What Merge does |
 | --- | --- | --- |
 | Resume has a role the profile doesn't | **+** New | Adds it |
-| Profile has a role the resume doesn't | **=** Kept (Merge) / **−** Removed (Replace) | Keeps it (Replace removes it) |
+| Profile has a role the resume doesn't | **·** Kept (Merge) / **−** Removed (Replace) | Keeps it (Replace removes it) |
 | Same role, resume has new dates | **~** Changed, Dates row, only the differing part highlighted | Updates the dates |
-| Same role, resume leaves location blank | No change for Location | Keeps the profile's location |
+| Same role, resume leaves location blank | No change on Merge; on Replace, Location shows as emptied | Keeps the profile's location (Replace empties it) |
 | Same role, nothing differs | Not shown | Nothing changes |
-| Role is renamed (e.g. "Designer" → "Senior Designer" at the same company) | **+** New "Senior Designer" and **=**/**−** for "Designer" | Adds a second role; the old one stays (Replace removes it) |
+| Role is renamed (e.g. "Designer" → "Senior Designer" at the same company) | **+** New "Senior Designer", with a note that it shares a company with "Designer", and **·**/**−** for "Designer" | Adds a second role; the old one stays (Replace removes it) |
 | Only case differs in the key ("acme payments" vs "Acme Payments") | Treated as the same entry | Updates it |
 | Only case or punctuation differs in a field | **~** Changed, the word highlighted | Writes the resume's text |
 | One bullet edited | **~** Changed, Bullets row, only the edited words highlighted | Replaces the bullets with the resume's |
@@ -127,7 +139,7 @@ The cases below show what the card shows for each kind of difference, and what M
 | Entries reordered, same content | Nothing | Nothing; the profile's order stays |
 | Profile has no entries yet | No card | Adds everything |
 
-A renamed role isn't seen as the same entry, because the key changed. Merging leaves both versions in the profile. The card makes this visible (one **+** and one **=**), but it doesn't explain why.
+A renamed role isn't seen as the same entry, because the key changed. Merging leaves both versions in the profile. The card points it out under the new role when the company (or school) is the same; it can't tell a promotion that should replace the old role from two roles really held at one company, so it says what a merge does and leaves the choice to the Owner.
 
 ## When the content is the same but the order isn't
 
@@ -166,8 +178,8 @@ So with reordered bullets, the card is right that something changes, but it make
 
 - **Matching is copied, not shared.** The rules in `profile-import-changes.ts` copy `profile-import-apply.ts`. If one changes without the other, the card stops describing the merge.
 - **Moves aren't detected.** A moved bullet shows as removed and added (see above). A move-aware diff could detect a line that is removed in one place and added unchanged in another, and show it as "moved" instead.
-- **Renames aren't detected.** A changed key (role, company, project name…) makes a new entry plus a kept or removed one.
-- **Only entries are compared.** Basics, skills and languages aren't in the card.
+- **Renames are only guessed.** A changed key makes a new entry plus a kept or removed one. A shared company or school is pointed out; a renamed project, certification or reference isn't.
+- **Basics and languages aren't compared.** Skills, the headline and the summary appear only for Replace, as what it clears.
 - **Exact text.** Case and punctuation differences are changes. That matches the merge, but small differences like a trailing full stop still get a highlight.
 - **Repeated text.** LCS pairs the first matching item it finds, so when the same word or bullet appears several times, the highlighted copy may not be the one a person would pick. The result is still a correct difference, just not always the most natural one.
 - **Size.** LCS takes time and memory proportional to the length of one text times the other. Fine for resume fields (tens of words, a handful of bullets), not meant for long documents.

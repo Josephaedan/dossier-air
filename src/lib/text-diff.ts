@@ -33,11 +33,22 @@ function parts(tokens: string[], kept: Set<number>): DiffPart[] {
   return out;
 }
 
-/** The two texts in parts, with the words that differ marked on each side. */
+/** A text as one part, marked; nothing for an empty one. */
+const whole = (text: string): DiffPart[] => (text ? [{ text, changed: true }] : []);
+
+/**
+ * The two texts in parts, with the words that differ marked on each side.
+ * When they share less than half their words, the whole of each is marked:
+ * a rewrite with a few words in common ("for", "people") reads better as a
+ * rewrite than as scattered marks.
+ */
 export function diffWords(before: string, after: string): { before: DiffPart[]; after: DiffPart[] } {
   const a = before.split(/(\s+)/).filter(Boolean);
   const b = after.split(/(\s+)/).filter(Boolean);
   const pairs = common(a, b);
+  const words = (tokens: string[]) => tokens.filter((token) => !/^\s+$/.test(token)).length;
+  const shared = pairs.filter(([i]) => !/^\s+$/.test(a[i])).length;
+  if (shared * 2 < Math.max(words(a), words(b))) return { before: whole(before), after: whole(after) };
   return { before: parts(a, new Set(pairs.map(([i]) => i))), after: parts(b, new Set(pairs.map(([, j]) => j))) };
 }
 
