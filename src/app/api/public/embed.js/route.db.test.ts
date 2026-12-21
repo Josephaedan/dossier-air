@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PRIVACY_NOTICE } from "@/lib/public-resume/embed-script";
 import { saveSettings } from "@/lib/settings-data";
-import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
+import { createTestClient, resetDatabase } from "@/test/db";
 
 import { seedBuiltIns } from "../../../../../prisma/seed/built-ins";
 
@@ -26,10 +26,6 @@ const options = (headers?: Record<string, string>) => OPTIONS(request(headers, "
 beforeEach(async () => {
   await resetDatabase(prisma());
   await seedBuiltIns(prisma());
-  await prisma().profile.update({
-    where: { id: TEST_PROFILE_ID },
-    data: { headline: "Backend engineer" },
-  });
 });
 
 afterAll(() => prisma().$disconnect());

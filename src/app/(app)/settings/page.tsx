@@ -266,6 +266,33 @@ async function aboutFacts(): Promise<AboutFacts> {
   ];
 }
 
+/** Settings → Public resume's props, sharing one resolved origin and profile lookup (#15, #21). */
+async function publicResumeSectionProps(settings: Awaited<ReturnType<typeof loadSettings>>) {
+  const [origin, profileId, profiles, themes] = await Promise.all([
+    env.DOSSIER_PUBLIC_URL ? Promise.resolve(env.DOSSIER_PUBLIC_URL) : requestOrigin(),
+    publicProfileId(settings),
+    listProfiles(),
+    loadThemes(),
+  ]);
+  const base = origin.replace(/\/+$/, "");
+  return {
+    initial: {
+      on: settings.publicResume,
+      profileId: profileId ?? "",
+      profileMissing: profileId === null,
+      profiles,
+      fields: settings.publicFields,
+      themeId: settings.visitorThemeId,
+      themes: themes.map(({ id, name }) => ({ id, name })),
+      origins: settings.publicOrigins,
+      budgetUsd: settings.visitorBudgetUsd,
+      renderedAt: settings.latestResumeRenderedAt,
+    },
+    address: `${base}/api/public/resume`,
+    embedSnippet: `<script src="${base}${EMBED_SCRIPT_PATH}" async></script>`,
+  };
+}
+
 /** Settings → Job search's portals, each with its update from the catalog (E23-5). */
 async function jobSearchViewWithUpdates() {
   const config = await loadJobSearchConfig();

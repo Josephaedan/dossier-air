@@ -8,7 +8,7 @@ export const PRIVACY_NOTICE =
   "Your job posting is shared with the resume owner so they know who is hiring. No personal details or IP address are stored.";
 
 /** Escapes a value as a JS literal safe inside inline or external `<script>` tags. */
-function safeJson(value: unknown): string {
+function jsonForScript(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
@@ -271,14 +271,18 @@ const EMBED_STYLES = `
 
 .da-panel-error {
   border-color: #c94a4a;
-  background: #fdf2f2;
-  color: #6b1d1d;
+  border-left-width: 4px;
+  background: var(--dossier-surface, #f7f7f5);
+  background: color-mix(in srgb, #c94a4a 10%, var(--dossier-surface, #f7f7f5));
+  color: var(--dossier-text, #1a1a18);
 }
 
 .da-panel-warning {
   border-color: #b7791f;
-  background: #fefaf0;
-  color: #633c09;
+  border-left-width: 4px;
+  background: var(--dossier-surface, #f7f7f5);
+  background: color-mix(in srgb, #b7791f 12%, var(--dossier-surface, #f7f7f5));
+  color: var(--dossier-text, #1a1a18);
 }
 
 .da-panel-title {
@@ -392,10 +396,10 @@ export function buildEmbedScript(fallbackOrigin: string): string {
   return `(function () {
   "use strict";
 
-  var FALLBACK_ORIGIN = ${safeJson(normalizedFallback)};
-  var MAX_CHARS = ${safeJson(MAX_POSTING_CHARACTERS)};
-  var PRIVACY_NOTICE = ${safeJson(PRIVACY_NOTICE)};
-  var STYLES = ${safeJson(EMBED_STYLES)};
+  var FALLBACK_ORIGIN = ${jsonForScript(normalizedFallback)};
+  var MAX_CHARS = ${jsonForScript(MAX_POSTING_CHARACTERS)};
+  var PRIVACY_NOTICE = ${jsonForScript(PRIVACY_NOTICE)};
+  var STYLES = ${jsonForScript(EMBED_STYLES)};
   var ACCEPTED_FILES = ".pdf,.docx,.txt,.md";
 
   var script = document.currentScript;
@@ -407,30 +411,38 @@ export function buildEmbedScript(fallbackOrigin: string): string {
       apiOrigin = FALLBACK_ORIGIN;
     }
   }
-  apiOrigin = String(apiOrigin || "").replace(/\\/+$/, "");
 
   var latestResumeUrl = apiOrigin + "/api/public/resume";
   var tailorUrl = apiOrigin + "/api/public/tailor";
 
-  var host = null;
-  var targetSelector = script && script.getAttribute ? script.getAttribute("data-target") : null;
-  if (targetSelector) {
-    host = document.querySelector(targetSelector);
-  }
-  if (!host) {
-    host = document.createElement("div");
-    host.className = "dossier-air-embed";
-    if (script && script.parentNode) {
-      script.parentNode.insertBefore(host, script.nextSibling);
-    } else if (document.body) {
-      document.body.appendChild(host);
-    } else {
-      document.documentElement.appendChild(host);
-    }
+  function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
   }
 
-  var root = host.shadowRoot ? host.shadowRoot : host.attachShadow({ mode: "open" });
-  while (root.firstChild) root.removeChild(root.firstChild);
+  function mount() {
+    var host = null;
+    var targetSelector = script && script.getAttribute ? script.getAttribute("data-target") : null;
+    if (targetSelector) {
+      host = document.querySelector(targetSelector);
+    }
+    if (!host) {
+      host = document.createElement("div");
+      host.className = "dossier-air-embed";
+      if (script && script.parentNode && script.parentNode !== document.head) {
+        script.parentNode.insertBefore(host, script.nextSibling);
+      } else if (document.body) {
+        document.body.appendChild(host);
+      } else {
+        document.documentElement.appendChild(host);
+      }
+    }
+
+    var root = host.shadowRoot ? host.shadowRoot : host.attachShadow({ mode: "open" });
+    clearNode(root);
+    initWidget(root);
+  }
+
+  function initWidget(root) {
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
@@ -507,10 +519,6 @@ export function buildEmbedScript(fallbackOrigin: string): string {
     }
   }
 
-  function clearNode(node) {
-    while (node.firstChild) node.removeChild(node.firstChild);
-  }
-
   function latestLinkButton(url, label) {
     return el("a", {
       className: "da-btn da-btn-secondary",
@@ -530,36 +538,40 @@ export function buildEmbedScript(fallbackOrigin: string): string {
     );
   }
 
-  function renderPaused(data) {
+  function renderWarningPanel(title, message, extraText, resumeUrl) {
     clearNode(statusEl);
-    var message = data && typeof data.error === "string" && data.error.trim()
-      ? data.error
-      : "The monthly budget for tailored resumes has been reached.";
-    var resetText = formatResetDate(data && data.resetsAt);
-    var fallbackResume = safeUrl(data && data.latestResumeUrl, latestResumeUrl);
     var children = [
-      el("p", { className: "da-panel-title", text: "Tailoring is paused for now" }),
+      el("p", { className: "da-panel-title", text: title }),
       el("p", { className: "da-panel-text", text: message })
     ];
-    if (resetText) children.push(el("p", { className: "da-panel-text", text: resetText }));
-    children.push(el("div", { className: "da-actions" }, [latestLinkButton(fallbackResume, "Download latest resume (PDF)")]));
+    if (extraText) children.push(el("p", { className: "da-panel-text", text: extraText }));
+    children.push(el("div", { className: "da-actions" }, [latestLinkButton(resumeUrl, "Download latest resume (PDF)")]));
     statusEl.appendChild(el("div", { className: "da-panel da-panel-warning", role: "alert" }, children));
   }
 
+  function renderPaused(data) {
+    var message = data && typeof data.error === "string" && data.error.trim()
+      ? data.error
+      : "The monthly budget for tailored resumes has been reached.";
+    renderWarningPanel(
+      "Tailoring is paused for now",
+      message,
+      formatResetDate(data && data.resetsAt),
+      data && data.latestResumeUrl
+    );
+  }
+
   function renderRateLimited(data, retryAfterHeader) {
-    clearNode(statusEl);
     var message = data && typeof data.error === "string" && data.error.trim()
       ? data.error
       : "Too many tailoring requests right now.";
-    var seconds = data && data.retryAfterSeconds !== undefined ? data.retryAfterSeconds : retryAfterHeader;
-    var retryText = formatRetry(seconds);
-    var children = [
-      el("p", { className: "da-panel-title", text: "Rate limit reached" }),
-      el("p", { className: "da-panel-text", text: message })
-    ];
-    if (retryText) children.push(el("p", { className: "da-panel-text", text: retryText }));
-    children.push(el("div", { className: "da-actions" }, [latestLinkButton(latestResumeUrl, "Download latest resume (PDF)")]));
-    statusEl.appendChild(el("div", { className: "da-panel da-panel-warning", role: "alert" }, children));
+    var seconds = data && data.retryAfterSeconds != null ? data.retryAfterSeconds : retryAfterHeader;
+    renderWarningPanel(
+      "Rate limit reached",
+      message,
+      formatRetry(seconds),
+      latestResumeUrl
+    );
   }
 
   function renderProgress(label) {
@@ -663,6 +675,8 @@ export function buildEmbedScript(fallbackOrigin: string): string {
     statusEl.appendChild(panel);
   }
 
+  var sawTerminalEvent = false;
+
   function handleSseEvent(eventName, rawData) {
     var payload = null;
     try {
@@ -673,8 +687,10 @@ export function buildEmbedScript(fallbackOrigin: string): string {
     if (eventName === "progress") {
       renderProgress(payload && payload.label);
     } else if (eventName === "result") {
+      sawTerminalEvent = true;
       renderResult(payload);
     } else if (eventName === "error") {
+      sawTerminalEvent = true;
       if (payload && payload.kind === "paused") {
         renderPaused(payload);
       } else if (payload && payload.kind === "rate-limit") {
@@ -721,6 +737,12 @@ export function buildEmbedScript(fallbackOrigin: string): string {
   }
 
   function readSseResponse(response) {
+    sawTerminalEvent = false;
+    var finish = function () {
+      if (!sawTerminalEvent) {
+        renderError("The tailoring stream ended before finishing. Please try again.");
+      }
+    };
     if (response.body && typeof response.body.getReader === "function") {
       var reader = response.body.getReader();
       var decoder = typeof TextDecoder === "function" ? new TextDecoder() : null;
@@ -730,6 +752,7 @@ export function buildEmbedScript(fallbackOrigin: string): string {
           if (chunk.done) {
             if (decoder) buffer += decoder.decode();
             consumeSseBuffer(buffer, true);
+            finish();
             return;
           }
           buffer += decoder ? decoder.decode(chunk.value, { stream: true }) : String(chunk.value || "");
@@ -741,6 +764,7 @@ export function buildEmbedScript(fallbackOrigin: string): string {
     }
     return response.text().then(function (text) {
       consumeSseBuffer(text, true);
+      finish();
     });
   }
 
@@ -790,6 +814,7 @@ export function buildEmbedScript(fallbackOrigin: string): string {
   });
 
   var fileChipWrap = el("span");
+  var fileHintEl = el("span", { className: "da-file-hint", text: "PDF, DOCX, TXT, or MD" });
   var submitBtn = el("button", { type: "submit", className: "da-btn da-btn-primary", text: "Tailor resume" });
   var statusEl = el("div", { className: "da-status", "aria-live": "polite", "data-da-status": "" });
 
@@ -799,6 +824,10 @@ export function buildEmbedScript(fallbackOrigin: string): string {
 
   function renderFileChip() {
     clearNode(fileChipWrap);
+    textarea.disabled = busy || Boolean(selectedFile);
+    fileHintEl.textContent = selectedFile
+      ? "The uploaded file will be used instead of pasted text."
+      : "PDF, DOCX, TXT, or MD";
     if (!selectedFile) return;
     var removeBtn = el("button", { type: "button", className: "da-file-remove", text: "Remove" });
     removeBtn.addEventListener("click", function () {
@@ -818,7 +847,7 @@ export function buildEmbedScript(fallbackOrigin: string): string {
     busy = next;
     submitBtn.disabled = next;
     submitBtn.textContent = next ? "Tailoring…" : "Tailor resume";
-    textarea.disabled = next;
+    textarea.disabled = next || Boolean(selectedFile);
     fileInput.disabled = next;
   }
 
@@ -838,7 +867,7 @@ export function buildEmbedScript(fallbackOrigin: string): string {
     el("div", { className: "da-upload-row" }, [
       fileInput,
       el("label", { className: "da-file-label", "for": fileInputId, text: "Upload posting" }),
-      el("span", { className: "da-file-hint", text: "PDF, DOCX, TXT, or MD" }),
+      fileHintEl,
       fileChipWrap
     ]),
     el("p", { className: "da-privacy", text: PRIVACY_NOTICE }),
@@ -886,6 +915,11 @@ export function buildEmbedScript(fallbackOrigin: string): string {
             }
           });
         }
+        var contentType = response.headers ? (response.headers.get("content-type") || "") : "";
+        if (contentType.toLowerCase().indexOf("text/event-stream") === -1) {
+          renderError("Unexpected response from the resume service. Expected an event stream.");
+          return;
+        }
         return readSseResponse(response);
       })
       .catch(function () {
@@ -909,6 +943,13 @@ export function buildEmbedScript(fallbackOrigin: string): string {
   ]);
 
   root.appendChild(widget);
+  }
+
+  if (script && script.parentNode === document.head && !document.body) {
+    document.addEventListener("DOMContentLoaded", mount, { once: true });
+  } else {
+    mount();
+  }
 })();
 `;
 }

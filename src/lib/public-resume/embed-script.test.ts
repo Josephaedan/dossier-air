@@ -224,6 +224,76 @@ describe("buildEmbedScript", () => {
     expect((shadow.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
     closeStream();
     await waitFor(() => expect((shadow.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(false));
+    expect(shadow.textContent).toMatch(/ended before finishing|connection closed|unexpectedly/i);
+  });
+
+  it("shows an error instead of staying on progress when a 200 response is not text/event-stream", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<html>login page</html>", { status: 200, headers: { "content-type": "text/html" } })),
+    );
+
+    const { shadow } = mountEmbed();
+    setTextareaValue(shadow.querySelector("textarea") as HTMLTextAreaElement, "Role text");
+    shadow.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await waitFor(() => expect(shadow.querySelector('[role="alert"]')).not.toBeNull());
+    expect(shadow.textContent).toMatch(/unexpected response|stream/i);
+    expect(shadow.querySelector(".da-spinner")).toBeNull();
+  });
+
+  it("mounts into document.body when the script tag is placed in document.head", () => {
+    const script = document.createElement("script");
+    script.src = `${API_ORIGIN}/api/public/embed.js`;
+    document.head.appendChild(script);
+
+    const code = buildEmbedScript("https://fallback.example");
+    const previousDescriptor = Object.getOwnPropertyDescriptor(document, "currentScript");
+    Object.defineProperty(document, "currentScript", { configurable: true, get: () => script });
+    try {
+      new Function(code)();
+    } finally {
+      if (previousDescriptor) {
+        Object.defineProperty(document, "currentScript", previousDescriptor);
+      } else {
+        delete (document as unknown as Record<string, unknown>).currentScript;
+      }
+    }
+
+    expect(document.head.querySelector(".dossier-air-embed")).toBeNull();
+    const host = document.body.querySelector(".dossier-air-embed") as HTMLElement;
+    expect(host).not.toBeNull();
+    expect(host.shadowRoot?.querySelector("form")).not.toBeNull();
+    script.remove();
+  });
+
+  it("waits for DOMContentLoaded when the script is in head and document.body is not ready yet", () => {
+    const script = document.createElement("script");
+    script.src = `${API_ORIGIN}/api/public/embed.js`;
+    document.head.appendChild(script);
+
+    const realBody = document.body;
+    const prevBody = Object.getOwnPropertyDescriptor(document, "body");
+    Object.defineProperty(document, "body", { configurable: true, get: () => null });
+
+    const code = buildEmbedScript("https://fallback.example");
+    const prevScript = Object.getOwnPropertyDescriptor(document, "currentScript");
+    Object.defineProperty(document, "currentScript", { configurable: true, get: () => script });
+    try {
+      new Function(code)();
+    } finally {
+      if (prevScript) Object.defineProperty(document, "currentScript", prevScript);
+      else delete (document as unknown as Record<string, unknown>).currentScript;
+      if (prevBody) Object.defineProperty(document, "body", prevBody);
+      else delete (document as unknown as Record<string, unknown>).body;
+    }
+
+    expect(realBody.querySelector(".dossier-air-embed")).toBeNull();
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    const host = realBody.querySelector(".dossier-air-embed") as HTMLElement;
+    expect(host).not.toBeNull();
+    expect(host.shadowRoot?.querySelector("form")).not.toBeNull();
+    script.remove();
   });
 
   it("falls back to response.text() when response.body.getReader is unavailable", async () => {
@@ -264,6 +334,9 @@ describe("buildEmbedScript", () => {
     selectFile(fileInput, file);
 
     expect(shadow.textContent).toContain("posting.pdf");
+    const textarea = shadow.querySelector("textarea") as HTMLTextAreaElement;
+    expect(textarea.disabled).toBe(true);
+    expect(shadow.textContent).toMatch(/uploaded file will be used/i);
     const removeButton = [...shadow.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Remove")!;
     expect(removeButton).toBeDefined();
 
@@ -273,9 +346,11 @@ describe("buildEmbedScript", () => {
     expect(captured.body).toBeInstanceOf(FormData);
     expect((captured.body as FormData).get("file")).toBe(file);
     expect(captured.contentType).toBeNull();
+    expect(textarea.disabled).toBe(true);
 
     removeButton.click();
     expect(shadow.textContent).not.toContain("posting.pdf");
+    expect(textarea.disabled).toBe(false);
   });
 
   it("validates empty submit without calling fetch", () => {
@@ -365,6 +440,28 @@ describe("buildEmbedScript", () => {
     expect(shadow.textContent).toContain("Try again in 3 minutes.");
     const statusArea = shadow.querySelector('[data-da-status]') as HTMLElement;
     expect((statusArea.querySelector("a") as HTMLAnchorElement).href).toBe(`${API_ORIGIN}/api/public/resume`);
+  });
+
+  it("falls back to Retry-After header when retryAfterSeconds is null on 429", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            error: "Rate limit exceeded.",
+            kind: "rate-limit",
+            retryAfterSeconds: null,
+          }),
+          { status: 429, headers: { "content-type": "application/json", "retry-after": "45" } },
+        ),
+      ),
+    );
+
+    const { shadow } = mountEmbed();
+    setTextareaValue(shadow.querySelector("textarea") as HTMLTextAreaElement, "Role text");
+    shadow.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await waitFor(() => expect(shadow.textContent).toContain("Try again in 45 seconds."));
   });
 
   it("handles 403/400/SSE error and network failures clearly", async () => {
