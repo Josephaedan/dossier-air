@@ -171,6 +171,11 @@ const schema = z.object({
   DOSSIER_TYPESAFE_TEST_BASE_URL: optional(
     z.url({ protocol: /^https?$/, error: "DOSSIER_TYPESAFE_TEST_BASE_URL must be an http:// or https:// URL." }),
   ),
+  // For the end-to-end tests only: sends GitHub Content source requests to
+  // <url> instead of https://api.github.com.
+  DOSSIER_GITHUB_TEST_BASE_URL: optional(
+    z.url({ protocol: /^https?$/, error: "DOSSIER_GITHUB_TEST_BASE_URL must be an http:// or https:// URL." }).transform((url) => url.replace(/\/+$/, "")),
+  ),
 });
 
 export type Env = z.infer<typeof schema>;

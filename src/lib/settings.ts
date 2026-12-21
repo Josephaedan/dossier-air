@@ -354,6 +354,19 @@ const settingsSchema = z.object({
   visitorBudgetUsd: z.coerce.number().min(0).max(1000).catch(5),
   /** When the Latest resume was last rendered and stored; null while there isn't one. */
   latestResumeRenderedAt: z.iso.datetime().nullable().catch(null),
+  // Content source (ADR-0002, #22): Dossier Air by default, or a connected Git repository
+  // holding Portfolio content. They belong to the install, so exports leave them out (INSTALL_SETTINGS).
+  contentSource: z.enum(["dossier", "git"]).catch("dossier"),
+  /** Repository slug, e.g. "owner/repo". */
+  contentSourceRepo: z.string().nullable().catch(null),
+  /** Default branch read on sync and targeted by pull requests. */
+  contentSourceBranch: z.string().nullable().catch(null),
+  /** Directory inside the repository containing experience/, projects/, education/, achievements/, technologies/. */
+  contentSourcePath: z.string().nullable().catch(null),
+  /** Encrypted fine-grained token scoped to this one repository; never sent to the client. */
+  contentSourceTokenEnc: z.string().nullable().catch(null),
+  /** When "Sync from portfolio" last completed. */
+  contentSourceLastSyncedAt: z.iso.datetime().nullable().catch(null),
   // The Owner's time zone (A5): "at night" is worked out in it. Null until
   // Settings is first opened, when it takes the browser's zone (time-zone.ts).
   timeZone: z.string().nullable().catch(null),

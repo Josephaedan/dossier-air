@@ -30,6 +30,8 @@ export const SCORING_AI_KEY: SecretKind = { purpose: "scoring-ai-key-encryption"
 export const GOOGLE_TOKEN: SecretKind = { purpose: "google-token-encryption", associatedData: "dossier google token v1" };
 /** The Google OAuth client's secret, entered in Settings → Google. */
 export const GOOGLE_CLIENT_SECRET: SecretKind = { purpose: "google-client-secret-encryption", associatedData: "dossier google client secret v1" };
+/** The fine-grained token for the connected Git Content source repository (#22). */
+export const CONTENT_SOURCE_TOKEN: SecretKind = { purpose: "content-source-token-encryption", associatedData: "dossier content source token v1" };
 
 const VERSION = "v1";
 const IV_BYTES = 12;

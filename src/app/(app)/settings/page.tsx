@@ -43,7 +43,9 @@ import { ScoringSection } from "./scoring-section";
 import { AboutSection, type AboutFacts } from "./about-section";
 import { ConnectorSection } from "./connector-section";
 import { PublicResumeSection } from "./public-resume-section";
+import { ContentSourceSection } from "./content-source-section";
 import { NotificationsSection } from "./notifications-section";
+import { CONTENT_SOURCE_TOKEN, secretState } from "@/lib/secrets";
 import { settingsSectionFromParam } from "./sections";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
@@ -134,21 +136,33 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           address={mcpUrl(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin()))}
         />
       ) : section === "public" ? (
-        <PublicResumeSection
-          initial={{
-            on: settings.publicResume,
-            profileId: (await publicProfileId(settings)) ?? "",
-            profileMissing: (await publicProfileId(settings)) === null,
-            profiles: await listProfiles(),
-            fields: settings.publicFields,
-            themeId: settings.visitorThemeId,
-            themes: (await loadThemes()).map(({ id, name }) => ({ id, name })),
-            origins: settings.publicOrigins,
-            budgetUsd: settings.visitorBudgetUsd,
-            renderedAt: settings.latestResumeRenderedAt,
-          }}
-          address={`${env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())}/api/public/resume`}
-        />
+        <>
+          <PublicResumeSection
+            initial={{
+              on: settings.publicResume,
+              profileId: (await publicProfileId(settings)) ?? "",
+              profileMissing: (await publicProfileId(settings)) === null,
+              profiles: await listProfiles(),
+              fields: settings.publicFields,
+              themeId: settings.visitorThemeId,
+              themes: (await loadThemes()).map(({ id, name }) => ({ id, name })),
+              origins: settings.publicOrigins,
+              budgetUsd: settings.visitorBudgetUsd,
+              renderedAt: settings.latestResumeRenderedAt,
+            }}
+            address={`${env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())}/api/public/resume`}
+          />
+          <ContentSourceSection
+            initial={{
+              source: settings.contentSource,
+              repo: settings.contentSourceRepo ?? "",
+              branch: settings.contentSourceBranch ?? "main",
+              contentPath: settings.contentSourcePath ?? "content",
+              tokenState: secretState(CONTENT_SOURCE_TOKEN, settings.contentSourceTokenEnc),
+              lastSyncedAt: settings.contentSourceLastSyncedAt,
+            }}
+          />
+        </>
       ) : section === "data" ? (
         <DataSection
           hasApiKey={[settings.apiKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc].some((key) => key !== null) || Object.keys(settings.portalKeysEnc).length > 0}
