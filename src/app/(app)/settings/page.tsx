@@ -49,6 +49,7 @@ import { CONTENT_SOURCE_TOKEN, secretState } from "@/lib/secrets";
 import { settingsSectionFromParam } from "./sections";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
+import { loadVisitorBudgetStatus } from "@/lib/public-resume/budget-data";
 import { publicProfileId } from "@/lib/public-resume/profile";
 import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
 import { loadThemes } from "@/lib/theme-data";
@@ -148,6 +149,10 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               themes: (await loadThemes()).map(({ id, name }) => ({ id, name })),
               origins: settings.publicOrigins,
               budgetUsd: settings.visitorBudgetUsd,
+              spend: await (async () => {
+                const { month, spentUsd, resetsAt } = await loadVisitorBudgetStatus(settings.visitorBudgetUsd);
+                return { month, spentUsd, resetsAt };
+              })(),
               renderedAt: settings.latestResumeRenderedAt,
             }}
             address={`${env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())}/api/public/resume`}

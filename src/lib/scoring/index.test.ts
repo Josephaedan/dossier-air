@@ -267,4 +267,30 @@ describe("OpenRouter as a scoring model (E25-4)", () => {
     state.config = { scorer: "OPENROUTER", saved: true, keys: { OPENROUTER: { key: null, keyState: "none" } }, openrouterModel: "openai/gpt-6-luna" };
     expect(await scoringProblem()).toBe("Enter your OpenRouter key in Settings → Scoring first.");
   });
+
+  it("forwards custom onUsage sink to OpenRouter instead of calling recordUsage (#18)", async () => {
+    const { json, stubFetch } = await import("@/lib/ai/test-http");
+    state.config = { scorer: "OPENROUTER", saved: true, keys: { OPENROUTER: { key: "sk-or", keyState: "set" } }, openrouterModel: "mistralai/mistral-small-2603" };
+    const answer = {
+      requirements: [{ line: 0, kind: "must", covered: true, evidence: "Figma (skill)", skill: "Figma" }],
+      work: { level: 3, reason: "" },
+      extra: { level: 1, reason: "" },
+      education: { level: 2, reason: "" },
+      seniority: { fit: "fits", reason: "" },
+      location: { fit: "fits", reason: "" },
+      thin: false,
+    };
+    stubFetch(() =>
+      json({ id: "x", model: "mistralai/mistral-small-2603", choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(answer) }, finish_reason: "stop" }], usage: { prompt_tokens: 900, completion_tokens: 120 } }),
+    );
+    const onUsage = vi.fn();
+    try {
+      const score = await loadPostingScorer(onUsage);
+      await score(posting, profile, signal);
+      expect(onUsage).toHaveBeenCalledWith(expect.objectContaining({ task: "score-posting-openrouter", provider: "OPENROUTER", model: "mistralai/mistral-small-2603", input: 900, output: 120 }));
+      expect(recordUsage).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

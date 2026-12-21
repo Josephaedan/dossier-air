@@ -23,6 +23,7 @@ import { loadSettings } from "@/lib/settings-data";
 import { loadTheme } from "@/lib/theme-data";
 import { BUILT_IN_THEMES } from "@/lib/themes";
 
+import { recordVisitorUsage } from "./budget-data";
 import { applyPublicFields } from "./fields";
 import { publicProfileId } from "./profile";
 import { deleteTailoredSnapshot, holdTailoredPdf, saveTailoredSnapshot } from "./tailored-pdf";
@@ -113,24 +114,31 @@ export async function tailorPublicResume({
   origin,
   signal,
   onProgress,
+  now,
 }: {
   posting: string;
   origin: string;
   signal?: AbortSignal;
   onProgress: (event: TailorProgress) => void;
+  now?: Date;
 }): Promise<TailorPublicResult> {
   const abortSignal = signal ?? new AbortController().signal;
   const settings = await loadSettings();
   const profileId = await publicProfileId(settings);
   if (!profileId) throw new Error("The Public profile no longer exists.");
+  const usageWrites: Promise<void>[] = [];
+  const onUsage = (entry: Parameters<typeof recordVisitorUsage>[0]) => {
+    usageWrites.push(recordVisitorUsage(entry, now));
+  };
 
-  const [fullProfile, own, theme, provider, options] = await Promise.all([
-    loadProfile(profileId),
-    loadProfileSettings(profileId),
-    loadTheme(settings.visitorThemeId),
-    getAiProvider(),
-    loadTaskOptions(),
-  ]);
+  try {
+    const [fullProfile, own, theme, provider, options] = await Promise.all([
+      loadProfile(profileId),
+      loadProfileSettings(profileId),
+      loadTheme(settings.visitorThemeId),
+      getAiProvider(onUsage),
+      loadTaskOptions(),
+    ]);
 
   // Contact details hidden by Public fields, private facts, and references are never sent or printed.
   const publicProfile = { ...applyPublicFields(fullProfile, settings.publicFields), facts: [], references: [] };
@@ -156,7 +164,7 @@ export async function tailorPublicResume({
   let matchedWith: string | null = null;
   if (!waitingForLevels) {
     const [score, scoringProfile] = await Promise.all([
-      loadPostingScorer(),
+      loadPostingScorer(onUsage),
       loadScoringProfile(profileId, forTailoring),
     ]);
     const remote = /\b(remote|home ?office)\b/i.test(extracted.mode ?? "") ? true : null;
@@ -244,4 +252,7 @@ export async function tailorPublicResume({
     summary,
     unverified,
   };
+  } finally {
+    await Promise.all(usageWrites);
+  }
 }

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { action, ActionError } from "@/lib/action";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
+import { loadVisitorBudgetStatus } from "@/lib/public-resume/budget-data";
 import { publicFieldsSchema } from "@/lib/public-resume/fields";
 import { renderLatestResume } from "@/lib/public-resume/latest";
 import { publicProfileId } from "@/lib/public-resume/profile";
@@ -20,7 +21,8 @@ import { loadTheme } from "@/lib/theme-data";
 /** What the section shows after a change. */
 async function view() {
   const settings = await loadSettings();
-  return { on: settings.publicResume, renderedAt: settings.latestResumeRenderedAt };
+  const { month, spentUsd, resetsAt } = await loadVisitorBudgetStatus(settings.visitorBudgetUsd);
+  return { on: settings.publicResume, renderedAt: settings.latestResumeRenderedAt, spend: { month, spentUsd, resetsAt } };
 }
 
 /** Runs a render, turning a failure into a message for the Owner; what went wrong is logged. */

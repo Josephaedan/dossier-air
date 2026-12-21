@@ -8,6 +8,7 @@ import { printPublicTailoredPath } from "@/lib/pdf/pages";
 import { renderPdf } from "@/lib/pdf/render";
 import { cancelJob } from "@/lib/jobs/runner";
 import { saveProfileSettings } from "@/lib/profiles";
+import { budgetMonth, nextMonthReset } from "@/lib/public-resume/budget";
 import { loadPublicResumeDocument } from "@/lib/public-resume/document";
 import { POSTING_FILE_MESSAGES, POSTING_UPLOAD_MAX_BYTES } from "@/lib/public-resume/posting-file";
 import { DAY_MS, hashVisitorIp, HOUR_MS } from "@/lib/public-resume/rate-limit";
@@ -16,6 +17,7 @@ import { changePublicResume } from "@/lib/public-resume/settings";
 import { readTailoredSnapshot, TAILORED_PDF_HOLD_MS } from "@/lib/public-resume/tailored-pdf";
 import { DEFAULT_SECTION_LAYOUT } from "@/lib/resume-sections";
 import { saveSettings } from "@/lib/settings-data";
+import type { UsageSink } from "@/lib/usage";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
 import { docxWith, pdfWith } from "@/test/resume-files";
@@ -27,7 +29,7 @@ import { GET as GET_PDF, OPTIONS as OPTIONS_PDF } from "./[id]/route";
 import { OPTIONS, POST } from "./route";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
-const ai = vi.hoisted(() => ({ current: undefined as unknown, calls: [] as ChatCall[] }));
+const ai = vi.hoisted(() => ({ current: undefined as unknown, calls: [] as ChatCall[], onUsage: undefined as UsageSink | undefined }));
 const botid = vi.hoisted(() => ({
   checkBotId: vi.fn(async () => ({ isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false })),
 }));
@@ -46,7 +48,21 @@ vi.mock("@/lib/prisma", async () => {
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32) } }));
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),
-  getAiProvider: async () => ai.current,
+  getAiProvider: async (onUsage?: UsageSink) => {
+    ai.onUsage = onUsage;
+    const base = ai.current as import("@/lib/ai/provider").AIProvider;
+    return {
+      kind: base.kind,
+      model: base.model,
+      test: base.test.bind(base),
+      listModels: base.listModels.bind(base),
+      complete: (async (request: Parameters<import("@/lib/ai/provider").AIProvider["complete"]>[0]) => {
+        const result = await base.complete(request);
+        onUsage?.({ task: request.task, provider: "OPENAI", model: "gpt-4o", input: 100_000, output: 10_000 });
+        return result;
+      }) as import("@/lib/ai/provider").AIProvider["complete"],
+    };
+  },
 }));
 vi.mock("@/lib/ai/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/config")>()),
@@ -231,6 +247,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   for (const { id } of await prisma().job.findMany({ select: { id: true } })) await cancelJob(id);
 });
@@ -965,5 +982,116 @@ describe("GET /api/public/tailor/[id]: lifecycle & access", () => {
     expect((await OPTIONS_PDF(pdfRequest(freshId, { origin: ME }, "OPTIONS"), pdfContext(freshId))).status).toBe(204);
     await changePublicResume({ on: false });
     expect((await GET_PDF(pdfRequest(freshId), pdfContext(freshId))).status).toBe(404);
+  });
+});
+
+describe("POST /api/public/tailor: monthly Visitor budget (#18)", () => {
+  it("records every AI call (extract, score, tailor) into VisitorUsage and leaves Owner AiUsage empty", async () => {
+    await changePublicResume({ on: true });
+
+    const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    expect(events.some((e) => e.event === "result")).toBe(true);
+
+    const rows = await prisma().visitorUsage.findMany({ orderBy: { createdAt: "asc" } });
+    expect(rows.map((r) => r.task)).toEqual(["extract-posting", "score-posting", "tailor-resume"]);
+    expect(rows.every((r) => r.month === budgetMonth() && r.costMicroUsd > 0)).toBe(true);
+    expect(await prisma().aiUsage.count()).toBe(0);
+  });
+
+  it("ignores Owner AiUsage when checking the monthly Visitor budget", async () => {
+    await changePublicResume({ on: true });
+    await prisma().aiUsage.create({
+      data: {
+        task: "tailor-resume",
+        provider: "OPENAI",
+        model: "gpt-4o",
+        inputTokens: 10_000_000,
+        outputTokens: 5_000_000,
+      },
+    });
+
+    const response = await POST(postRequest({ posting: POSTING }), undefined as never);
+    expect(response.status).toBe(200);
+    const events = await readSse(response);
+    expect(events.some((e) => e.event === "result")).toBe(true);
+    expect(ai.calls.length).toBeGreaterThan(0);
+  });
+
+  it("answers 503 paused with Latest resume URL and resetsAt without calling AI when the budget is spent", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ publicOrigins: [ME], visitorBudgetUsd: 5 });
+    const now = new Date("2026-12-18T10:00:00.000Z");
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+
+    await prisma().visitorUsage.create({
+      data: {
+        month: "2026-12",
+        task: "tailor-resume",
+        provider: "OPENAI",
+        model: "gpt-4o",
+        inputTokens: 1_000_000,
+        outputTokens: 250_000,
+        costMicroUsd: 5_000_000,
+      },
+    });
+
+    const response = await POST(postRequest({ posting: POSTING }, { origin: ME }), undefined as never);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("access-control-allow-origin")).toBe(ME);
+    expect(await response.json()).toEqual({
+      paused: true,
+      kind: "paused",
+      error: "Tailoring is paused while this month's Visitor budget resets. You can still download the Latest resume.",
+      latestResumeUrl: "https://dossier.example/api/public/resume",
+      resetsAt: nextMonthReset(now).toISOString(),
+    });
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("answers 503 paused immediately when visitorBudgetUsd is 0", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ visitorBudgetUsd: 0 });
+    const now = new Date("2026-12-18T10:00:00.000Z");
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+
+    const response = await POST(postRequest({ posting: POSTING }), undefined as never);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      paused: true,
+      kind: "paused",
+      error: "Tailoring is paused while this month's Visitor budget resets. You can still download the Latest resume.",
+      latestResumeUrl: "https://dossier.example/api/public/resume",
+      resetsAt: "2027-01-01T00:00:00.000Z",
+    });
+    expect(ai.calls).toHaveLength(0);
+    expect(await prisma().visitorRateLimit.count()).toBe(0);
+  });
+
+  it("allows tailoring again once the UTC month resets", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ visitorBudgetUsd: 5 });
+
+    await prisma().visitorUsage.create({
+      data: {
+        month: "2026-12",
+        task: "tailor-resume",
+        provider: "OPENAI",
+        model: "gpt-4o",
+        inputTokens: 1_000_000,
+        outputTokens: 250_000,
+        costMicroUsd: 5_000_000,
+      },
+    });
+
+    vi.useFakeTimers({ now: new Date("2026-12-31T23:59:00.000Z"), toFake: ["Date"] });
+    expect((await POST(postRequest({ posting: POSTING }), undefined as never)).status).toBe(503);
+    expect(ai.calls).toHaveLength(0);
+
+    vi.setSystemTime(new Date("2027-01-01T00:01:00.000Z"));
+    const response = await POST(postRequest({ posting: POSTING }), undefined as never);
+    expect(response.status).toBe(200);
+    const events = await readSse(response);
+    expect(events.some((e) => e.event === "result")).toBe(true);
+    expect(await prisma().visitorUsage.count({ where: { month: "2027-01" } })).toBe(3);
   });
 });

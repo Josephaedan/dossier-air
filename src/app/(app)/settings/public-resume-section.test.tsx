@@ -9,8 +9,15 @@ import { addPublicOrigin, removePublicOrigin, renderLatestResumeNow, savePublicR
 import { PublicResumeSection } from "./public-resume-section";
 
 vi.mock("./public-resume-actions", () => ({
-  savePublicResume: vi.fn(async (change: { on?: boolean }) => ({ ok: true, data: { on: change.on ?? true, renderedAt: "2026-12-21T10:00:00.000Z" } })),
-  renderLatestResumeNow: vi.fn(async () => ({ ok: true, data: { on: true, renderedAt: "2026-12-21T12:30:00.000Z" }, toast: "The Latest resume is rendered again." })),
+  savePublicResume: vi.fn(async (change: { on?: boolean }) => ({
+    ok: true,
+    data: { on: change.on ?? true, renderedAt: "2026-12-21T10:00:00.000Z", spend: { month: "2026-12", spentUsd: 1.25, resetsAt: "2027-01-01T00:00:00.000Z" } },
+  })),
+  renderLatestResumeNow: vi.fn(async () => ({
+    ok: true,
+    data: { on: true, renderedAt: "2026-12-21T12:30:00.000Z", spend: { month: "2026-12", spentUsd: 1.25, resetsAt: "2027-01-01T00:00:00.000Z" } },
+    toast: "The Latest resume is rendered again.",
+  })),
   addPublicOrigin: vi.fn(async ({ origin }: { origin: string }) => ({ ok: true, data: { origins: [origin] } })),
   removePublicOrigin: vi.fn(async () => ({ ok: true, data: { origins: [] } })),
 }));
@@ -34,6 +41,7 @@ const initial = {
   ],
   origins: [] as string[],
   budgetUsd: 5,
+  spend: { month: "2026-12", spentUsd: 1.25, resetsAt: "2027-01-01T00:00:00.000Z" },
   renderedAt: null as string | null,
 };
 const show = (changes: Partial<typeof initial> = {}) => render(<PublicResumeSection initial={{ ...initial, ...changes }} address={ADDRESS} />);
@@ -110,6 +118,31 @@ describe("Settings → Public resume (#15)", () => {
     await user.type(budget, "12.5");
     await user.tab();
     expect(savePublicResume).toHaveBeenLastCalledWith({ budgetUsd: 12.5 });
+  });
+
+  it("shows this month's Visitor spend, progress bar, and reset date", () => {
+    show({ on: true, budgetUsd: 5, spend: { month: "2026-12", spentUsd: 1.25, resetsAt: "2027-01-01T00:00:00.000Z" } });
+    expect(screen.getByText(/\$1\.25 of \$5\.00 spent this month · resets 1 Jan/)).toBeInTheDocument();
+    const bar = screen.getByRole("progressbar", { name: "Monthly Visitor budget used" });
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(bar).toHaveAttribute("aria-valuenow", "25");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("shows a paused indicator when spend reaches the budget or when the budget is $0", () => {
+    const { rerender } = show({ on: true, budgetUsd: 5, spend: { month: "2026-12", spentUsd: 5.2, resetsAt: "2027-01-01T00:00:00.000Z" } });
+    expect(screen.getByRole("progressbar", { name: "Monthly Visitor budget used" })).toHaveAttribute("aria-valuenow", "100");
+    expect(screen.getByRole("note")).toHaveTextContent(/Paused until 1 Jan/);
+
+    rerender(
+      <PublicResumeSection
+        initial={{ ...initial, on: true, budgetUsd: 0, spend: { month: "2026-12", spentUsd: 0, resetsAt: "2027-01-01T00:00:00.000Z" } }}
+        address={ADDRESS}
+      />,
+    );
+    expect(screen.getByRole("progressbar", { name: "Monthly Visitor budget used" })).toHaveAttribute("aria-valuenow", "100");
+    expect(screen.getByRole("note")).toHaveTextContent(/Paused until 1 Jan/);
   });
 
   it("copies the Latest resume's address, and renders it again on request", async () => {
