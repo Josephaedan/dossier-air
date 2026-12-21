@@ -44,12 +44,14 @@ import { AboutSection, type AboutFacts } from "./about-section";
 import { ConnectorSection } from "./connector-section";
 import { PublicResumeSection } from "./public-resume-section";
 import { ContentSourceSection } from "./content-source-section";
+import { PortfolioWebhooksSection } from "./portfolio-webhooks-section";
 import { NotificationsSection } from "./notifications-section";
 import { CONTENT_SOURCE_TOKEN, secretState } from "@/lib/secrets";
 import { settingsSectionFromParam } from "./sections";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
 import { publicProfileId } from "@/lib/public-resume/profile";
+import { listPortfolioWebhooks } from "@/lib/public-resume/webhooks";
 import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
 import { loadThemes } from "@/lib/theme-data";
 import { listChannels, listDeliveries } from "@/lib/notifications/store";
@@ -162,6 +164,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               lastSyncedAt: settings.contentSourceLastSyncedAt,
             }}
           />
+          <PortfolioWebhooksSection initial={await listPortfolioWebhooks()} />
         </>
       ) : section === "data" ? (
         <DataSection

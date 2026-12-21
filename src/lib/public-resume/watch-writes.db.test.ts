@@ -4,12 +4,25 @@ import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { watchProfileWrites } from "./watch-writes";
 
-// The one seam where every write to what a resume is made from is noticed (#15).
-const written = vi.hoisted(() => ({ calls: 0, fail: false }));
+// The one seam where every write to what a resume is made from is noticed (#15, #28).
+const written = vi.hoisted(() => ({
+  calls: 0,
+  fail: false,
+  webhookCalls: 0,
+  webhookProfileIds: [] as (string | undefined)[],
+  webhookFail: false,
+}));
 vi.mock("./queue", () => ({
   onProfileWrite: async () => {
     written.calls += 1;
     if (written.fail) throw new Error("queue is down");
+  },
+}));
+vi.mock("./webhook-job", () => ({
+  onPublicProfileChanged: async (profileId?: string) => {
+    written.webhookCalls += 1;
+    written.webhookProfileIds.push(profileId);
+    if (written.webhookFail) throw new Error("webhook queue is down");
   },
 }));
 vi.mock("@/lib/log", () => ({ logServerError: vi.fn(), logServerWarning: vi.fn() }));
@@ -20,6 +33,9 @@ const prisma = watchProfileWrites(raw);
 beforeEach(async () => {
   written.calls = 0;
   written.fail = false;
+  written.webhookCalls = 0;
+  written.webhookProfileIds = [];
+  written.webhookFail = false;
   await resetDatabase(raw);
 });
 afterAll(() => raw.$disconnect());
@@ -36,6 +52,18 @@ describe("watchProfileWrites (#15)", () => {
     await prisma.profile.update({ where: { id: TEST_PROFILE_ID }, data: { headline: "Lead" } });
     await prisma.experience.createMany({ data: [{ profileId: TEST_PROFILE_ID, role: "A", company: "B" }] });
     expect(written.calls).toBe(9);
+    expect(written.webhookCalls).toBe(9);
+    expect(written.webhookProfileIds).toEqual([
+      TEST_PROFILE_ID,
+      TEST_PROFILE_ID,
+      undefined,
+      TEST_PROFILE_ID,
+      TEST_PROFILE_ID,
+      undefined,
+      undefined,
+      TEST_PROFILE_ID,
+      TEST_PROFILE_ID,
+    ]);
   });
 
   it("ignores reads, and writes to things a resume isn't made from", async () => {
@@ -45,6 +73,18 @@ describe("watchProfileWrites (#15)", () => {
     await prisma.job.create({ data: { type: "x", input: {} } });
     await prisma.fact.create({ data: { text: "I like tests" } });
     expect(written.calls).toBe(0);
+    expect(written.webhookCalls).toBe(0);
+  });
+
+  it("notices Theme and Reference writes for the Latest resume, but not for Portfolio webhooks (#28)", async () => {
+    await prisma.theme.create({
+      data: { name: "Custom", headFont: "NEWSREADER", bodyFont: "INTER", accent: "#123456" },
+    });
+    await prisma.reference.create({
+      data: { profileId: TEST_PROFILE_ID, name: "Ada Lovelace" },
+    });
+    expect(written.calls).toBe(2);
+    expect(written.webhookCalls).toBe(0);
   });
 
   it("notices a write made inside a transaction", async () => {
@@ -52,10 +92,12 @@ describe("watchProfileWrites (#15)", () => {
       await tx.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } });
     });
     expect(written.calls).toBe(1);
+    expect(written.webhookCalls).toBe(1);
   });
 
   it("never fails the write when noticing it fails", async () => {
     written.fail = true;
+    written.webhookFail = true;
     await expect(prisma.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } })).resolves.toMatchObject({ name: "Figma" });
     expect(await raw.skill.count()).toBe(1);
   });

@@ -69,11 +69,15 @@ describe("keeping the Latest resume up to date with edits (#15)", () => {
     // The edit returned with the job only queued or waiting: nothing is rendered yet.
     expect(renderPdf).not.toHaveBeenCalled();
     await until(async () => expect(await stored()).toBe("%PDF #1"));
-    expect((await raw().setting.findUnique({ where: { key: "latestResumeRenderedAt" } }))?.value).toEqual(expect.any(String));
+    // The PDF is put before the render time is saved (latest.ts), so wait for that too.
+    await until(async () => expect((await raw().setting.findUnique({ where: { key: "latestResumeRenderedAt" } }))?.value).toEqual(expect.any(String)));
   });
 
   it("folds a burst of edits into one job and one render", async () => {
     await publicResume();
+    // Long enough that the render only starts once every edit has returned: each edit also tells
+    // the Portfolio webhooks (#28), so a burst takes longer than the default 40 ms.
+    latestResumeTiming.ms = 500;
     for (const name of ["A", "B", "C", "D", "E"]) await edit(name);
     await until(async () => expect(await stored()).toBe("%PDF #1"));
     expect(await jobs()).toHaveLength(1);
