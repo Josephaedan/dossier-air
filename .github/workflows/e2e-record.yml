@@ -7,9 +7,6 @@ name: E2E recording
 # Not run on pull requests or pushes, so the normal CI runs don't change.
 
 on:
-  # TEMPORARY (remove before merge): workflow_dispatch only runs from the default branch.
-  push:
-    branches: [e2e-paced-recordings-47]
   workflow_dispatch:
     inputs:
       spec:
@@ -47,7 +44,7 @@ jobs:
       - uses: ./.github/actions/e2e-setup
 
       - name: Record the spec
-        run: yarn test:e2e:record e2e/agent.spec.ts  # TEMPORARY: the spec is hard-coded until the cleanup commit
+        run: yarn test:e2e:record "$SPEC"
         env:
           SPEC: ${{ inputs.spec }}
 
