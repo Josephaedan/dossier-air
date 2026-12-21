@@ -7,10 +7,6 @@ name: E2E recording
 # Not run on pull requests or pushes, so the normal CI runs don't change.
 
 on:
-  # TEMPORARY (remove before merge): workflow_dispatch only runs from the default branch, so
-  # this branch's push runs the default spec for the PR's recording.
-  push:
-    branches: [e2e-paced-recordings-47]
   workflow_dispatch:
     inputs:
       spec:
