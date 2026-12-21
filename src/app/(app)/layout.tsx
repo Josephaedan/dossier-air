@@ -7,6 +7,7 @@ import { countAgentQueue } from "@/lib/agent/view";
 import { sidebarStatuses } from "@/lib/applications-list";
 import { verifySession } from "@/lib/auth/session";
 import { inboxCount } from "@/lib/google/inbox-data";
+import { countUnseenLeads } from "@/lib/leads-data";
 import { portalInfo } from "@/lib/job-search/sources";
 import { readCatalogIfDue } from "@/lib/portals/catalog";
 import { loadInstalledPortals } from "@/lib/portals/installed";
@@ -53,10 +54,11 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // The portal catalog, when a read is due (E23-2): at most once a day.
   after(readCatalogIfDue);
   const userName = name.trim() || "New user";
-  // Replies waiting for an answer or a link, on the Inbox item; the job agent's finds and drafts on its own (E16-6).
-  const [waiting, agent, installed, byStatus, profiles] = await Promise.all([
+  // Replies waiting for an answer or a link, on the Inbox item; the job agent's finds and drafts on its own (E16-6); unseen Leads (#20).
+  const [waiting, agent, unseenLeads, installed, byStatus, profiles] = await Promise.all([
     inboxCount().catch(() => 0),
     countAgentQueue().catch(() => 0),
+    countUnseenLeads().catch(() => 0),
     loadInstalledPortals(),
     // The statuses under Applications (E27-4): archived ones and agent drafts awaiting review don't count.
     prisma.application.groupBy({ by: ["status"], where: { archivedAt: null, awaitingReview: false }, _count: { _all: true } }),
@@ -78,7 +80,11 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         currentVersion={appVersion}
         collapsed={parseSidebarCollapsed(jar.get(SIDEBAR_COOKIE)?.value)}
         applicationCollapsed={parseApplicationSidebarCollapsed(jar.get(APPLICATION_SIDEBAR_COOKIE)?.value)}
-        counts={{ ...(waiting > 0 ? { "/inbox": waiting } : {}), ...(agent > 0 ? { "/agent": agent } : {}) }}
+        counts={{
+          ...(waiting > 0 ? { "/inbox": waiting } : {}),
+          ...(unseenLeads > 0 ? { "/leads": unseenLeads } : {}),
+          ...(agent > 0 ? { "/agent": agent } : {}),
+        }}
         applications={{
           total: [...statusCounts.values()].reduce((sum, count) => sum + count, 0),
           statuses: sidebarStatuses(statusCounts),

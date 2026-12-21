@@ -9,6 +9,8 @@ import { loadTaskOptions } from "@/lib/ai/task-options";
 import { extractPosting, tailorResume } from "@/lib/ai/tasks";
 import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/prompt-parts";
 import { coverageBand, matchFromRequirements, matchScore, type Match } from "@/lib/application-data";
+import { recordLead } from "@/lib/leads-data";
+import { logServerError } from "@/lib/log";
 import { printPublicTailoredPath } from "@/lib/pdf/pages";
 import { renderPdf } from "@/lib/pdf/render";
 import { resumeCertifications, resumeCustomSections, resumePublications } from "@/lib/profile";
@@ -144,19 +146,20 @@ export async function tailorPublicResume({
 
   // 1. Read the posting strictly as text — URLs are never fetched.
   onProgress(TAILOR_STEPS[0]);
-  const { data: extracted } = await extractPosting(provider, { posting }, taskOptions);
+  const { data: extracted, promptVersion: extractedWith } = await extractPosting(provider, { posting }, taskOptions);
 
   // 2. Match requirements against the Public profile using the existing scorer.
   onProgress(TAILOR_STEPS[1]);
   const waitingForLevels = await levelsProblem(profileId);
   let match: Match | null = null;
+  let matchedWith: string | null = null;
   if (!waitingForLevels) {
     const [score, scoringProfile] = await Promise.all([
       loadPostingScorer(),
       loadScoringProfile(profileId, forTailoring),
     ]);
     const remote = /\b(remote|home ?office)\b/i.test(extracted.mode ?? "") ? true : null;
-    const { data: fit } = await score(
+    const { data: fit, scoredWith } = await score(
       {
         title: extracted.title ?? extracted.role ?? "",
         company: extracted.company ?? "",
@@ -169,6 +172,7 @@ export async function tailorPublicResume({
       abortSignal,
     );
     match = matchFromRequirements(fit.breakdown?.requirements ?? []);
+    matchedWith = scoredWith;
   }
 
   // 3. Tailor the resume (never writes a cover letter; Headline stays untouched).
@@ -218,6 +222,19 @@ export async function tailorPublicResume({
     await deleteTailoredSnapshot(id);
   }
   await holdTailoredPdf(id, pdf);
+
+  // 5. Record a Lead with posting details and match only — never Visitor data (#20, ADR-0010).
+  try {
+    await recordLead({
+      postingText: posting,
+      extracted,
+      extractedWith,
+      match,
+      matchedWith,
+    });
+  } catch (error) {
+    logServerError("Saving Lead for tailored resume", error);
+  }
 
   return {
     pdfUrl: `${origin}/api/public/tailor/${id}`,

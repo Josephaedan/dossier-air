@@ -11,6 +11,7 @@ import { createTestClient, resetDatabase } from "@/test/db";
 import { POST as archivePost } from "./archive/route";
 import { POST as backupsPost } from "./backups/route";
 import { POST as inboxPost } from "./inbox/route";
+import { POST as jobRetentionPost } from "./job-retention/route";
 import { POST as notificationsPost } from "./notifications/route";
 import { POST as startupsPost } from "./startups/route";
 
@@ -178,5 +179,33 @@ describe("the other schedule endpoints do their work once when called twice (ADR
     expect(await json(await inboxPost(call("inbox")))).toEqual(expect.objectContaining({ result: "not-due" }));
     const account = await prisma().googleAccount.findFirstOrThrow();
     expect(account.lastSyncAt).not.toBeNull();
+  });
+
+  it("job-retention: deletes Leads older than 180 days and keeps newer ones (#20)", async () => {
+    const now = new Date("2026-12-21T12:00:00Z");
+    clockAt(now.toISOString());
+    const keep = await prisma().lead.create({
+      data: {
+        company: "KeepCo",
+        companyKey: "keepco",
+        day: "2026-06-25",
+        postingText: "179d old",
+        createdAt: new Date(now.getTime() - 179 * DAY_MS),
+      },
+    });
+    const expired = await prisma().lead.create({
+      data: {
+        company: "OldCo",
+        companyKey: "oldco",
+        day: "2026-06-23",
+        postingText: "181d old",
+        createdAt: new Date(now.getTime() - 181 * DAY_MS),
+      },
+    });
+
+    const response = await jobRetentionPost(call("job-retention"));
+    expect(response.status).toBe(200);
+    expect(await prisma().lead.findUnique({ where: { id: expired.id } })).toBeNull();
+    expect(await prisma().lead.findUnique({ where: { id: keep.id } })).not.toBeNull();
   });
 });

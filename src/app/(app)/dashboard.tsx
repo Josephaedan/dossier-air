@@ -37,6 +37,7 @@ export function Dashboard({
   empty,
   calendar,
   note,
+  unseenLeads = 0,
 }: {
   figures: DashboardFigures;
   firstName: string;
@@ -53,6 +54,8 @@ export function Dashboard({
   calendar?: ReactNode;
   /** Today's note (E28-6): its text, null until it's written, "hidden" for today, or undefined for none. */
   note?: DailyNoteValue | "hidden";
+  /** Unseen Leads from Visitors' Tailored resumes (#20). */
+  unseenLeads?: number;
 }) {
   const { sent, heardBack } = figures.overall;
   const thisWeek = figures.needsYou.filter((item) => item.soon).length;
@@ -69,11 +72,21 @@ export function Dashboard({
           <h1 className="font-serif text-title text-pretty">
             <Greeting name={firstName} serverPeriod={period} />
           </h1>
-          <p className="pt-1 text-lead text-pretty text-muted">
-            {sent > 0 ? `${sent} sent, ${heardBack} heard back. ` : "Nothing sent yet. "}
-            <strong className="font-medium text-ink">
-              {thisWeek > 0 ? `${plural(thisWeek, "thing needs", "things need")} you this week.` : empty ? "Your first application is only a paste away." : "Nothing needs you this week."}
-            </strong>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-lead text-pretty text-muted">
+            <span>
+              {sent > 0 ? `${sent} sent, ${heardBack} heard back. ` : "Nothing sent yet. "}
+              <strong className="font-medium text-ink">
+                {thisWeek > 0 ? `${plural(thisWeek, "thing needs", "things need")} you this week.` : empty ? "Your first application is only a paste away." : "Nothing needs you this week."}
+              </strong>
+            </span>
+            {unseenLeads > 0 && (
+              <Link
+                href="/leads"
+                className="inline-flex items-center rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-on-primary no-underline hover:bg-primary-hover hover:text-on-primary"
+              >
+                {plural(unseenLeads, "new lead", "new leads")}
+              </Link>
+            )}
           </p>
         </div>
       </header>
