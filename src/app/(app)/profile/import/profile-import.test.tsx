@@ -101,6 +101,36 @@ describe("ProfileImport (E4-10)", () => {
     expect(screen.getByRole("heading", { name: "Reading your resume…" })).toBeInTheDocument();
   });
 
+  it("reads a Google Doc from its link, through the same import as a file (D1)", async () => {
+    const user = userEvent.setup();
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ jobId: "job-2" }));
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady googleConnected provider="AI_GATEWAY" initialJobId={null} />);
+    await user.type(screen.getByLabelText("Or a Google Docs link"), "https://docs.google.com/document/d/1AbC_def-GHI2345jklMNOP6789qrstUVWX/edit");
+    await user.click(screen.getByRole("button", { name: "Read my resume →" }));
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/profile/import/google-doc",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ link: "https://docs.google.com/document/d/1AbC_def-GHI2345jklMNOP6789qrstUVWX/edit" }) }),
+    );
+    expect(router.replace).toHaveBeenCalledWith("/profile/import?profile=p1&job=job-2");
+  });
+
+  it("suggests the PDF download when Google isn't connected (D1)", () => {
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady googleConnected={false} provider="AI_GATEWAY" initialJobId={null} />);
+    expect(screen.getByLabelText("Or a Google Docs link")).toHaveAccessibleDescription(/File → Download → PDF/);
+  });
+
+  it("links to allowing Google Docs when the server asks for that permission (D1)", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ error: "Dossier Air needs permission to read Google Docs. Allow it, then paste the link again.", allow: "/api/google/connect?scopes=docs&return=/profile/import" }, { status: 409 }),
+    );
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady googleConnected provider="AI_GATEWAY" initialJobId={null} />);
+    await user.type(screen.getByLabelText("Or a Google Docs link"), "https://docs.google.com/document/d/1AbC_def-GHI2345jklMNOP6789qrstUVWX/edit");
+    await user.click(screen.getByRole("button", { name: "Read my resume →" }));
+    expect(screen.getByRole("link", { name: "Allow reading Google Docs" })).toHaveAttribute("href", "/api/google/connect?scopes=docs&return=/profile/import");
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
   it("shows why a file can't be read", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ error: "Choose a PDF, a Word (.docx) or a Markdown (.md) file." }, { status: 400 }));

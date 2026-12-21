@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { isAiConfigured, loadAiConfig } from "@/lib/ai/config";
+import { googleView } from "@/lib/settings-views";
 import { jobRetentionLabel } from "@/lib/settings";
 import { listProfiles, loadProfileLevels, openProfileId } from "@/lib/profiles";
 import { loadSettings } from "@/lib/settings-data";
@@ -14,13 +15,14 @@ export default async function ProfileImportPage({ searchParams }: PageProps<"/pr
   const { job, profile: asked } = await searchParams;
   // Into the profile asked for, or the one last opened (E24-2).
   const profileId = await openProfileId(typeof asked === "string" ? asked : null);
-  const [aiReady, ai, settings, profiles, levels] = await Promise.all([isAiConfigured(), loadAiConfig(), loadSettings(), listProfiles(), loadProfileLevels(profileId)]);
+  const [aiReady, ai, settings, profiles, levels, gmail] = await Promise.all([isAiConfigured(), loadAiConfig(), loadSettings(), listProfiles(), loadProfileLevels(profileId), googleView()]);
   return (
     <ProfileImport
       profileId={profileId}
       profileName={profiles.length > 1 ? profiles.find((entry) => entry.id === profileId)?.name : undefined}
       needsLevels={!levels}
       aiReady={aiReady}
+      googleConnected={gmail.status === "connected"}
       provider={ai.provider}
       initialJobId={typeof job === "string" ? job : null}
       keptFor={jobRetentionLabel(settings.jobRetentionHours)}

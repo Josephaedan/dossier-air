@@ -195,7 +195,7 @@ export default async function WelcomePage({ searchParams }: PageProps<"/welcome"
     );
   }
 
-  const [aiReady, ai, name] = await Promise.all([isAiConfigured(), loadAiConfig(), loadProfileName()]);
+  const [aiReady, ai, name, gmail] = await Promise.all([isAiConfigured(), loadAiConfig(), loadProfileName(), googleView()]);
   return (
     <SetupFrame
       step="profile"
@@ -211,6 +211,7 @@ export default async function WelcomePage({ searchParams }: PageProps<"/welcome"
         profileId={await firstProfileId()}
         needsLevels={!(await loadProfileLevels())}
         aiReady={aiReady}
+        googleConnected={gmail.status === "connected"}
         provider={ai.provider}
         initialJobId={typeof job === "string" ? job : null}
         keptFor={jobRetentionLabel(settings.jobRetentionHours)}
