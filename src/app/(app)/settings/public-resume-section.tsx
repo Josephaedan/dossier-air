@@ -77,7 +77,15 @@ function VisitorBudgetMeter({ budgetUsd, spend }: { budgetUsd: number; spend: { 
  * (phone and street address are hidden until ticked), the Visitor theme, the
  * sites allowed to call it from a browser, and the monthly Visitor budget.
  */
-export function PublicResumeSection({ initial, address }: { initial: PublicResumeView; address: string }) {
+export function PublicResumeSection({
+  initial,
+  address,
+  embedSnippet,
+}: {
+  initial: PublicResumeView;
+  address: string;
+  embedSnippet: string;
+}) {
   const track = useTrackSave();
   const [view, setView] = useState(initial);
   const [draft, setDraft] = useState("");
@@ -121,6 +129,8 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
   };
 
   const copy = async () => toast((await copyText(address)) ? "Address copied." : "Couldn't copy it. Select the address and copy it instead.");
+
+  const copyEmbed = async () => toast((await copyText(embedSnippet)) ? "Snippet copied." : "Couldn't copy it. Select the snippet and copy it instead.");
 
   return (
     <>
@@ -276,6 +286,24 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
             </p>
             <p className="text-meta text-muted">
               When Visitors tailor your resume, the embed tells them: &ldquo;{VISITOR_POSTING_NOTICE}&rdquo;
+            </p>
+          </Card>
+
+          <Card className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <h3 className="text-control font-medium">Embed on your site</h3>
+              <p className="text-sm text-pretty text-muted">
+                Paste this tag into any page (Astro, Hugo, Next, or plain HTML) to show the Latest resume button and tailoring form there.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <code className="min-w-0 flex-1 rounded-control border border-line-input bg-input px-3 py-2 font-mono text-[13px] [overflow-wrap:anywhere]">{embedSnippet}</code>
+              <Button variant="secondary" size="sm" onClick={() => void copyEmbed()}>
+                Copy snippet
+              </Button>
+            </div>
+            <p className="text-meta text-muted">
+              Remember to add your site to <strong>Allowed sites</strong> above so browsers there can call the Public resume.
             </p>
           </Card>
         </>

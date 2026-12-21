@@ -30,6 +30,7 @@ vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unk
 vi.mock("@/lib/copy-text", () => ({ copyText: vi.fn(async () => true) }));
 
 const ADDRESS = "https://dossier.example/api/public/resume";
+const EMBED_SNIPPET = '<script src="https://dossier.example/api/public/embed.js" async></script>';
 const initial = {
   on: false,
   profileId: "first",
@@ -49,7 +50,8 @@ const initial = {
   spend: { spentUsd: 1.25, resetsAt: "2027-01-01T00:00:00.000Z" },
   renderedAt: null as string | null,
 };
-const show = (changes: Partial<typeof initial> = {}) => render(<PublicResumeSection initial={{ ...initial, ...changes }} address={ADDRESS} />);
+const show = (changes: Partial<typeof initial> = {}) =>
+  render(<PublicResumeSection initial={{ ...initial, ...changes }} address={ADDRESS} embedSnippet={EMBED_SNIPPET} />);
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -203,5 +205,17 @@ describe("Settings → Public resume (#15)", () => {
   it("says when the Latest resume was rendered, or that it isn't yet", () => {
     show({ on: true });
     expect(screen.getByText("Not rendered yet.")).toBeInTheDocument();
+  });
+
+  it("shows the copyable embed snippet and reminds the Owner to add their site to Allowed sites", async () => {
+    const user = userEvent.setup();
+    show({ on: true });
+    expect(screen.getByRole("heading", { name: "Embed on your site" })).toBeInTheDocument();
+    expect(screen.getByText(EMBED_SNIPPET)).toBeInTheDocument();
+    expect(screen.getByText(/Remember to add your site to/)).toHaveTextContent("Allowed sites");
+
+    await user.click(screen.getByRole("button", { name: "Copy snippet" }));
+    expect(copyText).toHaveBeenCalledWith(EMBED_SNIPPET);
+    expect(toast).toHaveBeenCalledWith("Snippet copied.");
   });
 });

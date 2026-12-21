@@ -51,6 +51,7 @@ import { settingsSectionFromParam } from "./sections";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
 import { loadVisitorBudgetStatus } from "@/lib/public-resume/budget-data";
+import { EMBED_SCRIPT_PATH } from "@/lib/public-resume/embed-script";
 import { publicProfileId } from "@/lib/public-resume/profile";
 import { listPortfolioWebhooks } from "@/lib/public-resume/webhooks";
 import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
@@ -154,7 +155,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               spend: await visitorSpend(settings.visitorBudgetUsd),
               renderedAt: settings.latestResumeRenderedAt,
             }}
-            address={`${env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())}/api/public/resume`}
+            address={`${(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())).replace(/\/+$/, "")}/api/public/resume`}
+            embedSnippet={`<script src="${(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())).replace(/\/+$/, "")}${EMBED_SCRIPT_PATH}" async></script>`}
           />
           <ContentSourceSection
             initial={{
