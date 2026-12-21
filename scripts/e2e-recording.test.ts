@@ -1,42 +1,46 @@
 import { describe, expect, it } from "vitest";
 
-import { E2E_RECORD_HOLD_MS, E2E_RECORD_SLOW_MO_MS, e2eRecordingHoldMs, e2eRecordingUse } from "./e2e-recording";
+import { E2E_RECORD_HOLD_MS, E2E_RECORD_SLOW_MO_MS, e2eRecordingSettings, playwrightArgs } from "./e2e-recording";
 
-describe("e2eRecordingUse", () => {
-  it("leaves the normal run's options alone when E2E_RECORD isn't set", () => {
-    expect(e2eRecordingUse({})).toEqual({});
+describe("e2eRecordingSettings", () => {
+  it("is off when E2E_RECORD isn't set: no pacing, no video, no hold", () => {
+    expect(e2eRecordingSettings({})).toEqual({ holdMs: 0, use: {} });
   });
 
-  it("leaves them alone when E2E_RECORD is empty", () => {
-    expect(e2eRecordingUse({ E2E_RECORD: "" })).toEqual({});
+  it("is off when E2E_RECORD is empty", () => {
+    expect(e2eRecordingSettings({ E2E_RECORD: "" })).toEqual({ holdMs: 0, use: {} });
   });
 
-  it("paces every action and records a video of every spec when E2E_RECORD is 1", () => {
-    expect(e2eRecordingUse({ E2E_RECORD: "1" })).toEqual({
-      launchOptions: { slowMo: E2E_RECORD_SLOW_MO_MS },
-      video: "on",
+  it("paces each action, records every spec on video and holds after each step when E2E_RECORD is 1", () => {
+    expect(e2eRecordingSettings({ E2E_RECORD: "1" })).toEqual({
+      holdMs: E2E_RECORD_HOLD_MS,
+      use: { launchOptions: { slowMo: E2E_RECORD_SLOW_MO_MS }, video: "on" },
     });
   });
 
   it("paces each action by half a second", () => {
     expect(E2E_RECORD_SLOW_MO_MS).toBe(500);
   });
+
+  it("holds 300 ms after each step", () => {
+    expect(E2E_RECORD_HOLD_MS).toBe(300);
+  });
 });
 
-describe("e2eRecordingHoldMs", () => {
-  it("holds nothing when E2E_RECORD isn't set, so the normal run is unchanged", () => {
-    expect(e2eRecordingHoldMs({})).toBe(0);
+describe("playwrightArgs", () => {
+  it("passes the spec and options through unchanged", () => {
+    expect(playwrightArgs(["e2e/agent.spec.ts", "-g", "finds"])).toEqual(["e2e/agent.spec.ts", "-g", "finds"]);
   });
 
-  it("holds nothing when E2E_RECORD is empty", () => {
-    expect(e2eRecordingHoldMs({ E2E_RECORD: "" })).toBe(0);
+  it("drops the leading -- that yarn may pass through", () => {
+    expect(playwrightArgs(["--", "e2e/agent.spec.ts"])).toEqual(["e2e/agent.spec.ts"]);
   });
 
-  it("holds the screen after each step when E2E_RECORD is 1", () => {
-    expect(e2eRecordingHoldMs({ E2E_RECORD: "1" })).toBe(E2E_RECORD_HOLD_MS);
+  it("keeps a -- that comes after the spec", () => {
+    expect(playwrightArgs(["e2e/agent.spec.ts", "--", "x"])).toEqual(["e2e/agent.spec.ts", "--", "x"]);
   });
 
-  it("holds for 300 ms after each step, a short pause that keeps the recording about twice as long", () => {
-    expect(E2E_RECORD_HOLD_MS).toBe(300);
+  it("passes no timeout of its own, so Playwright's per-test timeout applies", () => {
+    expect(playwrightArgs(["e2e/agent.spec.ts"]).some((arg) => arg.startsWith("--timeout"))).toBe(false);
   });
 });

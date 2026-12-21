@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./record";
 
 import { backupPath } from "../src/lib/backup-paths";
 import { IMPORT_MAX_BYTES } from "../src/lib/import-limits";

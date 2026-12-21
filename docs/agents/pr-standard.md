@@ -33,7 +33,13 @@ yarn build
 yarn test:e2e:record e2e/agent.spec.ts
 ```
 
-`yarn test:e2e:record` runs the spec you name (any Playwright arguments work, such as `-g "finds, scores"` to pick one test) with `E2E_RECORD=1`: a half-second pause before each browser action (`launchOptions.slowMo`, in `playwright.config.ts` via `scripts/e2e-recording.ts`), and a video of every test. A spec that imports `test` from `e2e/record.ts` (`e2e/agent.spec.ts` does) also holds the screen for 300 ms after each page change and action, and once more before the test ends, so toasts, progress messages and new rows stay readable at about twice the normal length. Specs that import `test` from `@playwright/test` pace the actions but don't hold. Switch one by changing its import to `./record`. Without the variable, `yarn test:e2e` and CI run at full speed, as before.
+`yarn test:e2e:record` runs the spec you name (any Playwright arguments work, such as `-g "finds, scores"` to pick one test) with `E2E_RECORD=1`. That one variable, read by `e2eRecordingSettings` in `scripts/e2e-recording.ts`, does three things:
+
+- a half-second pause before each browser action (`launchOptions.slowMo`);
+- a video of every test;
+- a 300 ms hold after each page change or action, and after each `expect` resolves, so toasts and progress messages that appear during a step stay in view. Every spec gets this, because every spec imports `test` and `expect` from `e2e/record.ts` (not `@playwright/test`), and that file does the holding (`holding` in `scripts/e2e-holding.ts`). Outside recording mode the hold is 0 and the wrapper returns the page unchanged.
+
+Without the variable, `yarn test:e2e` and CI run at full speed, as before. The paced run uses Playwright's usual per-test timeout (60 seconds); a spec that runs past it fails, and then the recording isn't usable.
 
 The videos are written to `test-results/<test name>/video.webm`. Watch one before you attach it: each step should stay on screen long enough to read, and the state changes the PR is about should be visible. Then attach it to the PR (see above), and say in the Visual evidence section which spec and test it shows.
 

@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./record";
 
 import { portraitPng, resetData, setProfileSetting, sql } from "./support";
 

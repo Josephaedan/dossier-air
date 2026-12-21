@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./record";
 
 import { FAKE_JOBS_PORT, fakeWebhookPosts, resetData, sql } from "./support";
 

@@ -1,18 +1,21 @@
-import { test as base, type Page } from "@playwright/test";
+import { expect as playwrightExpect, test as base, type Page } from "@playwright/test";
 
-import { e2eRecordingHoldMs } from "../scripts/e2e-recording";
+import { holding } from "../scripts/e2e-holding";
+import { e2eRecordingSettings } from "../scripts/e2e-recording";
 
-// The `test` for a spec that should read well when recorded (`yarn test:e2e:record`,
-// docs/agents/pr-standard.md). In recording mode it holds the screen after each
-// page change or action (toasts, progress messages and new rows then stay in
-// view), and once more before the test ends. Otherwise it changes nothing, so
-// `yarn test:e2e` and CI run at full speed. Import `test` from here instead of
-// "@playwright/test" to opt a spec in.
+// What every spec imports `test` and `expect` from (instead of "@playwright/test").
+// In recording mode (`yarn test:e2e:record`, docs/agents/pr-standard.md) it holds
+// the screen for a moment after each page change or action, and after each
+// expect resolves, so toasts and progress messages that appear during a step
+// stay in view. Otherwise it changes nothing, so `yarn test:e2e` and CI run at
+// full speed.
 
-const holdMs = e2eRecordingHoldMs(process.env);
+export type { APIResponse, Locator, Page } from "@playwright/test";
+
+const { holdMs } = e2eRecordingSettings(process.env);
 
 /** Page and locator methods that change what's on screen: a hold follows them. */
-const ACTIONS = new Set([
+const ACTION_METHODS = new Set([
   "goto",
   "reload",
   "goBack",
@@ -34,38 +37,15 @@ const ACTIONS = new Set([
   "setInputFiles",
 ]);
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Wraps an object so its methods return wrapped objects and actions hold afterwards. */
-function holding<T extends object>(target: T): T {
-  const wrap = (value: unknown): unknown => (value !== null && typeof value === "object" ? holding(value) : value);
-  return new Proxy(target, {
-    get(object, property) {
-      const value: unknown = Reflect.get(object, property, object);
-      if (typeof value !== "function") return value;
-      return (...args: unknown[]) => {
-        const result: unknown = Reflect.apply(value, object, args);
-        const acts = typeof property === "string" && ACTIONS.has(property);
-        if (result instanceof Promise) {
-          return result.then(async (resolved: unknown) => {
-            if (acts) await sleep(holdMs);
-            return wrap(resolved);
-          });
-        }
-        return wrap(result);
-      };
-    },
-  });
-}
-
 export const test = base.extend({
   page: async ({ page }, runTest) => {
-    if (!holdMs) {
-      await runTest(page);
-      return;
-    }
-    await runTest(holding<Page>(page));
-    // The final state, before the test ends.
-    await sleep(holdMs);
+    await runTest(holding<Page>(page, { holdMs, holdAfter: (method) => ACTION_METHODS.has(method) }));
   },
 });
+
+/** expect, with a hold after each matcher resolves (and after `.not` matchers). */
+export const expect: typeof playwrightExpect = Object.assign(
+  ((...args: unknown[]) =>
+    holding(Reflect.apply(playwrightExpect, undefined, args) as object, { holdMs, holdAfter: () => true })) as typeof playwrightExpect,
+  playwrightExpect,
+);
