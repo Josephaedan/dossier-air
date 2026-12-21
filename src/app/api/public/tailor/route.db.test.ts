@@ -9,6 +9,7 @@ import { renderPdf } from "@/lib/pdf/render";
 import { cancelJob } from "@/lib/jobs/runner";
 import { saveProfileSettings } from "@/lib/profiles";
 import { loadPublicResumeDocument } from "@/lib/public-resume/document";
+import { DAY_MS, hashVisitorIp, HOUR_MS } from "@/lib/public-resume/rate-limit";
 import { latestResumeTiming } from "@/lib/public-resume/render-job";
 import { changePublicResume } from "@/lib/public-resume/settings";
 import { readTailoredSnapshot, TAILORED_PDF_HOLD_MS } from "@/lib/public-resume/tailored-pdf";
@@ -25,7 +26,16 @@ import { OPTIONS, POST } from "./route";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 const ai = vi.hoisted(() => ({ current: undefined as unknown, calls: [] as ChatCall[] }));
+const botid = vi.hoisted(() => ({
+  checkBotId: vi.fn(async () => ({ isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false })),
+}));
+const vercel = vi.hoisted(() => ({ onVercel: vi.fn(() => false) }));
 
+vi.mock("botid/server", () => ({ checkBotId: botid.checkBotId }));
+vi.mock("@/lib/pdf/browser-launch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/pdf/browser-launch")>()),
+  onVercel: vercel.onVercel,
+}));
 vi.mock("@/lib/prisma", async () => {
   const { createTestClient } = await import("@/test/db");
   db.client = createTestClient();
@@ -147,6 +157,10 @@ function installMockAi(overrides: {
 
 beforeEach(async () => {
   latestResumeTiming.ms = 60_000;
+  botid.checkBotId.mockReset();
+  botid.checkBotId.mockResolvedValue({ isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false });
+  vercel.onVercel.mockReset();
+  vercel.onVercel.mockReturnValue(false);
   vi.mocked(renderPdf).mockClear();
   testBlobStore.clear();
   await resetDatabase(prisma());
@@ -253,6 +267,138 @@ describe("POST /api/public/tailor: access & CORS", () => {
     await changePublicResume({ on: true });
     const response = await POST(postRequest({ posting: "a".repeat(MAX_POSTING_CHARACTERS + 1) }), undefined as never);
     expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "Keep the job posting under 20,000 characters.",
+      kind: "too-large",
+    });
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+describe("POST /api/public/tailor: abuse guards (#17)", () => {
+  it("rejects automated bot requests with 403 on Vercel before rate limit or AI calls", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ publicOrigins: [ME] });
+    vercel.onVercel.mockReturnValue(true);
+    botid.checkBotId.mockResolvedValue({ isHuman: false, isBot: true, isVerifiedBot: false, bypassed: false });
+
+    const response = await POST(
+      postRequest({ posting: POSTING }, { origin: ME, "x-forwarded-for": "203.0.113.55" }),
+      undefined as never,
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("access-control-allow-origin")).toBe(ME);
+    expect(await response.json()).toEqual({
+      error: "Automated requests aren't allowed. Try again from a regular browser.",
+      kind: "bot",
+    });
+    expect(ai.calls).toHaveLength(0);
+    expect(await prisma().visitorRateLimit.count()).toBe(0);
+  });
+
+  it("skips BotID off Vercel so self-hosted production runs do not 500", async () => {
+    await changePublicResume({ on: true });
+    vercel.onVercel.mockReturnValue(false);
+    botid.checkBotId.mockRejectedValue(new Error("The 'x-vercel-oidc-token' header is missing"));
+
+    const response = await POST(postRequest({ posting: POSTING }), undefined as never);
+    expect(response.status).toBe(200);
+    await readSse(response);
+    expect(botid.checkBotId).not.toHaveBeenCalled();
+  });
+
+  it("refuses oversized raw bodies (>256 KB) and >20,000 char postings without consuming the rate limit", async () => {
+    await changePublicResume({ on: true });
+    const headers = { "x-forwarded-for": "203.0.113.66" };
+
+    const hugeHeader = await POST(
+      postRequest({ posting: POSTING }, { ...headers, "content-length": String(256 * 1024 + 1) }),
+      undefined as never,
+    );
+    expect(hugeHeader.status).toBe(400);
+    expect(await hugeHeader.json()).toEqual({
+      error: "Keep the job posting under 20,000 characters.",
+      kind: "too-large",
+    });
+
+    const hugeBody = await POST(
+      postRequest(JSON.stringify({ posting: "x".repeat(260 * 1024) }), headers),
+      undefined as never,
+    );
+    expect(hugeBody.status).toBe(400);
+    expect(await hugeBody.json()).toEqual({
+      error: "Keep the job posting under 20,000 characters.",
+      kind: "too-large",
+    });
+
+    const overLimit = await POST(
+      postRequest({ posting: "a".repeat(MAX_POSTING_CHARACTERS + 1) }, headers),
+      undefined as never,
+    );
+    expect(overLimit.status).toBe(400);
+    expect(await overLimit.json()).toEqual({
+      error: "Keep the job posting under 20,000 characters.",
+      kind: "too-large",
+    });
+
+    expect(ai.calls).toHaveLength(0);
+    expect(await prisma().visitorRateLimit.count()).toBe(0);
+  });
+
+  it("returns 429 with Retry-After and Access-Control-Expose-Headers on the 4th request in an hour, storing only a hashed IP", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ publicOrigins: [ME] });
+    const ip = "203.0.113.77";
+    const headers = { origin: ME, "x-forwarded-for": ip };
+
+    for (let i = 0; i < 3; i++) {
+      const response = await POST(postRequest({ posting: POSTING }, headers), undefined as never);
+      expect(response.status).toBe(200);
+      await readSse(response);
+    }
+
+    const callsBeforeLimit = ai.calls.length;
+    const fourth = await POST(postRequest({ posting: POSTING }, headers), undefined as never);
+    expect(fourth.status).toBe(429);
+    expect(fourth.headers.get("access-control-allow-origin")).toBe(ME);
+    expect(fourth.headers.get("access-control-expose-headers")).toBe("Retry-After");
+    const retryAfter = Number(fourth.headers.get("retry-after"));
+    expect(Number.isInteger(retryAfter)).toBe(true);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(3600);
+
+    const payload = (await fourth.json()) as { error: string; kind: string; retryAfterSeconds: number };
+    expect(payload.kind).toBe("rate-limit");
+    expect(payload.retryAfterSeconds).toBe(retryAfter);
+    expect(payload.error).toMatch(/^You've reached the limit for tailored resumes\. Try again in \d+ (minute|minutes|hour|hours)\.$/);
+    expect(ai.calls).toHaveLength(callsBeforeLimit);
+
+    const rows = await prisma().visitorRateLimit.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].ipHash).toBe(hashVisitorIp(ip));
+    expect(JSON.stringify(rows)).not.toContain(ip);
+  });
+
+  it("returns 429 on the 11th request within 24 hours with Retry-After and day message", async () => {
+    await changePublicResume({ on: true });
+    const ip = "203.0.113.88";
+    const now = Date.now();
+    // Seed 10 allowed hits spaced 2 hours apart inside the last 24 hours.
+    const hits = Array.from({ length: 10 }, (_, i) => now - DAY_MS + (i + 1) * 2 * HOUR_MS);
+    await prisma().visitorRateLimit.create({
+      data: { ipHash: hashVisitorIp(ip), hits },
+    });
+
+    const response = await POST(postRequest({ posting: POSTING }, { "x-forwarded-for": ip }), undefined as never);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("access-control-expose-headers")).toBe("Retry-After");
+    const retryAfter = Number(response.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThan(3600);
+
+    const payload = (await response.json()) as { error: string; kind: string; retryAfterSeconds: number };
+    expect(payload.kind).toBe("rate-limit");
+    expect(payload.retryAfterSeconds).toBe(retryAfter);
+    expect(payload.error).toMatch(/^You've reached the limit for tailored resumes\. Try again in \d+ hours\.$/);
     expect(ai.calls).toHaveLength(0);
   });
 });

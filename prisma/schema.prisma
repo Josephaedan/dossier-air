@@ -1534,3 +1534,17 @@ model NotificationDelivery {
   @@index([status, nextAt])
   @@index([createdAt])
 }
+
+// ─── Public resume (ADR-0010, #17) ───────────────────────────────────────────
+
+/// Short-lived hashed rate-limit counters for Visitors asking for a Tailored
+/// resume. Stores only an HMAC digest of the address and recent timestamps;
+/// rows older than 24 hours are pruned automatically.
+model VisitorRateLimit {
+  ipHash    String   @id
+  /// Unix epoch timestamps (ms) of allowed tailoring requests in the last 24h.
+  hits      Json     @default("[]")
+  updatedAt DateTime @updatedAt
+
+  @@index([updatedAt])
+}
