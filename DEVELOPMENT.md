@@ -428,6 +428,8 @@ The run starts its own server on port 3100 with a separate `dossier_e2e` databas
 
 By default Dossier Air's own database is the Content source for the Public profile. Owners who keep their Portfolio content in a GitHub repository can connect it under Settings → Public resume → Content source (`src/lib/content-source/`, ADR-0002). The adapter sits behind the `GitContentAdapter` interface (`readContent`, `writeContent`, `openOrUpdatePullRequest`), with `GitHubContentAdapter` as the first implementation (`DOSSIER_GITHUB_TEST_BASE_URL` redirects it for E2E tests). See [docs/portfolio-content-format.md](docs/portfolio-content-format.md) for the documented markdown/frontmatter and JSON format.
 
+Automatic sync (`POST /api/content-source/sync`, #23) is guarded by `CONTENT_SYNC_SECRET` and runs `syncFromPortfolio()`. When a sync changes the Public profile while the Public resume is on, it calls `renderLatestResume()` synchronously instead of relying on `watchProfileWrites()`'s 5 s background queue, so the GitHub Actions workflow gets real confirmation that the stored PDF matches the new profile (and receives HTTP `500` if rendering fails). Because of that, `/api/content-source/sync` is included in `outputFileTracingIncludes` for serverless Chromium in `next.config.ts`.
+
 ## The production image
 
 The `Dockerfile`'s last stage is the production image (the `dev` stage is what Compose runs here). It holds the standalone Next.js server, Playwright's Chromium for PDFs, and Prisma's CLI for migrations, runs as `node`, and starts with `docker/start.sh`: `prisma migrate deploy`, the seed (compiled with esbuild at build time), then the server. To build and try it next to the development stack:

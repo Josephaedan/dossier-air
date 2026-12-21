@@ -15,10 +15,12 @@ const nextConfig: NextConfig = {
   // (@sparticuz/chromium, src/lib/pdf/browser-launch.ts) is unpacked from brotli
   // files at run time, which tracing can't see either, so it goes only into the
   // functions that print PDFs (ADR-0007): the PDF route, the public tailor
-  // endpoint, the application page (which sends PDFs by e-mail) and Settings
-  // (Download all PDFs).
+  // endpoint, the automatic portfolio sync endpoint (which re-renders the
+  // Latest resume synchronously), the application page (which sends PDFs by
+  // e-mail) and Settings (Download all PDFs).
   outputFileTracingIncludes: {
     "/**": ["./node_modules/playwright-core/browsers.json"],
+    "/api/content-source/sync": [SERVERLESS_CHROMIUM],
     "/api/pdf": [SERVERLESS_CHROMIUM],
     "/api/public/tailor": [SERVERLESS_CHROMIUM],
     "/applications/**": [SERVERLESS_CHROMIUM],

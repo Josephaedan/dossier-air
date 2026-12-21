@@ -1,0 +1,47 @@
+name: Sync portfolio to Dossier Air
+
+# Copy this file to .github/workflows/sync-portfolio.yml in your content
+# repository, then add two repository secrets (Settings -> Secrets and
+# variables -> Actions):
+#   - DOSSIER_URL: your Dossier Air address, e.g. https://dossier.example.com
+#   - CONTENT_SYNC_SECRET: the same 32+ character secret set in Dossier Air
+#
+# Replace "main" below if your repository uses a different default branch.
+# Uncomment the `paths` filter if your content lives in a subfolder (match the
+# Content path configured in Dossier Air).
+on:
+  push:
+    branches:
+      - main
+    # paths:
+    #   - "content/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dossier-air-content-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Notify Dossier Air
+    runs-on: ubuntu-latest
+    env:
+      DOSSIER_URL: ${{ secrets.DOSSIER_URL }}
+      CONTENT_SYNC_SECRET: ${{ secrets.CONTENT_SYNC_SECRET }}
+    steps:
+      - name: Check secrets
+        run: |
+          if [ -z "$DOSSIER_URL" ] || [ -z "$CONTENT_SYNC_SECRET" ]; then
+            echo "Set DOSSIER_URL and CONTENT_SYNC_SECRET in this repository's Actions secrets." >&2
+            exit 1
+          fi
+      - name: Trigger portfolio sync
+        run: |
+          curl --silent --show-error --fail-with-body --max-time 120 \
+            --request POST \
+            --header "Authorization: Bearer $CONTENT_SYNC_SECRET" \
+            "${DOSSIER_URL%/}/api/content-source/sync"
+          echo

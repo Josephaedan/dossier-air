@@ -4,11 +4,10 @@ import { z } from "zod";
 
 import { action, ActionError } from "@/lib/action";
 import { ContentSourceError } from "@/lib/content-source/adapter";
-import { GitHubContentAdapter, normalizeContentPath, parseRepoSlug } from "@/lib/content-source/github";
-import { syncFromPortfolio } from "@/lib/content-source/sync";
-import { env } from "@/lib/env";
+import { normalizeContentPath, parseRepoSlug } from "@/lib/content-source/github";
+import { loadGitHubContentAdapter, syncFromPortfolio } from "@/lib/content-source/sync";
 import { logServerError } from "@/lib/log";
-import { applySecretChange, CONTENT_SOURCE_TOKEN, decryptSecret, secretState, SecretUnreadable, type SecretState } from "@/lib/secrets";
+import { applySecretChange, CONTENT_SOURCE_TOKEN, secretState, type SecretState } from "@/lib/secrets";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
 export type ContentSourceView = {
@@ -72,37 +71,13 @@ export const saveContentSource = action(
 
 /** Reads Portfolio content from the connected GitHub repository into the Public profile (#22). */
 export const syncPortfolioNow = action(z.object({}), async (_input, { toast }) => {
-  const settings = await loadSettings();
-  if (settings.contentSource !== "git") {
-    throw new ActionError("Switch the Content source to Git repository first.");
+  const loaded = await loadGitHubContentAdapter();
+  if (!loaded.ok) {
+    throw new ActionError(loaded.error);
   }
-  if (!settings.contentSourceRepo) {
-    throw new ActionError("Enter a repository (owner/repo) and save it first.");
-  }
-  if (!settings.contentSourceTokenEnc) {
-    throw new ActionError("Add a GitHub token scoped to this repository first.");
-  }
-
-  let token: string;
-  try {
-    token = decryptSecret(CONTENT_SOURCE_TOKEN, settings.contentSourceTokenEnc);
-  } catch (error) {
-    if (error instanceof SecretUnreadable) {
-      throw new ActionError("The saved repository token can't be read. Enter it again.");
-    }
-    throw error;
-  }
-
-  const adapter = new GitHubContentAdapter({
-    repo: settings.contentSourceRepo,
-    branch: settings.contentSourceBranch ?? "main",
-    contentPath: settings.contentSourcePath ?? "content",
-    token,
-    apiBaseUrl: env.DOSSIER_GITHUB_TEST_BASE_URL,
-  });
 
   try {
-    const result = await syncFromPortfolio(adapter);
+    const result = await syncFromPortfolio(loaded.adapter);
     toast("Synced from portfolio.");
     return result;
   } catch (error) {

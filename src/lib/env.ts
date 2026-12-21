@@ -135,6 +135,16 @@ const schema = z.object({
         `CRON_SECRET is too short (${String(issue.input).length} characters). Use at least ${SECRET_MIN_LENGTH} random characters, ${GENERATE_SECRET}.`,
     }),
   ),
+  // The shared secret for the automatic portfolio sync endpoint
+  // (POST /api/content-source/sync, #23): a content repository workflow sends it
+  // as `Authorization: Bearer <CONTENT_SYNC_SECRET>`. Unset, every call is
+  // refused. Never echo the value.
+  CONTENT_SYNC_SECRET: optional(
+    z.string().trim().min(SECRET_MIN_LENGTH, {
+      error: (issue) =>
+        `CONTENT_SYNC_SECRET is too short (${String(issue.input).length} characters). Use at least ${SECRET_MIN_LENGTH} random characters, ${GENERATE_SECRET}.`,
+    }),
+  ),
   // Google sign-in for Gmail and Calendar (E15-1): an OAuth client of type
   // "Web application". Settings → Google can save one instead, which wins.
   // Never echo the secret.

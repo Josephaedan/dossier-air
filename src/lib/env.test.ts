@@ -74,6 +74,15 @@ describe("parseEnv", () => {
     expect(problems({ ...valid, CRON_SECRET: "short" })).toEqual([expect.stringMatching(/^CRON_SECRET is too short \(5 characters\)/)]);
   });
 
+  it("reads CONTENT_SYNC_SECRET for the automatic portfolio sync endpoint, trimmed and min 32 chars, never echoed (#23)", () => {
+    expect(parseEnv(valid).CONTENT_SYNC_SECRET).toBeUndefined();
+    expect(parseEnv({ ...valid, CONTENT_SYNC_SECRET: ` ${"c".repeat(32)} ` }).CONTENT_SYNC_SECRET).toBe("c".repeat(32));
+    expect(parseEnv({ ...valid, CONTENT_SYNC_SECRET: "" }).CONTENT_SYNC_SECRET).toBeUndefined();
+    const msgs = problems({ ...valid, CONTENT_SYNC_SECRET: "too-short-secret" });
+    expect(msgs).toEqual([expect.stringMatching(/^CONTENT_SYNC_SECRET is too short \(16 characters\)/)]);
+    expect(msgs.join("\n")).not.toContain("too-short-secret");
+  });
+
   it("treats empty values as unset", () => {
     const env = parseEnv({ ...valid, DOSSIER_AI_KEY: "" });
     expect(env.DOSSIER_AI_KEY).toBeUndefined();
