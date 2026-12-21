@@ -46,6 +46,6 @@ export const test = base.extend({
 /** expect, with a hold after each matcher resolves (and after `.not` matchers). */
 export const expect: typeof playwrightExpect = Object.assign(
   ((...args: unknown[]) =>
-    holding(Reflect.apply(playwrightExpect, undefined, args) as object, { holdMs, holdAfter: () => true })) as typeof playwrightExpect,
+    holding(Reflect.apply(playwrightExpect, undefined, args) as object, { holdMs, holdAfter: () => true, wrapProperties: true })) as typeof playwrightExpect,
   playwrightExpect,
 );

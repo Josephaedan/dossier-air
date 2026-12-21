@@ -59,10 +59,17 @@ describe("holding", () => {
     expect(holds).toEqual([300]);
   });
 
-  it("wraps object properties, so expect's `not` holds after its matchers too", async () => {
+  it("leaves object properties alone by default, so a locator's frame keeps its identity", () => {
+    const frame = { name: "main" };
+    const locator = { frame };
+    const wrapped = holding(locator, { holdMs: 300, holdAfter: () => true, sleep: fakeSleep().sleep });
+    expect(wrapped.frame).toBe(frame);
+  });
+
+  it("wraps object properties when asked, so expect's `not` holds after its matchers too", async () => {
     const { holds, sleep } = fakeSleep();
     const matchers = { not: { toBeVisible: async () => undefined } };
-    const wrapped = holding(matchers, { holdMs: 300, holdAfter: () => true, sleep });
+    const wrapped = holding(matchers, { holdMs: 300, holdAfter: () => true, sleep, wrapProperties: true });
     await wrapped.not.toBeVisible();
     expect(holds).toEqual([300]);
   });
