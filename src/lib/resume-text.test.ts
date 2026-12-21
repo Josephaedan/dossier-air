@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { docxWith, pdfWith } from "@/test/resume-files";
 
-import { markdownText, MAX_RESUME_CHARACTERS, RESUME_MAX_BYTES, RESUME_MESSAGES, resumeText } from "./resume-text";
+import { extractDocumentText, markdownText, MAX_RESUME_CHARACTERS, RESUME_MAX_BYTES, RESUME_MESSAGES, resumeText } from "./resume-text";
 
 const LINES = [
   "John Doe",
@@ -90,5 +90,32 @@ describe("resumeText (E4-10)", () => {
   it("sends at most the first 30,000 characters", async () => {
     const result = await resumeText(docxWith(Array.from({ length: 800 }, (_, index) => `Line ${index} ${"x".repeat(60)}`)));
     expect(result.ok && result.text.length).toBe(MAX_RESUME_CHARACTERS);
+  });
+});
+
+describe("extractDocumentText", () => {
+  it("returns full extracted text without truncating and reports whether the file was plain text", async () => {
+    const longDocx = docxWith(Array.from({ length: 800 }, (_, index) => `Line ${index} ${"x".repeat(60)}`));
+    const docResult = await extractDocumentText(longDocx, { maxBytes: RESUME_MAX_BYTES });
+    expect(docResult.ok).toBe(true);
+    if (docResult.ok) {
+      expect(docResult.isTextFile).toBe(false);
+      expect(docResult.text.length).toBeGreaterThan(MAX_RESUME_CHARACTERS);
+    }
+
+    const textResult = await extractDocumentText(new TextEncoder().encode("# Title\n\n**Hello** world"), { maxBytes: 1024 });
+    expect(textResult).toEqual({ ok: true, text: "Title\n\nHello world", isTextFile: true });
+  });
+
+  it("returns typed reasons for oversized, unsupported, and unreadable files", async () => {
+    expect(await extractDocumentText(new Uint8Array(100), { maxBytes: 50 })).toEqual({ ok: false, reason: "too-big" });
+    expect(await extractDocumentText(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), { maxBytes: 1024 })).toEqual({
+      ok: false,
+      reason: "wrong-type",
+    });
+    expect(await extractDocumentText(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]), { maxBytes: 1024 })).toEqual({
+      ok: false,
+      reason: "unreadable",
+    });
   });
 });

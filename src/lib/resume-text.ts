@@ -20,38 +20,61 @@ export const RESUME_MESSAGES = {
   tooShort: "There's hardly any text in that file. Choose the one with your whole resume.",
 };
 
+export type DocumentTextFailure = "too-big" | "wrong-type" | "unreadable";
+
+export type DocumentText =
+  | { ok: true; text: string; isTextFile: boolean }
+  | { ok: false; reason: DocumentTextFailure };
+
 export type ResumeText = { ok: true; text: string } | { ok: false; error: string };
+
+const RESUME_ERRORS: Record<DocumentTextFailure, string> = {
+  "too-big": RESUME_MESSAGES.tooBig,
+  "wrong-type": RESUME_MESSAGES.wrongType,
+  unreadable: RESUME_MESSAGES.unreadable,
+};
 
 const startsWith = (bytes: Uint8Array, signature: number[]) => signature.every((byte, index) => bytes[index] === byte);
 const PDF = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
 const ZIP = [0x50, 0x4b, 0x03, 0x04]; // PK: .docx is a zip
 
-/** Reads a resume's text, or says in plain words why it can't. */
-export async function resumeText(bytes: Uint8Array): Promise<ResumeText> {
-  if (bytes.length > RESUME_MAX_BYTES) return { ok: false, error: RESUME_MESSAGES.tooBig };
+/** Whether `bytes` start with a ZIP archive signature (`PK\x03\x04`). */
+export const isZipBytes = (bytes: Uint8Array): boolean => startsWith(bytes, ZIP);
+
+/** Extracts cleaned text from a PDF, Word (.docx), Markdown, or UTF-8 plain text file without truncating. */
+export async function extractDocumentText(bytes: Uint8Array, options: { maxBytes: number }): Promise<DocumentText> {
+  if (bytes.length > options.maxBytes) return { ok: false, reason: "too-big" };
   let raw: string;
   // Markdown and plain text have no signature: a file is text when it reads as such.
-  const written = startsWith(bytes, PDF) || startsWith(bytes, ZIP) ? null : asText(bytes);
+  const written = startsWith(bytes, PDF) || isZipBytes(bytes) ? null : asText(bytes);
   try {
     if (startsWith(bytes, PDF)) {
       const { extractText, getDocumentProxy } = await import("unpdf");
       raw = (await extractText(await getDocumentProxy(bytes), { mergePages: true })).text;
-    } else if (startsWith(bytes, ZIP)) {
+    } else if (isZipBytes(bytes)) {
       const mammoth = await import("mammoth");
       raw = (await mammoth.extractRawText({ buffer: Buffer.from(bytes) })).value;
     } else if (written !== null) {
       raw = markdownText(written);
     } else {
-      return { ok: false, error: RESUME_MESSAGES.wrongType };
+      return { ok: false, reason: "wrong-type" };
     }
   } catch {
-    return { ok: false, error: RESUME_MESSAGES.unreadable };
+    return { ok: false, reason: "unreadable" };
   }
-  const text = tidy(raw);
-  if (text.replace(/\s/g, "").length < MIN_CHARACTERS) {
-    return { ok: false, error: written === null ? RESUME_MESSAGES.noText : RESUME_MESSAGES.tooShort };
+  return { ok: true, text: tidy(raw), isTextFile: written !== null };
+}
+
+/** Reads a resume's text, or says in plain words why it can't. */
+export async function resumeText(bytes: Uint8Array): Promise<ResumeText> {
+  const result = await extractDocumentText(bytes, { maxBytes: RESUME_MAX_BYTES });
+  if (!result.ok) {
+    return { ok: false, error: RESUME_ERRORS[result.reason] };
   }
-  return { ok: true, text: text.slice(0, MAX_RESUME_CHARACTERS) };
+  if (result.text.replace(/\s/g, "").length < MIN_CHARACTERS) {
+    return { ok: false, error: result.isTextFile ? RESUME_MESSAGES.tooShort : RESUME_MESSAGES.noText };
+  }
+  return { ok: true, text: result.text.slice(0, MAX_RESUME_CHARACTERS) };
 }
 
 /**

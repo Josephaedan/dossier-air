@@ -7,6 +7,12 @@ import { messages } from "@/lib/messages";
 import { prisma } from "@/lib/prisma";
 import { publicApi } from "@/lib/public-resume/api";
 import { verifyVisitorBot } from "@/lib/public-resume/bot-check";
+import {
+  extractPostingFromFile,
+  normalizedMime,
+  POSTING_FILE_MESSAGES,
+  POSTING_UPLOAD_MAX_BYTES,
+} from "@/lib/public-resume/posting-file";
 import { consumeTailorRateLimit, formatRetryMessage } from "@/lib/public-resume/rate-limit";
 import {
   formatSseEvent,
@@ -15,17 +21,98 @@ import {
   tailorRequestSchema,
 } from "@/lib/public-resume/tailor";
 
-// Public Tailored resume endpoint (#16, #17, ADR-0009, ADR-0010): checks
-// Vercel BotID, posting size, and hashed per-address rate limits before
-// streaming progress events (reading, matching, writing, rendering) as SSE and
-// ending with Match notes and a link to the PDF. Never writes a cover letter
-// and never fetches posting URLs.
+// Public Tailored resume endpoint (#16, #17, #19, ADR-0009, ADR-0010): accepts
+// pasted posting text (JSON or multipart `posting`) or an uploaded PDF, Word
+// (.docx), or text file (multipart `file`). Checks Vercel BotID, posting size,
+// and hashed per-address rate limits before streaming progress events
+// (reading, matching, writing, rendering) as SSE, ending with Match notes
+// (requirements met and gaps) and a link to the PDF. Never writes a cover
+// letter and never fetches posting URLs.
 
 const MAX_BODY_BYTES = 256 * 1024;
+const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 const INVALID_JSON_MESSAGE = 'Send the job posting as JSON: { "posting": "..." }.';
+const MISSING_POSTING_MESSAGE = "Upload a PDF, Word (.docx), or plain text file, or paste a job posting.";
 
-const tooLargeResponse = () =>
-  Response.json({ error: POSTING_TOO_LARGE_MESSAGE, kind: "too-large" }, { status: 400 });
+type PostingInput = { ok: true; posting: string } | { ok: false; response: Response };
+
+const failure = (body: Record<string, unknown>, status: number): PostingInput => ({
+  ok: false,
+  response: Response.json(body, { status }),
+});
+
+const tooLarge = (): PostingInput => failure({ error: POSTING_TOO_LARGE_MESSAGE, kind: "too-large" }, 400);
+
+function parsePostingBody(body: unknown): PostingInput {
+  if (
+    body !== null &&
+    typeof body === "object" &&
+    "posting" in body &&
+    typeof body.posting === "string" &&
+    body.posting.length > MAX_POSTING_CHARACTERS
+  ) {
+    return tooLarge();
+  }
+  const parsed = tailorRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return failure({ error: parsed.error.issues[0]?.message ?? messages.invalidInput }, 400);
+  }
+  return { ok: true, posting: parsed.data.posting };
+}
+
+async function readUploadedPosting(request: Request): Promise<PostingInput> {
+  if (Number(request.headers.get("content-length") ?? 0) > POSTING_UPLOAD_MAX_BYTES + MULTIPART_OVERHEAD_BYTES) {
+    return failure({ error: POSTING_FILE_MESSAGES.tooBig }, 413);
+  }
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return failure({ error: MISSING_POSTING_MESSAGE }, 400);
+  }
+  const file = form.get("file");
+  const isEmptyUnselectedFile =
+    file === "" ||
+    (file instanceof Blob && file.size === 0 && (!(file instanceof File) || file.name === ""));
+  if (file !== null && !isEmptyUnselectedFile) {
+    if (!(file instanceof Blob)) {
+      return failure({ error: POSTING_FILE_MESSAGES.wrongType }, 400);
+    }
+    if (file.size > POSTING_UPLOAD_MAX_BYTES) {
+      return failure({ error: POSTING_FILE_MESSAGES.tooBig }, 413);
+    }
+    const filename = "name" in file && typeof file.name === "string" ? file.name : undefined;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const extracted = await extractPostingFromFile(bytes, { filename, mimeType: file.type || undefined });
+    if (!extracted.ok) {
+      return failure({ error: extracted.error, ...(extracted.kind ? { kind: extracted.kind } : {}) }, extracted.status);
+    }
+    return { ok: true, posting: extracted.text };
+  }
+  const posting = form.get("posting");
+  if (typeof posting === "string") {
+    return parsePostingBody({ posting });
+  }
+  return failure({ error: MISSING_POSTING_MESSAGE }, 400);
+}
+
+async function readJsonPosting(request: Request): Promise<PostingInput> {
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return tooLarge();
+  }
+  let body: unknown;
+  try {
+    const raw = await request.text();
+    if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
+      return tooLarge();
+    }
+    body = JSON.parse(raw);
+  } catch {
+    return failure({ error: INVALID_JSON_MESSAGE }, 400);
+  }
+  return parsePostingBody(body);
+}
 
 const handle = publicApi(
   async (request) => {
@@ -35,38 +122,13 @@ const handle = publicApi(
       return Response.json({ error: botCheck.error, kind: "bot" }, { status: 403 });
     }
 
-    // 2. Posting size guard before rate limits and AI calls.
-    const contentLength = Number(request.headers.get("content-length"));
-    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-      return tooLargeResponse();
-    }
-
-    let raw: string;
-    let body: unknown;
-    try {
-      raw = await request.text();
-      if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
-        return tooLargeResponse();
-      }
-      body = JSON.parse(raw);
-    } catch {
-      return Response.json({ error: INVALID_JSON_MESSAGE }, { status: 400 });
-    }
-
-    if (
-      body !== null &&
-      typeof body === "object" &&
-      "posting" in body &&
-      typeof body.posting === "string" &&
-      body.posting.length > MAX_POSTING_CHARACTERS
-    ) {
-      return tooLargeResponse();
-    }
-
-    const parsed = tailorRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return Response.json({ error: parsed.error.issues[0]?.message ?? messages.invalidInput }, { status: 400 });
-    }
+    // 2. Read and size-check the posting (pasted JSON or an uploaded file)
+    // before rate limits and AI calls.
+    const input =
+      normalizedMime(request.headers.get("content-type")) === "multipart/form-data"
+        ? await readUploadedPosting(request)
+        : await readJsonPosting(request);
+    if (!input.ok) return input.response;
 
     // 3. Per-address hashed rate limit (3/hour, 10/day) before any AI call.
     const limit = await consumeTailorRateLimit(prisma, clientIp(request.headers));
@@ -87,8 +149,8 @@ const handle = publicApi(
       );
     }
 
-    // 4. Existing SSE tailoring stream.
-    const { posting } = parsed.data;
+    // 4. SSE tailoring stream.
+    const { posting } = input;
     const origin = publicOrigin(request);
     const encoder = new TextEncoder();
 
