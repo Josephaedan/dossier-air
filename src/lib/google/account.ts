@@ -175,7 +175,8 @@ const pause = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * Calls a Google API with the account's token and returns its JSON. Errors
+ * Calls a Google API with the account's token and returns its JSON (or its
+ * text, with `as: "text"`). Errors
  * become GoogleErrors; tokens never reach a message or the log. With `retry`,
  * for the inbox check, which nobody waits for: when Google asks for a pause
  * or has a problem of its own, it's asked again a few times, after a while.
@@ -184,7 +185,7 @@ const pause = (ms: number, signal?: AbortSignal) =>
 export async function googleFetch<T = unknown>(
   group: ScopeGroup,
   url: string | URL,
-  options: { method?: string; body?: unknown; signal?: AbortSignal; retry?: boolean } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal; retry?: boolean; as?: "text" } = {},
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -199,7 +200,7 @@ export async function googleFetch<T = unknown>(
 async function googleFetchOnce<T>(
   group: ScopeGroup,
   url: string | URL,
-  { method = "GET", body, signal }: { method?: string; body?: unknown; signal?: AbortSignal },
+  { method = "GET", body, signal, as }: { method?: string; body?: unknown; signal?: AbortSignal; as?: "text" },
 ): Promise<T> {
   const token = await accessToken(group, signal);
   const timeout = AbortSignal.timeout(30_000);
@@ -234,5 +235,6 @@ async function googleFetchOnce<T>(
   if (response.status === 204) return undefined as T;
   const length = Number(response.headers.get("content-length") ?? 0);
   if (length > MAX_BYTES) throw new GoogleError("unavailable", "Google's answer was too big.", `${path}: ${length} bytes`);
+  if (as === "text") return (await response.text()) as T;
   return (await response.json()) as T;
 }
