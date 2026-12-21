@@ -152,6 +152,7 @@ These are for Dossier Air's own end-to-end tests. Never set them on a deployment
 | `DOSSIER_JOBS_TEST_BASE_URL` | Points the job search at a fake service. |
 | `DOSSIER_GOOGLE_TEST_BASE_URL` | Points Google sign-in and APIs at a fake service. |
 | `DOSSIER_TYPESAFE_TEST_BASE_URL` | Points Jev's TypeSafe calls at a fake service. |
+| `DOSSIER_GITHUB_TEST_BASE_URL` | Points GitHub Content source requests at a fake service. |
 | `DOSSIER_API_URL` | The project's backend. The default is the real one; set it only for development against a local copy. |
 
 ## 5. Check the deployment
