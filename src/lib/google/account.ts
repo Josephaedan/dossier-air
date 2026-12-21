@@ -116,7 +116,7 @@ async function accessToken(group: ScopeGroup, signal?: AbortSignal): Promise<str
   const account = await loadGoogleAccount();
   if (!account) throw new GoogleError("not-connected", "Connect your Google account in Settings → Google first.");
   if (!hasScopes(account.scopes, group)) {
-    throw new GoogleError("scope", "Dossier Air doesn't have that permission yet. Allow it in Settings → Google.");
+    throw new GoogleError("missing-scope", "Dossier Air doesn't have that permission yet. Allow it in Settings → Google.");
   }
   if (account.refreshTokenEnc === REFUSED) throw new GoogleError("revoked", SIGN_IN_AGAIN);
   const cached = tokens.get(ACCOUNT_ID);
@@ -234,7 +234,7 @@ async function googleFetchOnce<T>(
   if (!response.ok) throw new GoogleError("unavailable", "Google had a problem with that. Try again in a moment.", `${path}: HTTP ${response.status}`, response.status);
   if (response.status === 204) return undefined as T;
   const length = Number(response.headers.get("content-length") ?? 0);
-  if (length > MAX_BYTES) throw new GoogleError("unavailable", "Google's answer was too big.", `${path}: ${length} bytes`);
+  if (length > MAX_BYTES) throw new GoogleError("too-big", "Google's answer was too big.", `${path}: ${length} bytes`);
   if (as === "text") return (await response.text()) as T;
   return (await response.json()) as T;
 }

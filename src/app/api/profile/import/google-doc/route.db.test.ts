@@ -39,6 +39,7 @@ const RESUME = ["Jane Doe", "Design Lead, Acme Payments, 2021 – present", "Led
 
 const reply = (body: string, status = 200) => new Response(body, { status, headers: { "content-type": "text/plain" } });
 let drive: (url: URL) => Response;
+let token: () => Response;
 let asked: string[];
 
 const post = (body: unknown) =>
@@ -63,13 +64,14 @@ beforeEach(async () => {
   vi.mocked(discardProfileImports).mockClear();
   asked = [];
   drive = () => reply("not found", 404);
+  token = () => new Response(JSON.stringify({ access_token: "access", expires_in: 3600, scope: "" }), { status: 200, headers: { "content-type": "application/json" } });
   (globalThis as { googleTokens?: Map<string, unknown> }).googleTokens?.clear();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL) => {
       const url = new URL(String(input));
       asked.push(url.origin + url.pathname);
-      if (url.origin === "https://oauth2.googleapis.com") return new Response(JSON.stringify({ access_token: "access", expires_in: 3600, scope: "" }), { status: 200, headers: { "content-type": "application/json" } });
+      if (url.origin === "https://oauth2.googleapis.com") return token();
       if (url.origin === "https://www.googleapis.com") return drive(url);
       return new Response("unexpected", { status: 599 });
     }),
@@ -108,8 +110,39 @@ describe("POST /api/profile/import/google-doc (D1)", () => {
     const response = await post({ link: DOC_LINK });
     expect(response.status).toBe(409);
     const body = await response.json();
-    expect(body.allow).toBe("/api/google/connect?scopes=docs&return=/profile/import");
+    expect(body.allow).toBe("docs");
     expect(asked.some((path) => path.includes("/drive/"))).toBe(false);
+    expect(startJob).not.toHaveBeenCalled();
+  });
+
+  it("says to try again when Google fails for its own reasons, and doesn't blame sharing", async () => {
+    await connect(`${GMAIL} ${DRIVE}`);
+    drive = () => reply("Internal error", 500);
+    const response = await post({ link: DOC_LINK });
+    expect(response.status).toBe(400);
+    const error = (await response.json()).error;
+    expect(error).toMatch(/Try again/);
+    expect(error).not.toMatch(/shared with you/);
+    expect(startJob).not.toHaveBeenCalled();
+  });
+
+  it("says the Doc is too big, when Google's answer is over its limit", async () => {
+    await connect(`${GMAIL} ${DRIVE}`);
+    drive = () => new Response("", { status: 200, headers: { "content-length": String(31 * 1024 * 1024) } });
+    const response = await post({ link: DOC_LINK });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/too big/);
+    expect(startJob).not.toHaveBeenCalled();
+  });
+
+  it("asks to reconnect Google when it no longer accepts the access", async () => {
+    await connect(`${GMAIL} ${DRIVE}`);
+    token = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400, headers: { "content-type": "application/json" } });
+    const response = await post({ link: DOC_LINK });
+    expect(response.status).toBe(409);
+    const error = (await response.json()).error;
+    expect(error).toMatch(/Reconnect Google/);
+    expect(error).toContain("File → Download → PDF");
     expect(startJob).not.toHaveBeenCalled();
   });
 

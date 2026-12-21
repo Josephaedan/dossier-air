@@ -1,5 +1,17 @@
 /** Why talking to Google failed; the message is written for the user. */
-export type GoogleProblem = "not-configured" | "not-connected" | "revoked" | "rejected" | "scope" | "unavailable" | "quota";
+export type GoogleProblem =
+  | "not-configured"
+  | "not-connected"
+  | "revoked"
+  | "rejected"
+  /** The Owner hasn't allowed the feature's permission yet, so Google isn't asked at all (D1). */
+  | "missing-scope"
+  /** Google refused the call for the permission it's made with; `status` is Google's answer. */
+  | "scope"
+  | "unavailable"
+  | "quota"
+  /** Google's answer is bigger than Dossier Air reads. */
+  | "too-big";
 
 /** A failure talking to Google, with a message that never contains a token. */
 export class GoogleError extends Error {

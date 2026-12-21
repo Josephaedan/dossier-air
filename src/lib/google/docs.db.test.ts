@@ -69,7 +69,7 @@ describe("reading a Google Doc (D1)", () => {
     await connect(GMAIL_ONLY);
     const failure = await exportDocText(DOC).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(GoogleError);
-    expect((failure as GoogleError).problem).toBe("scope");
+    expect((failure as GoogleError).problem).toBe("missing-scope");
     expect((failure as GoogleError).status).toBeUndefined();
     expect(asked.some((entry) => entry.url.includes("/drive/v3/"))).toBe(false);
   });
