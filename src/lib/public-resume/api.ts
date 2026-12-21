@@ -15,12 +15,15 @@ import { publicProfileId } from "./profile";
 // Public resume is off it answers 404 as if it didn't exist, and it answers a
 // browser only when its site is on the Owner's list (CORS), and no one else's.
 
-/** The methods the public addresses take. */
-const ALLOWED_METHODS = "GET, OPTIONS";
 /** The request headers a browser may send them with. */
 const ALLOWED_HEADERS = "Content-Type";
 
-type PublicHandler = (request: Request) => Promise<Response>;
+type PublicHandler<Context = unknown> = (request: Request, context: Context) => Promise<Response>;
+
+type PublicApiOptions = {
+  /** HTTP methods this address accepts (in addition to OPTIONS). Defaults to `["GET"]`. */
+  methods?: readonly string[];
+};
 
 /**
  * Whether a browser on `origin` may call: no Origin (a plain link, a download,
@@ -37,9 +40,13 @@ function allowed(request: Request, origin: string | null, allowedOrigins: readon
   }
 }
 
-/** Wraps a public address's handler. Export the result as GET and as OPTIONS, for the browser's preflight. */
-export function publicApi(handler: PublicHandler): (request: Request, context?: unknown) => Promise<Response> {
-  return async (request) => {
+/** Wraps a public address's handler. Export the result as the allowed method(s) and as OPTIONS, for the browser's preflight. */
+export function publicApi<Context = unknown>(
+  handler: PublicHandler<Context>,
+  options: PublicApiOptions = {},
+): (request: Request, context: Context) => Promise<Response> {
+  const allowedMethods = [...new Set([...(options.methods ?? ["GET"]), "OPTIONS"])].join(", ");
+  return async (request, context) => {
     const settings = await loadSettings();
     // Off, or on with the Public profile deleted: nothing is given out, and never another profile's resume.
     if (!settings.publicResume || !(await publicProfileId(settings))) return new Response(null, { status: 404 });
@@ -52,7 +59,7 @@ export function publicApi(handler: PublicHandler): (request: Request, context?: 
       response = new Response(null, {
         status: 204,
         headers: {
-          "access-control-allow-methods": ALLOWED_METHODS,
+          "access-control-allow-methods": allowedMethods,
           // Only what the addresses read, whatever the page asks to send.
           "access-control-allow-headers": ALLOWED_HEADERS,
           "access-control-max-age": "86400",
@@ -60,7 +67,7 @@ export function publicApi(handler: PublicHandler): (request: Request, context?: 
       });
     } else {
       try {
-        response = await handler(request);
+        response = await handler(request, context);
       } catch (error) {
         unstable_rethrow(error);
         logServerError(`${request.method} ${new URL(request.url).pathname}`, error);
