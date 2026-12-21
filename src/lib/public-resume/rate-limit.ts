@@ -15,13 +15,12 @@ export const TAILOR_LIMIT_DAY = 10;
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 86_400_000;
 
-export type RateLimitDecision =
-  | { allowed: true; nextHits: number[] }
-  | { allowed: false; retryAfterSeconds: number; window: "hour" | "day" };
+export type RateLimitRefusal = { allowed: false; retryAfterSeconds: number };
+export type RateLimitDecision = { allowed: true; nextHits: number[] } | RateLimitRefusal;
+export type TailorRateLimitResult = { allowed: true } | RateLimitRefusal;
 
-export type TailorRateLimitResult =
-  | { allowed: true }
-  | { allowed: false; retryAfterSeconds: number; window: "hour" | "day" };
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
 
 /** HMAC-SHA256 digest of a Visitor's address, keyed separately from other secrets. */
 export function hashVisitorIp(ip: string): string {
@@ -35,7 +34,7 @@ export function hashVisitorIp(ip: string): string {
  */
 export function evaluateRateLimit(hits: number[], nowMs: number): RateLimitDecision {
   const active = hits
-    .filter((ts) => typeof ts === "number" && Number.isFinite(ts) && ts > nowMs - DAY_MS)
+    .filter((ts) => isFiniteNumber(ts) && ts > nowMs - DAY_MS)
     .sort((a, b) => a - b);
 
   const recentHour = active.filter((ts) => ts > nowMs - HOUR_MS);
@@ -49,18 +48,11 @@ export function evaluateRateLimit(hits: number[], nowMs: number): RateLimitDecis
       ? active[active.length - TAILOR_LIMIT_DAY] + DAY_MS - nowMs
       : 0;
 
-  if (dayWaitMs > 0 && dayWaitMs >= hourWaitMs) {
+  const waitMs = Math.max(hourWaitMs, dayWaitMs);
+  if (waitMs > 0) {
     return {
       allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil(dayWaitMs / 1000)),
-      window: "day",
-    };
-  }
-  if (hourWaitMs > 0) {
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil(hourWaitMs / 1000)),
-      window: "hour",
+      retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)),
     };
   }
   return { allowed: true, nextHits: [...active, nowMs] };
@@ -68,7 +60,7 @@ export function evaluateRateLimit(hits: number[], nowMs: number): RateLimitDecis
 
 /** Human-facing retry message for HTTP 429 responses. */
 export function formatRetryMessage(retryAfterSeconds: number): string {
-  const totalMinutes = Math.max(1, Math.ceil(Math.max(1, retryAfterSeconds) / 60));
+  const totalMinutes = Math.ceil(Math.max(1, retryAfterSeconds) / 60);
   if (totalMinutes < 60) {
     return `You've reached the limit for tailored resumes. Try again in ${totalMinutes} ${totalMinutes === 1 ? "minute" : "minutes"}.`;
   }
@@ -97,16 +89,10 @@ export async function consumeTailorRateLimit(
       where: { ipHash },
       select: { hits: true },
     });
-    const hits = Array.isArray(row.hits)
-      ? row.hits.filter((value): value is number => typeof value === "number" && Number.isFinite(value))
-      : [];
+    const hits = Array.isArray(row.hits) ? row.hits.filter(isFiniteNumber) : [];
     const decision = evaluateRateLimit(hits, nowMs);
     if (!decision.allowed) {
-      return {
-        allowed: false as const,
-        retryAfterSeconds: decision.retryAfterSeconds,
-        window: decision.window,
-      };
+      return { allowed: false as const, retryAfterSeconds: decision.retryAfterSeconds };
     }
     await tx.visitorRateLimit.update({
       where: { ipHash },

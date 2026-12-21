@@ -2,34 +2,25 @@ import "server-only";
 
 import { checkBotId } from "botid/server";
 
-import { env } from "@/lib/env";
+import { onVercel } from "@/lib/pdf/browser-launch";
 
-// Vercel BotID guard for Visitor tailoring (#17, ADR-0009). Outside Vercel,
-// only Next.js missing-request-scope errors are allowed through so local
-// tests and scripts keep working; on Vercel, errors always propagate.
+// Vercel BotID guard for Visitor tailoring (#17, ADR-0009). BotID only runs
+// on Vercel: elsewhere, checkBotId() throws a missing x-vercel-oidc-token
+// error in production builds. On Vercel, every bot (verified or not) is turned
+// away and upstream errors always propagate.
 
 export const BOT_REJECTED_MESSAGE = "Automated requests aren't allowed. Try again from a regular browser.";
 
 export type BotCheckResult = { ok: true } | { ok: false; error: string };
 
-function isOutsideRequestScope(error: unknown): boolean {
-  return error instanceof Error && /outside a request scope/i.test(error.message);
-}
-
 /**
  * Checks whether a Visitor tailoring request appears automated using Vercel BotID.
  */
-export async function verifyVisitorBot(request: Request): Promise<BotCheckResult> {
-  void request;
-  let verification: Awaited<ReturnType<typeof checkBotId>>;
-  try {
-    verification = await checkBotId();
-  } catch (error) {
-    if (!env.VERCEL && isOutsideRequestScope(error)) return { ok: true };
-    throw error;
-  }
+export async function verifyVisitorBot(): Promise<BotCheckResult> {
+  if (!onVercel()) return { ok: true };
 
-  if (verification.isBot && !verification.isVerifiedBot) {
+  const verification = await checkBotId();
+  if (verification.isBot) {
     return { ok: false, error: BOT_REJECTED_MESSAGE };
   }
   return { ok: true };

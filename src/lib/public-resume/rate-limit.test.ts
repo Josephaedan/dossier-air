@@ -46,7 +46,6 @@ describe("evaluateRateLimit", () => {
     const refused = evaluateRateLimit(hits, START + 10 * 60_000);
     expect(refused).toEqual({
       allowed: false,
-      window: "hour",
       retryAfterSeconds: 50 * 60,
     });
   });
@@ -76,7 +75,6 @@ describe("evaluateRateLimit", () => {
     const refused = evaluateRateLimit(hits, START + 19 * HOUR_MS);
     expect(refused).toEqual({
       allowed: false,
-      window: "day",
       retryAfterSeconds: 5 * 3600,
     });
 
@@ -101,10 +99,10 @@ describe("evaluateRateLimit", () => {
       START + 14 * HOUR_MS + 120_000,
     ];
     const refused = evaluateRateLimit(hits, START + 14 * HOUR_MS + 180_000);
-    expect(refused.allowed).toBe(false);
-    if (refused.allowed) throw new Error("expected refused");
-    expect(refused.window).toBe("day");
-    expect(refused.retryAfterSeconds).toBe(10 * 3600 - 180);
+    expect(refused).toEqual({
+      allowed: false,
+      retryAfterSeconds: 10 * 3600 - 180,
+    });
   });
 
   it("prunes hits older than 24 hours", () => {
@@ -119,7 +117,6 @@ describe("evaluateRateLimit", () => {
     const hits = [START, START + 1000, START + 2000];
     expect(evaluateRateLimit(hits, START + HOUR_MS - 1)).toEqual({
       allowed: false,
-      window: "hour",
       retryAfterSeconds: 1,
     });
   });

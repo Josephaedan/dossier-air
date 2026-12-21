@@ -40,13 +40,15 @@ export const TAILOR_STEPS = [
 
 export type TailorProgress = (typeof TAILOR_STEPS)[number];
 
+export const POSTING_TOO_LARGE_MESSAGE = `Keep the job posting under ${MAX_POSTING_CHARACTERS.toLocaleString("en-US")} characters.`;
+
 /** Request body accepted by `POST /api/public/tailor`. */
 export const tailorRequestSchema = z.object({
   posting: z
     .string()
     .trim()
     .min(1, "Paste a job posting to tailor your resume.")
-    .max(MAX_POSTING_CHARACTERS, `Keep the job posting under ${MAX_POSTING_CHARACTERS.toLocaleString("en-US")} characters.`),
+    .max(MAX_POSTING_CHARACTERS, POSTING_TOO_LARGE_MESSAGE),
 });
 
 export type MatchNote = {

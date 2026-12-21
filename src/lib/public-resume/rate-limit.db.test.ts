@@ -36,7 +36,6 @@ describe("consumeTailorRateLimit", () => {
     const eleventh = await consumeTailorRateLimit(db, "203.0.113.20", at(19 * HOUR_MS));
     expect(eleventh).toEqual({
       allowed: false,
-      window: "day",
       retryAfterSeconds: 5 * 3600,
     });
 

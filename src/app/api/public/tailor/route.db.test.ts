@@ -29,8 +29,13 @@ const ai = vi.hoisted(() => ({ current: undefined as unknown, calls: [] as ChatC
 const botid = vi.hoisted(() => ({
   checkBotId: vi.fn(async () => ({ isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false })),
 }));
+const vercel = vi.hoisted(() => ({ onVercel: vi.fn(() => false) }));
 
 vi.mock("botid/server", () => ({ checkBotId: botid.checkBotId }));
+vi.mock("@/lib/pdf/browser-launch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/pdf/browser-launch")>()),
+  onVercel: vercel.onVercel,
+}));
 vi.mock("@/lib/prisma", async () => {
   const { createTestClient } = await import("@/test/db");
   db.client = createTestClient();
@@ -154,6 +159,8 @@ beforeEach(async () => {
   latestResumeTiming.ms = 60_000;
   botid.checkBotId.mockReset();
   botid.checkBotId.mockResolvedValue({ isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false });
+  vercel.onVercel.mockReset();
+  vercel.onVercel.mockReturnValue(false);
   vi.mocked(renderPdf).mockClear();
   testBlobStore.clear();
   await resetDatabase(prisma());
@@ -269,9 +276,10 @@ describe("POST /api/public/tailor: access & CORS", () => {
 });
 
 describe("POST /api/public/tailor: abuse guards (#17)", () => {
-  it("rejects automated bot requests with 403 before rate limit or AI calls", async () => {
+  it("rejects automated bot requests with 403 on Vercel before rate limit or AI calls", async () => {
     await changePublicResume({ on: true });
     await saveSettings({ publicOrigins: [ME] });
+    vercel.onVercel.mockReturnValue(true);
     botid.checkBotId.mockResolvedValue({ isHuman: false, isBot: true, isVerifiedBot: false, bypassed: false });
 
     const response = await POST(
@@ -286,6 +294,17 @@ describe("POST /api/public/tailor: abuse guards (#17)", () => {
     });
     expect(ai.calls).toHaveLength(0);
     expect(await prisma().visitorRateLimit.count()).toBe(0);
+  });
+
+  it("skips BotID off Vercel so self-hosted production runs do not 500", async () => {
+    await changePublicResume({ on: true });
+    vercel.onVercel.mockReturnValue(false);
+    botid.checkBotId.mockRejectedValue(new Error("The 'x-vercel-oidc-token' header is missing"));
+
+    const response = await POST(postRequest({ posting: POSTING }), undefined as never);
+    expect(response.status).toBe(200);
+    await readSse(response);
+    expect(botid.checkBotId).not.toHaveBeenCalled();
   });
 
   it("refuses oversized raw bodies (>256 KB) and >20,000 char postings without consuming the rate limit", async () => {

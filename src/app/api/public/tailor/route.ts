@@ -8,7 +8,12 @@ import { prisma } from "@/lib/prisma";
 import { publicApi } from "@/lib/public-resume/api";
 import { verifyVisitorBot } from "@/lib/public-resume/bot-check";
 import { consumeTailorRateLimit, formatRetryMessage } from "@/lib/public-resume/rate-limit";
-import { formatSseEvent, tailorPublicResume, tailorRequestSchema } from "@/lib/public-resume/tailor";
+import {
+  formatSseEvent,
+  POSTING_TOO_LARGE_MESSAGE,
+  tailorPublicResume,
+  tailorRequestSchema,
+} from "@/lib/public-resume/tailor";
 
 // Public Tailored resume endpoint (#16, #17, ADR-0009, ADR-0010): checks
 // Vercel BotID, posting size, and hashed per-address rate limits before
@@ -17,15 +22,15 @@ import { formatSseEvent, tailorPublicResume, tailorRequestSchema } from "@/lib/p
 // and never fetches posting URLs.
 
 const MAX_BODY_BYTES = 256 * 1024;
-const TOO_LARGE_MESSAGE = `Keep the job posting under ${MAX_POSTING_CHARACTERS.toLocaleString("en-US")} characters.`;
+const INVALID_JSON_MESSAGE = 'Send the job posting as JSON: { "posting": "..." }.';
 
 const tooLargeResponse = () =>
-  Response.json({ error: TOO_LARGE_MESSAGE, kind: "too-large" }, { status: 400 });
+  Response.json({ error: POSTING_TOO_LARGE_MESSAGE, kind: "too-large" }, { status: 400 });
 
 const handle = publicApi(
   async (request) => {
     // 1. Bot check before reading the body, counting rate limits, or calling AI.
-    const botCheck = await verifyVisitorBot(request);
+    const botCheck = await verifyVisitorBot();
     if (!botCheck.ok) {
       return Response.json({ error: botCheck.error, kind: "bot" }, { status: 403 });
     }
@@ -37,20 +42,15 @@ const handle = publicApi(
     }
 
     let raw: string;
-    try {
-      raw = await request.text();
-    } catch {
-      return Response.json({ error: 'Send the job posting as JSON: { "posting": "..." }.' }, { status: 400 });
-    }
-    if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
-      return tooLargeResponse();
-    }
-
     let body: unknown;
     try {
+      raw = await request.text();
+      if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
+        return tooLargeResponse();
+      }
       body = JSON.parse(raw);
     } catch {
-      return Response.json({ error: 'Send the job posting as JSON: { "posting": "..." }.' }, { status: 400 });
+      return Response.json({ error: INVALID_JSON_MESSAGE }, { status: 400 });
     }
 
     if (
@@ -65,9 +65,7 @@ const handle = publicApi(
 
     const parsed = tailorRequestSchema.safeParse(body);
     if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      if (issue?.code === "too_big") return tooLargeResponse();
-      return Response.json({ error: issue?.message ?? messages.invalidInput }, { status: 400 });
+      return Response.json({ error: parsed.error.issues[0]?.message ?? messages.invalidInput }, { status: 400 });
     }
 
     // 3. Per-address hashed rate limit (3/hour, 10/day) before any AI call.
