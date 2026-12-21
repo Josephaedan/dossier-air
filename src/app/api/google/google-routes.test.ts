@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getSession } from "@/lib/auth/session";
 import { loadGoogleAccount, saveGoogleAccount } from "@/lib/google/account";
-import { exchangeCode, signState } from "@/lib/google/oauth";
+import { exchangeCode, signState, verifyState } from "@/lib/google/oauth";
 
 import { GET as callback } from "./callback/route";
 import { GET as connect } from "./connect/route";
@@ -53,6 +53,16 @@ describe("GET /api/google/connect", () => {
     expect(cookie).toMatch(/HttpOnly/i);
     const verifier = /^dossier_google_pkce=([\w-]+)/.exec(cookie)![1];
     expect(url.searchParams.get("code_challenge")).toBe(createHash("sha256").update(verifier).digest("base64url"));
+  });
+
+  it("asks for reading Google Docs only when asked, and goes back to the Resume import (D1)", async () => {
+    const plain = await connect(request("/api/google/connect"), undefined);
+    expect(new URL(plain.headers.get("location")!).searchParams.get("scope")).not.toContain("drive.readonly");
+    const docs = await connect(request("/api/google/connect?scopes=docs&return=/profile/import?profile=first"), undefined);
+    const url = new URL(docs.headers.get("location")!);
+    expect(url.searchParams.get("scope")).toContain("https://www.googleapis.com/auth/drive.readonly");
+    expect(url.searchParams.get("scope")).not.toContain("gmail.send");
+    expect(await verifyState(url.searchParams.get("state"))).toBe("/profile/import?profile=first");
   });
 
   it("goes back to Settings when Google isn't set up", async () => {

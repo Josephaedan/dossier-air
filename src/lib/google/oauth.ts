@@ -28,6 +28,8 @@ export const SCOPES = {
   send: ["https://www.googleapis.com/auth/gmail.send"],
   read: ["https://www.googleapis.com/auth/gmail.readonly"],
   calendar: ["https://www.googleapis.com/auth/calendar.freebusy", "https://www.googleapis.com/auth/calendar.events"],
+  /** Reads a Google Doc's text for Resume import (D1). Asked for only when a Doc is first imported. */
+  docs: ["https://www.googleapis.com/auth/drive.readonly"],
 } as const;
 
 export type ScopeGroup = keyof typeof SCOPES;

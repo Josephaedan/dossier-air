@@ -5,12 +5,14 @@ import { authorizeUrl, CALLBACK_PATH, googleClient, pkcePair, PKCE_COOKIE, redir
 import { publicOrigin } from "@/lib/google/origin";
 import { route } from "@/lib/route";
 
-const GROUPS: readonly ScopeGroup[] = ["send", "read", "calendar"];
+/** What a plain connect asks for. Reading Google Docs (`docs`) is asked for only when a Doc is first imported (D1). */
+const DEFAULT_GROUPS: readonly ScopeGroup[] = ["send", "read", "calendar"];
+const GROUPS = Object.keys(SCOPES) as ScopeGroup[];
 
-/** Where to come back to: Settings → Google, or the setup guide (E21-5) when it asks. */
+/** Where to come back to: Settings → Google, the setup guide (E21-5), or Resume import (D1) when it asks. */
 function returnTo(request: Request): string {
   const asked = new URL(request.url).searchParams.get("return");
-  return asked && /^\/welcome(\?|$)/.test(asked) ? asked : "/settings?section=google";
+  return asked && /^\/(welcome|profile\/import)(\?|$)/.test(asked) ? asked : "/settings?section=google";
 }
 
 /**
@@ -27,7 +29,7 @@ export const GET = route(async (request) => {
     url.searchParams.set("google", "not-configured");
     return NextResponse.redirect(url);
   }
-  const asked = (request.nextUrl.searchParams.get("scopes") ?? GROUPS.join(","))
+  const asked = (request.nextUrl.searchParams.get("scopes") ?? DEFAULT_GROUPS.join(","))
     .split(",")
     .filter((group): group is ScopeGroup => (GROUPS as readonly string[]).includes(group));
   const account = await loadGoogleAccount();
