@@ -1,29 +1,22 @@
 import "server-only";
 
-import type { PrismaClient } from "@/generated/prisma/client";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { PortfolioEntryKind } from "@/generated/prisma/enums";
-import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { prisma as defaultPrisma } from "@/lib/prisma";
 import { firstProfileId } from "@/lib/profiles";
 import { renderLatestResume } from "@/lib/public-resume/latest";
-import { CONTENT_SOURCE_TOKEN, decryptSecret, SecretUnreadable } from "@/lib/secrets";
 import type { SettingsData } from "@/lib/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
-import { ContentSourceError, type ContentFile, type GitContentAdapter } from "./adapter";
-import { GitHubContentAdapter } from "./github";
-import {
-  parsePortfolioFiles,
-  serializeAchievement,
-  serializeEducation,
-  serializeExperience,
-  serializeProject,
-  serializeTechnology,
-  type EntryMeta,
-  type SkippedFile,
-  type TechMeta,
-} from "./format";
+import { ContentSourceError, type GitContentAdapter } from "./adapter";
+import { asObject, serializeTrackedEntries } from "./export";
+import { parsePortfolioFiles, type EntryMeta, type SkippedFile, type TechMeta } from "./format";
+import { loadGitContext, reconcileInTransaction, settleInTransaction } from "./proposals";
+import { withoutProposals } from "./suppress";
+
+export { exportPortfolioFiles } from "./export";
+export { loadGitHubContentAdapter } from "./load";
 
 export type SyncCounts = {
   experience: number;
@@ -57,56 +50,7 @@ export class MissingPublicProfileError extends ContentSourceError {
   }
 }
 
-/**
- * Loads the configured GitHub Content source adapter and decrypts its token.
- * Shared by the Settings action and the automatic sync route so validation
- * and malformed-repo handling stay in one place.
- */
-export async function loadGitHubContentAdapter(
-  db: PrismaClient = defaultPrisma,
-): Promise<{ ok: true; adapter: GitHubContentAdapter } | { ok: false; error: string }> {
-  const settings = await loadSettings(db);
-  if (settings.contentSource !== "git") {
-    return { ok: false, error: "Switch the Content source to Git repository first." };
-  }
-  if (!settings.contentSourceRepo) {
-    return { ok: false, error: "Enter a repository (owner/repo) and save it first." };
-  }
-  if (!settings.contentSourceTokenEnc) {
-    return { ok: false, error: "Add a GitHub token scoped to this repository first." };
-  }
-
-  let token: string;
-  try {
-    token = decryptSecret(CONTENT_SOURCE_TOKEN, settings.contentSourceTokenEnc);
-  } catch (error) {
-    if (error instanceof SecretUnreadable) {
-      return { ok: false, error: "The saved repository token can't be read. Enter it again." };
-    }
-    throw error;
-  }
-
-  try {
-    const adapter = new GitHubContentAdapter({
-      repo: settings.contentSourceRepo,
-      branch: settings.contentSourceBranch ?? "main",
-      contentPath: settings.contentSourcePath ?? "content",
-      token,
-      apiBaseUrl: env.DOSSIER_GITHUB_TEST_BASE_URL,
-    });
-    return { ok: true, adapter };
-  } catch (error) {
-    if (error instanceof ContentSourceError) {
-      return { ok: false, error: error.message };
-    }
-    throw error;
-  }
-}
-
 const normalizeKey = (value: string) => value.trim().toLowerCase();
-
-const asObject = (value: unknown): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -150,20 +94,40 @@ async function resolvePublicProfileId(settings: Pick<SettingsData, "publicProfil
  *   background queue) so callers like the GitHub Actions workflow get real
  *   confirmation that the stored PDF matches the newly synced profile.
  */
-export async function syncFromPortfolio(
+export function syncFromPortfolio(
+  adapter: GitContentAdapter,
+  options: { profileId?: string; db?: PrismaClient } = {},
+): Promise<SyncResult> {
+  // Its own writes are the content, never Proposed changes.
+  return withoutProposals(() => runSync(adapter, options));
+}
+
+/** Whether a transaction lost to another write on the same rows (an edit made meanwhile) and may simply be run again. */
+const lostToAnotherWrite = (error: unknown) => (error as { code?: string } | null)?.code === "P2034";
+
+async function runSync(
   adapter: GitContentAdapter,
   options: { profileId?: string; db?: PrismaClient } = {},
 ): Promise<SyncResult> {
   const db = options.db ?? defaultPrisma;
-  const files = await adapter.readContent();
-  const parsed = parsePortfolioFiles(files, { contentPath: adapter.contentPath });
-
   const settings = await loadSettings(db);
   const publicProfileId = await resolvePublicProfileId(settings, db);
   const profileId = options.profileId ?? publicProfileId;
   if (!profileId) {
     throw new MissingPublicProfileError();
   }
+
+  // Proposed changes belong to the Public profile in Git mode. Whether its pull request has been merged or
+  // closed is asked before the files are read, so a merge is always in what's read.
+  const context = (await loadGitContext(db)) ?? undefined;
+  const proposing = context !== undefined && context.profileId === profileId ? context : undefined;
+  const round = proposing ? await db.contentProposal.findUnique({ where: { profileId } }) : null;
+  const pullRequest =
+    round?.prNumber != null ? await adapter.openOrUpdatePullRequest({ branch: round.branch, number: round.prNumber }) : null;
+  const ended = pullRequest && pullRequest.state !== "open" ? { state: pullRequest.state, generation: round!.generation } : null;
+
+  const files = await adapter.readContent();
+  const parsed = parsePortfolioFiles(files, { contentPath: adapter.contentPath });
 
   let added = 0;
   let updated = 0;
@@ -173,6 +137,8 @@ export async function syncFromPortfolio(
   const seenPaths = new Set<string>(parsed.skippedPaths);
   const activeExpIds = new Set<string>();
   const activeProjIds = new Set<string>();
+  /** Entries with a Proposed change: the content doesn't overwrite what the Owner has changed in them. */
+  let proposed = new Set<string>();
 
   const recordSkip = (filePath: string, reason: string) => {
     warnings.push(`Skipped ${filePath}: ${reason}.`);
@@ -180,8 +146,26 @@ export async function syncFromPortfolio(
     seenPaths.add(filePath);
   };
 
-  await db.$transaction(async (tx) => {
+  const apply = async (tx: Prisma.TransactionClient) => {
+    // Everything is read as the transaction began. An edit that lands on rows it goes on to write makes it lose
+    // (see below) and run again, so an edit made meanwhile is never overwritten.
+    added = 0;
+    updated = 0;
+    removed = 0;
+    warnings.splice(0, warnings.length, ...parsed.warnings);
+    skippedFiles.splice(0, skippedFiles.length, ...parsed.skippedFiles);
+    seenPaths.clear();
+    for (const path of parsed.skippedPaths) seenPaths.add(path);
+    activeExpIds.clear();
+    activeProjIds.clear();
+
+    if (proposing) {
+      // Edits not yet marked are marked now, so they count as Proposed changes and aren't overwritten.
+      await reconcileInTransaction(tx, proposing);
+      if (ended && round) await settleInTransaction(tx, proposing, round.id, ended);
+    }
     const existingEntries = await tx.portfolioEntry.findMany({ where: { profileId } });
+    proposed = new Set(existingEntries.filter((entry) => entry.proposal).map((entry) => entry.path));
     const byPath = new Map(existingEntries.map((entry) => [entry.path, entry]));
     const existingTechEntryBySkillId = new Map(
       existingEntries
@@ -203,6 +187,12 @@ export async function syncFromPortfolio(
     // 1. Technologies -> Skills
     for (const [index, tech] of parsed.technologies.entries()) {
       const existing = byPath.get(tech.path);
+      if (existing && proposed.has(tech.path)) {
+        seenPaths.add(tech.path);
+        claimedSkillIds.add(existing.entryId);
+        skillLookup.set(normalizeKey(tech.slug), existing.entryId);
+        continue;
+      }
       const sort = tech.sort ?? index;
       const lowerName = normalizeKey(tech.name);
       let skillId: string;
@@ -328,6 +318,10 @@ export async function syncFromPortfolio(
     for (const [index, exp] of parsed.experience.entries()) {
       seenPaths.add(exp.path);
       const existing = byPath.get(exp.path);
+      if (existing && proposed.has(exp.path)) {
+        activeExpIds.add(existing.entryId);
+        continue;
+      }
       const sort = exp.sort ?? index;
       const data = {
         role: exp.role,
@@ -416,6 +410,10 @@ export async function syncFromPortfolio(
     for (const [index, proj] of parsed.projects.entries()) {
       seenPaths.add(proj.path);
       const existing = byPath.get(proj.path);
+      if (existing && proposed.has(proj.path)) {
+        activeProjIds.add(existing.entryId);
+        continue;
+      }
       const sort = proj.sort ?? index;
       const data = {
         name: proj.name,
@@ -501,6 +499,7 @@ export async function syncFromPortfolio(
     for (const [index, edu] of parsed.education.entries()) {
       seenPaths.add(edu.path);
       const existing = byPath.get(edu.path);
+      if (existing && proposed.has(edu.path)) continue;
       const sort = edu.sort ?? index;
       const data = {
         degree: edu.degree,
@@ -587,6 +586,7 @@ export async function syncFromPortfolio(
         for (const [index, ach] of parsed.achievements.entries()) {
           seenPaths.add(ach.path);
           const existing = byPath.get(ach.path);
+          if (existing && proposed.has(ach.path)) continue;
           const sort = ach.sort ?? index;
           const data = {
             title: ach.title,
@@ -651,7 +651,8 @@ export async function syncFromPortfolio(
     // 6. Remove entries whose files were deleted from the repository.
     // Delete non-technology entries first so stale links on deleted experiences
     // and projects don't keep an unused portfolio-created skill alive.
-    const stale = existingEntries.filter((entry) => !seenPaths.has(entry.path));
+    // An entry added as a Proposed change has no file in the content yet.
+    const stale = existingEntries.filter((entry) => !seenPaths.has(entry.path) && entry.proposal !== "ADDED");
     const staleTechnologies: typeof stale = [];
     const affectedAchievementSectionIds = new Set<string>();
     for (const entry of stale) {
@@ -695,7 +696,26 @@ export async function syncFromPortfolio(
       await tx.portfolioEntry.delete({ where: { id: entry.id } });
       removed += 1;
     }
-  });
+
+    // 7. What each entry reads as now, to tell a later edit from the content (#24).
+    const filesByPath = new Map(files.map((file) => [file.path, file]));
+    for (const item of await serializeTrackedEntries(profileId, tx)) {
+      const { entry } = item;
+      const file = filesByPath.get(entry.path);
+      if (item.normalized === null || !file || entry.proposal) continue;
+      if (entry.baseline !== item.normalized || entry.original !== file.content) {
+        await tx.portfolioEntry.update({ where: { id: entry.id }, data: { baseline: item.normalized, original: file.content } });
+      }
+    }
+  };
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await db.$transaction(apply, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+      break;
+    } catch (error) {
+      if (attempt >= 3 || !lostToAnotherWrite(error)) throw error;
+    }
+  }
 
   const syncedAt = new Date().toISOString();
   await saveSettings({ contentSourceLastSyncedAt: syncedAt }, db);
@@ -729,99 +749,4 @@ export async function syncFromPortfolio(
     warnings,
     skippedFiles,
   };
-}
-
-/**
- * Serializes all Portfolio-tracked entries of a profile back into repository
- * files, preserving original file paths, free-text date formats, technology
- * subtitles/links, and extra frontmatter/JSON keys for lossless round trips.
- */
-export async function exportPortfolioFiles(profileId: string, db: PrismaClient = defaultPrisma): Promise<ContentFile[]> {
-  const entries = await db.portfolioEntry.findMany({
-    where: { profileId },
-    orderBy: { path: "asc" },
-  });
-
-  const [skills, experiences, projects, educations, customItems] = await Promise.all([
-    db.skill.findMany({ where: { profileId } }),
-    db.experience.findMany({ where: { profileId }, include: { skills: { include: { skill: true } } } }),
-    db.project.findMany({ where: { profileId }, include: { skills: { include: { skill: true } } } }),
-    db.education.findMany({ where: { profileId } }),
-    db.customItem.findMany({ where: { section: { profileId } } }),
-  ]);
-
-  const skillById = new Map(skills.map((item) => [item.id, item]));
-  const expById = new Map(experiences.map((item) => [item.id, item]));
-  const projById = new Map(projects.map((item) => [item.id, item]));
-  const eduById = new Map(educations.map((item) => [item.id, item]));
-  const itemById = new Map(customItems.map((item) => [item.id, item]));
-
-  const slugBySkillId = new Map<string, string>();
-  for (const entry of entries) {
-    if (entry.kind === PortfolioEntryKind.TECHNOLOGY) {
-      const meta = asObject(entry.meta) as TechMeta;
-      if (meta.slug) slugBySkillId.set(entry.entryId, meta.slug);
-    }
-  }
-
-  const techRef = (skill: { id: string; name: string }) => slugBySkillId.get(skill.id) ?? skill.name.toLowerCase();
-  const orderTechRefs = (refs: string[], order?: string[]) => {
-    const rank = new Map((order ?? []).map((value, index) => [normalizeKey(value), index]));
-    return refs.toSorted((a, b) => {
-      const ra = rank.get(normalizeKey(a)) ?? Number.MAX_SAFE_INTEGER;
-      const rb = rank.get(normalizeKey(b)) ?? Number.MAX_SAFE_INTEGER;
-      return ra - rb || a.localeCompare(b);
-    });
-  };
-
-  const files: ContentFile[] = [];
-  for (const entry of entries) {
-    if (entry.kind === PortfolioEntryKind.TECHNOLOGY) {
-      const skill = skillById.get(entry.entryId);
-      if (!skill) continue;
-      files.push({
-        path: entry.path,
-        sha: entry.sha || undefined,
-        content: serializeTechnology({ name: skill.name, group: skill.group }, asObject(entry.meta) as TechMeta),
-      });
-    } else if (entry.kind === PortfolioEntryKind.EXPERIENCE) {
-      const exp = expById.get(entry.entryId);
-      if (!exp) continue;
-      const meta = asObject(entry.meta) as EntryMeta;
-      const refs = orderTechRefs(exp.skills.map((link) => techRef(link.skill)), meta.techOrder);
-      files.push({
-        path: entry.path,
-        sha: entry.sha || undefined,
-        content: serializeExperience(exp, refs, meta),
-      });
-    } else if (entry.kind === PortfolioEntryKind.PROJECT) {
-      const proj = projById.get(entry.entryId);
-      if (!proj) continue;
-      const meta = asObject(entry.meta) as EntryMeta;
-      const refs = orderTechRefs(proj.skills.map((link) => techRef(link.skill)), meta.techOrder);
-      files.push({
-        path: entry.path,
-        sha: entry.sha || undefined,
-        content: serializeProject(proj, refs, meta),
-      });
-    } else if (entry.kind === PortfolioEntryKind.EDUCATION) {
-      const edu = eduById.get(entry.entryId);
-      if (!edu) continue;
-      files.push({
-        path: entry.path,
-        sha: entry.sha || undefined,
-        content: serializeEducation(edu, asObject(entry.meta) as EntryMeta),
-      });
-    } else if (entry.kind === PortfolioEntryKind.ACHIEVEMENT) {
-      const item = itemById.get(entry.entryId);
-      if (!item) continue;
-      files.push({
-        path: entry.path,
-        sha: entry.sha || undefined,
-        content: serializeAchievement(item, asObject(entry.meta) as EntryMeta),
-      });
-    }
-  }
-
-  return files;
 }

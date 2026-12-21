@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ContentSourceError } from "./adapter";
+import { FakeGitHub } from "@/test/fake-github";
+
 import { GitHubContentAdapter, normalizeContentPath, parseRepoSlug } from "./github";
 
 const jsonResponse = (body: unknown, status = 200) =>
@@ -141,7 +143,7 @@ describe("GitHubContentAdapter (#22)", () => {
         title: "Proposed profile changes",
         body: "First body",
       }),
-    ).toEqual({ number: 7, url: "https://github.com/octocat/portfolio/pull/7", branch: "dossier/proposals", created: true });
+    ).toEqual({ number: 7, url: "https://github.com/octocat/portfolio/pull/7", branch: "dossier/proposals", created: true, state: "open" });
 
     expect(
       await adapter.openOrUpdatePullRequest({
@@ -149,7 +151,7 @@ describe("GitHubContentAdapter (#22)", () => {
         title: "Proposed profile changes",
         body: "Updated body",
       }),
-    ).toEqual({ number: 7, url: "https://github.com/octocat/portfolio/pull/7", branch: "dossier/proposals", created: false });
+    ).toEqual({ number: 7, url: "https://github.com/octocat/portfolio/pull/7", branch: "dossier/proposals", created: false, state: "open" });
   });
 
   it("maps HTTP errors to clear ContentSourceError messages without leaking the token", async () => {
@@ -227,5 +229,67 @@ describe("GitHubContentAdapter (#22)", () => {
 
     const files = await adapter.readContent();
     expect(files.map((f) => f.path)).toEqual(["content/experience/acme.MD", "content/technologies/ts.JSON"]);
+  });
+});
+
+describe("GitHubContentAdapter proposing changes (#24)", () => {
+  const adapterFor = (gh: FakeGitHub) =>
+    new GitHubContentAdapter({ repo: "octocat/portfolio", branch: "main", contentPath: "content", token: "ghp_x", apiBaseUrl: "https://api.github.test", fetch: gh.fetch });
+
+  it("removes files in the same commit it writes others", async () => {
+    const gh = new FakeGitHub({ "content/experience/a.md": "A", "content/experience/b.md": "B" });
+    await adapterFor(gh).writeContent([{ path: "content/experience/c.md", content: "C" }], {
+      message: "Update",
+      branch: "dossier-air/proposed-changes",
+      remove: ["content/experience/a.md"],
+    });
+    expect([...gh.files("dossier-air/proposed-changes").keys()].sort()).toEqual(["content/experience/b.md", "content/experience/c.md"]);
+    expect(gh.branchCommits("dossier-air/proposed-changes")).toEqual(["Update"]);
+  });
+
+  it("starts a fresh branch from the default branch's head, dropping what an old one held", async () => {
+    const gh = new FakeGitHub({ "content/experience/a.md": "A" });
+    const adapter = adapterFor(gh);
+    await adapter.writeContent([{ path: "content/experience/a.md", content: "rejected" }], { message: "Old", branch: "rolling" });
+    gh.pushToDefault({ "content/experience/z.md": "Z" });
+
+    await adapter.writeContent([{ path: "content/experience/b.md", content: "B" }], { message: "New", branch: "rolling", fresh: true });
+
+    expect(gh.branchCommits("rolling")).toEqual(["New"]);
+    expect(gh.files("rolling").get("content/experience/a.md")).toBe("A");
+    expect(gh.files("rolling").get("content/experience/z.md")).toBe("Z");
+  });
+
+  it("adds to the branch when it isn't started afresh", async () => {
+    const gh = new FakeGitHub({});
+    const adapter = adapterFor(gh);
+    await adapter.writeContent([{ path: "content/experience/a.md", content: "1" }], { message: "One", branch: "rolling" });
+    await adapter.writeContent([{ path: "content/experience/b.md", content: "2" }], { message: "Two", branch: "rolling" });
+    expect(gh.branchCommits("rolling")).toEqual(["Two", "One"]);
+  });
+
+  it("reports whether a pull request is open, merged or closed without opening or changing any", async () => {
+    const gh = new FakeGitHub({});
+    const adapter = adapterFor(gh);
+    await adapter.writeContent([{ path: "content/experience/a.md", content: "1" }], { message: "One", branch: "rolling" });
+    const opened = await adapter.openOrUpdatePullRequest({ branch: "rolling", title: "T", body: "B" });
+    expect(opened).toMatchObject({ number: 1, created: true, state: "open" });
+
+    expect(await adapter.openOrUpdatePullRequest({ branch: "rolling", number: 1 })).toMatchObject({ number: 1, state: "open", created: false });
+    gh.merge(1);
+    expect(await adapter.openOrUpdatePullRequest({ branch: "rolling", number: 1, title: "New", body: "New" })).toMatchObject({ number: 1, state: "merged", created: false });
+    expect(gh.pulls).toHaveLength(1);
+    expect(gh.pulls[0].title).toBe("T");
+
+    await adapter.writeContent([{ path: "content/experience/b.md", content: "2" }], { message: "Two", branch: "rolling2" });
+    await adapter.openOrUpdatePullRequest({ branch: "rolling2", title: "T", body: "B" });
+    gh.close(2);
+    expect(await adapter.openOrUpdatePullRequest({ branch: "rolling2", number: 2 })).toMatchObject({ number: 2, state: "closed" });
+  });
+
+  it("asks for Pull requests permission when GitHub refuses the token", async () => {
+    const gh = new FakeGitHub({});
+    gh.fail = () => ({ status: 403, body: {} });
+    await expect(adapterFor(gh).readContent()).rejects.toThrow(/Pull requests/);
   });
 });

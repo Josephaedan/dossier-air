@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   contentKindForPath,
+  keepOriginalBody,
   parseFrontmatter,
   parsePortfolioFiles,
   serializeAchievement,
@@ -533,5 +534,32 @@ describe("content-source frontmatter and portfolio format (#22)", () => {
       group: "Languages",
       icon: "ts-logo",
     });
+  });
+});
+
+describe("keepOriginalBody (#24)", () => {
+  const original = "---\nrole: Engineer\ncompany: Acme\nfeatured: true\n---\n\nBuilt things that matter:\n\n- Built the sync engine\n  with nested detail\n- Cut CI time\n";
+
+  it("keeps the file's own body when only the frontmatter was edited", () => {
+    const edited = serializeExperience(
+      { role: "Staff Engineer", company: "Acme", location: "", descriptor: "", volunteering: false, startYear: null, startMonth: null, endYear: null, endMonth: null, current: false, bullets: "Built things that matter:\nBuilt the sync engine\nwith nested detail\nCut CI time" },
+      [],
+      { extra: { featured: true } },
+    );
+    const kept = keepOriginalBody(edited, original, "experience");
+    expect(kept).toContain("role: Staff Engineer");
+    expect(kept).toContain("featured: true");
+    expect(kept).toContain("Built things that matter:");
+    expect(kept).toContain("  with nested detail");
+  });
+
+  it("writes the new body when the bullets changed", () => {
+    const edited = serializeExperience(
+      { role: "Engineer", company: "Acme", location: "", descriptor: "", volunteering: false, startYear: null, startMonth: null, endYear: null, endMonth: null, current: false, bullets: "Something new" },
+      [],
+    );
+    expect(keepOriginalBody(edited, original, "experience")).toBe(edited);
+    expect(keepOriginalBody(edited, null, "experience")).toBe(edited);
+    expect(keepOriginalBody("{}", original, "technologies")).toBe("{}");
   });
 });

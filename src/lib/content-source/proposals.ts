@@ -1,0 +1,305 @@
+import "server-only";
+
+import { createHash } from "node:crypto";
+
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { PortfolioEntryKind } from "@/generated/prisma/enums";
+import { lockForTransaction } from "@/lib/db-lock";
+import { logServerError } from "@/lib/log";
+import { prisma as defaultPrisma } from "@/lib/prisma";
+import { publicProfileId } from "@/lib/public-resume/profile";
+import { settingsFromRows } from "@/lib/settings";
+
+import { ContentSourceError, type GitContentAdapter } from "./adapter";
+import { serializeTrackedEntries, type SerializedEntry } from "./export";
+
+// Proposed changes (#24, ADR-0002). In Git mode an edit to the Public profile counts at
+// once; it's a *Proposed change* for as long as the entry's file would read differently
+// from what the last sync stored (`PortfolioEntry.baseline`). Marks are worked out from
+// that difference, never recorded edit by edit, so any way of writing the rows (actions,
+// bulk changes, the MCP connector) is covered, a sync's own writes can't be mistaken for
+// edits (it stores the baseline it writes), and an edit put back as it was isn't one.
+// The changes travel together on one rolling branch and pull request.
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+/** The one branch, and so the one pull request, that Proposed changes go back on. */
+export const ROLLING_BRANCH = "dossier-air/proposed-changes";
+/** Makes the transactions that mark entries and take the push lease wait for each other. */
+export const PROPOSAL_LOCK = 621746014;
+/** How long a push may hold the lease before another may take it: a push whose function was killed never lets go. */
+const LEASE_MS = 5 * 60 * 1000;
+
+const hashOf = (content: string) => createHash("sha1").update(content).digest("hex");
+
+/** Where the Content source is a connected repository: the Public profile's id, and where its content lives. */
+export type GitContext = { profileId: string; contentPath: string };
+
+/** The Public profile's id and content path when Git mode is on and set up; null otherwise, when nothing here applies. */
+export async function loadGitContext(db: Db = defaultPrisma): Promise<GitContext | null> {
+  const rows = await db.setting.findMany({
+    where: { key: { in: ["contentSource", "contentSourceRepo", "contentSourceTokenEnc", "contentSourcePath", "publicProfileId"] } },
+  });
+  const settings = settingsFromRows(rows);
+  if (settings.contentSource !== "git" || !settings.contentSourceRepo || !settings.contentSourceTokenEnc) return null;
+  const profileId = await publicProfileId(settings, db);
+  return profileId ? { profileId, contentPath: settings.contentSourcePath ?? "content" } : null;
+}
+
+/** Marks entries whose file would now read differently from the content, and unmarks ones that no longer do. Call it in a transaction that holds the lock, or one that has no other writer. */
+export async function reconcileInTransaction(tx: Prisma.TransactionClient, context: GitContext): Promise<SerializedEntry[]> {
+  const items = await serializeTrackedEntries(context.profileId, tx);
+  for (const item of items) {
+    const { entry } = item;
+    let proposal = entry.proposal;
+    if (item.normalized !== null && entry.baseline !== null) proposal = item.normalized !== entry.baseline ? "EDITED" : null;
+    const baseline = entry.baseline ?? item.normalized;
+    if (proposal === entry.proposal && baseline === entry.baseline) continue;
+    // Only if nothing else has touched the entry since it was read: a sync's write wins, and the next pass looks again.
+    const { count } = await tx.portfolioEntry.updateMany({ where: { id: entry.id, updatedAt: entry.updatedAt }, data: { proposal, baseline } });
+    if (count > 0) entry.proposal = proposal;
+  }
+  return items;
+}
+
+/** Works out the Public profile's Proposed changes now. Does nothing without Git mode. */
+export async function reconcileProposals(db: PrismaClient = defaultPrisma): Promise<void> {
+  const context = await loadGitContext(db);
+  if (!context) return;
+  await db.$transaction(async (tx) => {
+    await lockForTransaction(tx, PROPOSAL_LOCK);
+    await reconcileInTransaction(tx, context);
+  });
+}
+
+export type ProposalView = {
+  /** Entry id (of the Experience, Project, Education, CustomItem or Skill) to how it differs from the content. */
+  marks: Record<string, "ADDED" | "EDITED" | "DELETED">;
+  counts: { added: number; edited: number; deleted: number };
+  /** Names of what has been deleted: there's no entry on screen to mark. */
+  deleted: string[];
+  pullRequest: { number: number; url: string } | null;
+  /** Why the last attempt to reach GitHub failed. */
+  error: string | null;
+};
+
+/** What the profile editor shows: null unless this is the Public profile in Git mode. */
+export async function loadProposalView(profileId: string, db: Db = defaultPrisma): Promise<ProposalView | null> {
+  const context = await loadGitContext(db);
+  if (!context || context.profileId !== profileId) return null;
+  const [items, round] = await Promise.all([serializeTrackedEntries(profileId, db), db.contentProposal.findUnique({ where: { profileId } })]);
+  const view: ProposalView = {
+    marks: {},
+    counts: { added: 0, edited: 0, deleted: 0 },
+    deleted: [],
+    pullRequest: round?.prNumber && round.prUrl ? { number: round.prNumber, url: round.prUrl } : null,
+    error: round?.error ?? null,
+  };
+  for (const item of items) {
+    const { entry } = item;
+    if (!entry.proposal || item.blank) continue;
+    if (entry.proposal === "EDITED") view.counts.edited += 1;
+    view.marks[entry.entryId] = entry.proposal;
+  }
+  return view;
+}
+
+/** Deletes the row an entry stands for. */
+async function deleteRow(tx: Prisma.TransactionClient, profileId: string, entry: { kind: PortfolioEntryKind; entryId: string }): Promise<void> {
+  if (entry.kind === "EXPERIENCE") await tx.experience.deleteMany({ where: { id: entry.entryId, profileId } });
+  else if (entry.kind === "PROJECT") await tx.project.deleteMany({ where: { id: entry.entryId, profileId } });
+  else if (entry.kind === "EDUCATION") await tx.education.deleteMany({ where: { id: entry.entryId, profileId } });
+  else if (entry.kind === "ACHIEVEMENT") await tx.customItem.deleteMany({ where: { id: entry.entryId, section: { profileId } } });
+  else await tx.skill.deleteMany({ where: { id: entry.entryId, profileId } });
+}
+
+/**
+ * Ends the round of a pull request that has been merged or closed (the sync calls this, with the
+ * state it asked GitHub for before it read the files). What was in the pull request is no longer a
+ * Proposed change: merged, it's the content (the sync that follows takes the merged files);
+ * closed, it's turned down, so edits, additions and deletions are undone (the sync that follows puts
+ * the content back). What changed after the last push wasn't in the pull request, so it stays proposed
+ * for the next round.
+ */
+export async function settleInTransaction(
+  tx: Prisma.TransactionClient,
+  context: GitContext,
+  roundId: string,
+  ended: { state: "merged" | "closed"; generation: number },
+): Promise<void> {
+  const round = await tx.contentProposal.findUnique({ where: { id: roundId } });
+  // Settled already, by another sync.
+  if (!round || round.generation !== ended.generation) return;
+  for (const { entry, content } of await serializeTrackedEntries(context.profileId, tx)) {
+    const sent =
+      entry.proposal === "DELETED" ? entry.pushedHash === "deleted" : entry.proposal !== null && content !== null && entry.pushedHash === hashOf(content);
+    if (!sent) {
+      if (entry.pushedHash !== null) await tx.portfolioEntry.update({ where: { id: entry.id }, data: { pushedHash: null } });
+      continue;
+    }
+    if (entry.proposal === "DELETED" || (ended.state === "closed" && entry.proposal === "ADDED")) {
+      // Gone for good (merged), or put back by the sync (a deletion turned down), or never was (an addition turned down).
+      if (entry.proposal === "ADDED") await deleteRow(tx, context.profileId, entry);
+      await tx.portfolioEntry.delete({ where: { id: entry.id } });
+    } else {
+      await tx.portfolioEntry.update({ where: { id: entry.id }, data: { proposal: null, pushedHash: null } });
+    }
+  }
+  await tx.contentProposal.update({
+    where: { id: roundId },
+    data: { generation: { increment: 1 }, prNumber: null, prUrl: null, committedAt: null, error: null },
+  });
+}
+
+export type PushOutcome =
+  | { status: "off" | "nothing" | "busy" }
+  | { status: "pushed"; pullRequest: { number: number; url: string } }
+  | { status: "failed"; error: string };
+
+type Operation = { entryId: string; path: string; content: string | null; pushedHash: string | null };
+
+const pullRequestTitle = "Proposed changes from Dossier Air";
+
+/** The words of the pull request's description: what the changes are. */
+function describe(items: readonly SerializedEntry[]): string {
+  const lines = items
+    .filter((item) => item.entry.proposal && !item.blank)
+    .map((item) => `- ${item.entry.proposal === "ADDED" ? "Added" : item.entry.proposal === "DELETED" ? "Removed" : "Edited"}: ${item.label || item.entry.path}`);
+  return [
+    "Changes made in Dossier Air to the Portfolio content. They already count in Dossier Air (Visitors' resumes use them).",
+    "Merge to keep them; close without merging to turn them down, and the next sync puts the content back.",
+    "",
+    ...lines,
+  ].join("\n");
+}
+
+/** Takes the lease, after noticing the edits so far; "none" when there's nothing to send and no pull request to look after, "busy" when another push holds it. */
+async function takeLease(db: PrismaClient, context: GitContext): Promise<"none" | "busy" | { id: string }> {
+  return db.$transaction(async (tx) => {
+    await lockForTransaction(tx, PROPOSAL_LOCK);
+    await reconcileInTransaction(tx, context);
+    let round = await tx.contentProposal.findUnique({ where: { profileId: context.profileId } });
+    if (!round) {
+      const outstanding = await tx.portfolioEntry.count({ where: { profileId: context.profileId, OR: [{ proposal: { not: null } }, { pushedHash: { not: null } }] } });
+      if (outstanding === 0) return "none";
+      round = await tx.contentProposal.create({ data: { profileId: context.profileId, branch: ROLLING_BRANCH } });
+    }
+    if (round.lockedUntil && round.lockedUntil > new Date()) {
+      // The one pushing will go round again once it has finished.
+      await tx.contentProposal.update({ where: { id: round.id }, data: { rerun: true } });
+      return "busy";
+    }
+    await tx.contentProposal.update({ where: { id: round.id }, data: { lockedUntil: new Date(Date.now() + LEASE_MS), rerun: false } });
+    return { id: round.id };
+  });
+}
+
+/** Lets go of the lease, or keeps it for another round when an edit asked for one meanwhile. */
+async function endRound(db: PrismaClient, id: string): Promise<boolean> {
+  return db.$transaction(async (tx) => {
+    await lockForTransaction(tx, PROPOSAL_LOCK);
+    const round = await tx.contentProposal.findUnique({ where: { id } });
+    if (!round) return false;
+    if (round.rerun) {
+      await tx.contentProposal.update({ where: { id }, data: { rerun: false, lockedUntil: new Date(Date.now() + LEASE_MS) } });
+      return true;
+    }
+    await tx.contentProposal.update({ where: { id }, data: { lockedUntil: null } });
+    return false;
+  });
+}
+
+/**
+ * Sends the Public profile's Proposed changes to the repository: one commit on the rolling
+ * branch with every file that differs from what's there, and the pull request opened (or
+ * its description brought up to date). Safe to call at any time and from anywhere: one push
+ * runs at a time (a lease, so no database transaction is held open while GitHub is
+ * answering), and a call that finds one running asks it to go round again, so an edit made
+ * meanwhile isn't left behind. A failure is kept on the round for the Owner to see; the
+ * Proposed changes stay, and the next push sends everything still outstanding.
+ */
+export async function pushProposals(adapter: GitContentAdapter, db: PrismaClient = defaultPrisma): Promise<PushOutcome> {
+  const context = await loadGitContext(db);
+  if (!context) return { status: "off" };
+  const lease = await takeLease(db, context);
+  if (lease === "none") return { status: "nothing" };
+  if (lease === "busy") return { status: "busy" };
+
+  let outcome: PushOutcome = { status: "nothing" };
+  try {
+    for (let rounds = 1; ; rounds += 1) {
+      const result = await pushRound(adapter, db, context, lease.id);
+      // The pull request had ended: the sync has settled it, and what's still proposed goes in a new one.
+      if (result === "settled" && rounds < 4) continue;
+      if (result !== "settled") outcome = result;
+      if (!(await endRound(db, lease.id))) return outcome;
+    }
+  } catch (error) {
+    const message = error instanceof ContentSourceError ? error.message : "Couldn't send the Proposed changes to GitHub. Try again.";
+    if (!(error instanceof ContentSourceError)) logServerError("Sending Proposed changes", error);
+    await db.contentProposal.updateMany({ where: { id: lease.id }, data: { error: message, lockedUntil: null, rerun: false } });
+    return { status: "failed", error: message };
+  }
+}
+
+async function pushRound(adapter: GitContentAdapter, db: PrismaClient, context: GitContext, id: string): Promise<PushOutcome | "settled"> {
+  const before = await db.contentProposal.findUniqueOrThrow({ where: { id } });
+  if (before.prNumber !== null) {
+    const known = await adapter.openOrUpdatePullRequest({ branch: before.branch, number: before.prNumber });
+    if (known.state !== "open") {
+      // Merged or closed since: the sync is what ends a round, and reads the content again.
+      const { syncFromPortfolio } = await import("./sync");
+      await syncFromPortfolio(adapter, { db, profileId: context.profileId });
+      return "settled";
+    }
+  }
+  const planned = await db.$transaction(async (tx) => {
+    await lockForTransaction(tx, PROPOSAL_LOCK);
+    const items = await reconcileInTransaction(tx, context);
+    const round = await tx.contentProposal.findUniqueOrThrow({ where: { id } });
+    return { items, round };
+  });
+  const { items, round } = planned;
+
+  const operations: Operation[] = [];
+  for (const item of items) {
+    const { entry } = item;
+    if (entry.proposal === "EDITED" && item.content !== null && !item.blank) {
+      const hash = hashOf(item.content);
+      if (hash !== entry.pushedHash) operations.push({ entryId: entry.id, path: entry.path, content: item.content, pushedHash: hash });
+    } else if (!entry.proposal && entry.pushedHash !== null && entry.original !== null) {
+      // Edited, sent, then put back: the branch gets the file as the content has it.
+      operations.push({ entryId: entry.id, path: entry.path, content: entry.original, pushedHash: null });
+    }
+  }
+
+  if (operations.length === 0 && round.prNumber !== null) return { status: "nothing" };
+  if (operations.length === 0 && round.committedAt === null) return { status: "nothing" };
+
+  if (operations.length > 0) {
+    await adapter.writeContent(
+      operations.map((operation) => ({ path: operation.path, content: operation.content! })),
+      { message: "Update portfolio content from Dossier Air", branch: round.branch, fresh: round.committedAt === null },
+    );
+  }
+  const pull = await adapter.openOrUpdatePullRequest({
+    branch: round.branch,
+    number: round.prNumber ?? undefined,
+    title: pullRequestTitle,
+    body: describe(items),
+  });
+
+  await db.$transaction(async (tx) => {
+    await lockForTransaction(tx, PROPOSAL_LOCK);
+    // A merge or close since the round was read has started the next one: what was sent belongs to the old.
+    const { count } = await tx.contentProposal.updateMany({
+      where: { id, generation: round.generation },
+      data: { prNumber: pull.number, prUrl: pull.url, committedAt: round.committedAt ?? new Date(), error: null },
+    });
+    if (count === 0) return;
+    for (const operation of operations) {
+      await tx.portfolioEntry.updateMany({ where: { id: operation.entryId }, data: { pushedHash: operation.pushedHash } });
+    }
+  });
+  return { status: "pushed", pullRequest: { number: pull.number, url: pull.url } };
+}

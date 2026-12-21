@@ -91,7 +91,7 @@ export class GitHubContentAdapter implements GitContentAdapter {
         throw new ContentSourceError("GitHub rejected the token. Check that it's valid and not expired.", 401);
       }
       if (response.status === 403) {
-        throw new ContentSourceError("GitHub refused access. Check that the token has Contents permission for this repository.", 403);
+        throw new ContentSourceError("GitHub refused access. Check that the token has Contents and Pull requests permission (read and write) for this repository.", 403);
       }
       if (response.status === 404) {
         throw new ContentSourceError(`Couldn't find ${this.owner}/${this.repo} or branch "${this.branch}" on GitHub.`, 404);
@@ -129,22 +129,34 @@ export class GitHubContentAdapter implements GitContentAdapter {
     return files;
   }
 
-  async writeContent(files: readonly ContentFile[], options: { message: string; branch?: string }): Promise<{ sha: string }> {
+  async writeContent(
+    files: readonly ContentFile[],
+    options: { message: string; branch?: string; remove?: readonly string[]; fresh?: boolean },
+  ): Promise<{ sha: string }> {
     const targetBranch = options.branch?.trim() || this.branch;
-    let ref = await this.request<{ object: { sha: string } }>(
-      this.repoPath(`/git/ref/heads/${encodeRef(targetBranch)}`),
-      {},
-      true,
-    );
+    let ref = options.fresh
+      ? null
+      : await this.request<{ object: { sha: string } }>(this.repoPath(`/git/ref/heads/${encodeRef(targetBranch)}`), {}, true);
     if (!ref) {
       const baseRef = await this.request<{ object: { sha: string } }>(
         this.repoPath(`/git/ref/heads/${encodeRef(this.branch)}`),
       );
       if (!baseRef) throw new ContentSourceError(`Branch "${this.branch}" doesn't exist.`, 404);
-      ref = await this.request<{ object: { sha: string } }>(this.repoPath("/git/refs"), {
-        method: "POST",
-        body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: baseRef.object.sha }),
-      });
+      const existing = options.fresh
+        ? await this.request<{ object: { sha: string } }>(this.repoPath(`/git/ref/heads/${encodeRef(targetBranch)}`), {}, true)
+        : null;
+      if (existing) {
+        // Whatever the old branch held was merged or turned down: it starts again from the default branch.
+        ref = await this.request<{ object: { sha: string } }>(this.repoPath(`/git/refs/heads/${encodeRef(targetBranch)}`), {
+          method: "PATCH",
+          body: JSON.stringify({ sha: baseRef.object.sha, force: true }),
+        });
+      } else {
+        ref = await this.request<{ object: { sha: string } }>(this.repoPath("/git/refs"), {
+          method: "POST",
+          body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: baseRef.object.sha }),
+        });
+      }
       if (!ref) throw new ContentSourceError(`Couldn't create branch "${targetBranch}".`);
     }
 
@@ -158,7 +170,10 @@ export class GitHubContentAdapter implements GitContentAdapter {
       method: "POST",
       body: JSON.stringify({
         base_tree: parentCommit.tree.sha,
-        tree: files.map((file) => ({ path: file.path, mode: "100644", type: "blob", content: file.content })),
+        tree: [
+          ...files.map((file) => ({ path: file.path, mode: "100644", type: "blob", content: file.content })),
+          ...(options.remove ?? []).map((path) => ({ path, mode: "100644", type: "blob", sha: null })),
+        ],
       }),
     });
     if (!newTree) throw new ContentSourceError("Couldn't create the Git tree on GitHub.");
@@ -178,36 +193,41 @@ export class GitHubContentAdapter implements GitContentAdapter {
   }
 
   async openOrUpdatePullRequest(request: PullRequestRequest): Promise<PullRequestResult> {
+    type Pull = { number: number; html_url: string; state?: string; merged?: boolean };
+    const stateOf = (pull: Pull): PullRequestResult["state"] => (pull.merged ? "merged" : pull.state === "closed" ? "closed" : "open");
+    const result = (pull: Pull, created: boolean): PullRequestResult => ({
+      number: pull.number,
+      url: pull.html_url,
+      branch: request.branch,
+      created,
+      state: created ? "open" : stateOf(pull),
+    });
+    const { title, body } = request;
+
+    if (request.number !== undefined) {
+      const known = await this.request<Pull>(this.repoPath(`/pulls/${request.number}`));
+      if (!known) throw new ContentSourceError("Couldn't read the pull request from GitHub.");
+      if (stateOf(known) !== "open" || title === undefined || body === undefined) return result(known, false);
+      const updated = await this.request<Pull>(this.repoPath(`/pulls/${known.number}`), { method: "PATCH", body: JSON.stringify({ title, body }) });
+      return result({ ...known, ...updated }, false);
+    }
+    if (title === undefined || body === undefined) throw new ContentSourceError("A pull request needs a title and a description.");
+
     const base = request.baseBranch?.trim() || this.branch;
     const headQuery = encodeURIComponent(`${this.owner}:${request.branch}`);
-    const existing = await this.request<{ number: number; html_url: string }[]>(
-      this.repoPath(`/pulls?state=open&head=${headQuery}&base=${encodeURIComponent(base)}`),
-    );
+    const existing = await this.request<Pull[]>(this.repoPath(`/pulls?state=open&head=${headQuery}&base=${encodeURIComponent(base)}`));
 
     if (existing && existing.length > 0) {
       const pr = existing[0];
-      const updated = await this.request<{ number: number; html_url: string }>(this.repoPath(`/pulls/${pr.number}`), {
-        method: "PATCH",
-        body: JSON.stringify({ title: request.title, body: request.body }),
-      });
-      return {
-        number: updated?.number ?? pr.number,
-        url: updated?.html_url ?? pr.html_url,
-        branch: request.branch,
-        created: false,
-      };
+      const updated = await this.request<Pull>(this.repoPath(`/pulls/${pr.number}`), { method: "PATCH", body: JSON.stringify({ title, body }) });
+      return result({ ...pr, ...updated }, false);
     }
 
-    const created = await this.request<{ number: number; html_url: string }>(this.repoPath("/pulls"), {
+    const created = await this.request<Pull>(this.repoPath("/pulls"), {
       method: "POST",
-      body: JSON.stringify({ title: request.title, body: request.body, head: request.branch, base }),
+      body: JSON.stringify({ title, body, head: request.branch, base }),
     });
     if (!created) throw new ContentSourceError("Couldn't open the pull request on GitHub.");
-    return {
-      number: created.number,
-      url: created.html_url,
-      branch: request.branch,
-      created: true,
-    };
+    return result(created, true);
   }
 }

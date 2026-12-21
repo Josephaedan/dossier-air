@@ -611,6 +611,21 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
   return result;
 }
 
+/**
+ * Gives a serialized file the body of the file it came from, when both say the same (the same
+ * bullets, or the same notes), so editing other fields leaves the file's own layout alone.
+ */
+export function keepOriginalBody(serialized: string, original: string | null | undefined, kind: ContentKind): string {
+  if (!original || kind === "technologies") return serialized;
+  const next = parseFrontmatterStrict(serialized);
+  const old = parseFrontmatterStrict(original);
+  if (!next.ok || !old.ok || next.body === old.body) return serialized;
+  const same = kind === "education" ? next.body === old.body : parseBullets(next.body) === parseBullets(old.body);
+  if (!same) return serialized;
+  const end = serialized.indexOf("\n---", 3) + 4;
+  return old.body ? `${serialized.slice(0, end)}\n\n${old.body}\n` : `${serialized.slice(0, end)}\n`;
+}
+
 // ─── Serializers (round-trip write-back) ─────────────────────────────────────
 
 export function serializeExperience(
