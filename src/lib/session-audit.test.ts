@@ -28,6 +28,7 @@ const OPEN_ROUTES = new Set([
   "src/app/api/public/embed.js/route.ts",
   "src/app/api/public/profile/route.ts",
   "src/app/api/public/resume/route.ts",
+  "src/app/api/public/resume/preview/route.ts",
   "src/app/api/public/tailor/route.ts",
   "src/app/api/public/tailor/[id]/route.ts",
   // Automatic portfolio sync (#23) is called by the content repository's

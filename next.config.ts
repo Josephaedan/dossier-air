@@ -62,11 +62,19 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "DENY" },
           // Links to postings don't tell job sites which application you opened.
           { key: "Referrer-Policy", value: "same-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
         ],
+      },
+      // Nothing may frame Dossier Air, except two addresses: the Public resume's
+      // PDFs, /api/public/resume and /api/public/tailor/[id] (#21), which the
+      // Owner's Allowed sites show in an iframe. They don't get this header,
+      // and send a frame-ancestors of their own (publicApi's `frameable`,
+      // src/lib/public-resume/framing.ts), so a change here needs one there.
+      {
+        source: "/:path((?!api/public/resume$|api/public/tailor/[^/]+$).*)",
+        headers: [{ key: "X-Frame-Options", value: "DENY" }],
       },
       // Browsers ignore COOP over plain HTTP (except on localhost) and say so
       // in the console, so it's only sent behind HTTPS.

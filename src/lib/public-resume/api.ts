@@ -8,6 +8,7 @@ import { messages } from "@/lib/messages";
 import { requestHost } from "@/lib/route";
 import { loadSettings } from "@/lib/settings-data";
 
+import { frameAncestorsPolicy } from "./framing";
 import { publicProfileId } from "./profile";
 
 // The Public resume's addresses (ADR-0009) are called by Visitors' browsers,
@@ -23,6 +24,12 @@ type PublicHandler<Context = unknown> = (request: Request, context: Context) => 
 type PublicApiOptions = {
   /** HTTP methods this address accepts (in addition to OPTIONS). Defaults to `["GET"]`. */
   methods?: readonly string[];
+  /**
+   * For a PDF the embed shows in an iframe (#21): its answers say the Owner's
+   * allowed sites may frame it (frame-ancestors, framing.ts). next.config.ts
+   * leaves X-Frame-Options off these addresses; every other one is never framed.
+   */
+  frameable?: boolean;
 };
 
 /**
@@ -74,6 +81,7 @@ export function publicApi<Context = unknown>(
         response = NextResponse.json({ error: messages.unexpected }, { status: 500 });
       }
     }
+    if (options.frameable) response.headers.set("content-security-policy", frameAncestorsPolicy(settings.publicOrigins));
     // A browser's answer depends on who asked, so caches keep one per site.
     response.headers.append("vary", "Origin");
     if (origin !== null && settings.publicOrigins.includes(origin)) response.headers.set("access-control-allow-origin", origin);

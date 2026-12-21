@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { renderPdf } from "@/lib/pdf/render";
+import { renderPdfWithPreview } from "@/lib/pdf/render";
 import { loadSettings } from "@/lib/settings-data";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
@@ -19,13 +19,13 @@ vi.mock("@/lib/auth/session", () => ({
   getSession: async () => ({ persistent: false, issuedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) }),
 }));
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32) } }));
-vi.mock("@/lib/pdf/render", () => ({ renderPdf: vi.fn(async () => new TextEncoder().encode("%PDF")) }));
+vi.mock("@/lib/pdf/render", () => ({ renderPdfWithPreview: vi.fn(async () => ({ pdf: new TextEncoder().encode("%PDF"), preview: new TextEncoder().encode("PNG") })) }));
 
 const prisma = () => db.client!;
 
 beforeEach(async () => {
   testBlobStore.clear();
-  vi.mocked(renderPdf).mockClear();
+  vi.mocked(renderPdfWithPreview).mockClear();
   await resetDatabase(prisma());
   await seedBuiltIns(prisma());
   await prisma().profile.create({ data: { id: "second", name: "Design", sort: 1 } });
@@ -36,17 +36,17 @@ describe("Settings → Public resume (#15)", () => {
   it("turns the Public resume on, with the Latest resume rendered", async () => {
     expect(await savePublicResume({ on: true })).toEqual({ ok: true, data: expect.objectContaining({ on: true }) });
     expect((await loadSettings()).publicResume).toBe(true);
-    expect(renderPdf).toHaveBeenCalledWith("/print/public");
-    expect(testBlobStore.pathnames("public/")).toEqual(["public/latest-resume.pdf"]);
+    expect(renderPdfWithPreview).toHaveBeenCalledWith("/print/public");
+    expect(testBlobStore.pathnames("public/")).toEqual(["public/latest-resume.pdf", "public/latest-resume.png"]);
   });
 
   it("saves the Public profile, Public fields, Visitor theme and budget, rendering once for the three that change the resume", async () => {
     await savePublicResume({ on: true });
-    vi.mocked(renderPdf).mockClear();
+    vi.mocked(renderPdfWithPreview).mockClear();
     const fields = { email: true, phone: true, address: false, location: true, links: true };
     expect(await savePublicResume({ profileId: "second", fields, themeId: "classic", budgetUsd: 7.5 })).toMatchObject({ ok: true });
     expect(await loadSettings()).toMatchObject({ publicProfileId: "second", publicFields: fields, visitorThemeId: "classic", visitorBudgetUsd: 7.5 });
-    expect(renderPdf).toHaveBeenCalledTimes(1);
+    expect(renderPdfWithPreview).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a profile or a theme that doesn't exist, and a budget that makes no sense", async () => {
@@ -57,7 +57,7 @@ describe("Settings → Public resume (#15)", () => {
   });
 
   it("keeps what it saved and says so when the Latest resume can't be rendered", async () => {
-    vi.mocked(renderPdf).mockRejectedValueOnce(new Error("Chromium crashed"));
+    vi.mocked(renderPdfWithPreview).mockRejectedValueOnce(new Error("Chromium crashed"));
     const result = await savePublicResume({ on: true });
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining("couldn't render") });
     expect((await loadSettings()).publicResume).toBe(true);
@@ -67,17 +67,17 @@ describe("Settings → Public resume (#15)", () => {
   it("renders the Latest resume again on request, and only while it's on", async () => {
     expect(await renderLatestResumeNow({})).toMatchObject({ ok: false, error: "Turn the Public resume on first." });
     await savePublicResume({ on: true });
-    vi.mocked(renderPdf).mockClear();
+    vi.mocked(renderPdfWithPreview).mockClear();
     expect(await renderLatestResumeNow({})).toMatchObject({ ok: true, data: { renderedAt: expect.any(String) } });
-    expect(renderPdf).toHaveBeenCalledTimes(1);
+    expect(renderPdfWithPreview).toHaveBeenCalledTimes(1);
   });
 
   it("won't render again while the Public profile is deleted", async () => {
     await savePublicResume({ on: true, profileId: "second" });
     await prisma().profile.delete({ where: { id: "second" } });
-    vi.mocked(renderPdf).mockClear();
+    vi.mocked(renderPdfWithPreview).mockClear();
     expect(await renderLatestResumeNow({})).toMatchObject({ ok: false, error: "Choose a Public profile first." });
-    expect(renderPdf).not.toHaveBeenCalled();
+    expect(renderPdfWithPreview).not.toHaveBeenCalled();
   });
 
   it("allows a site by its origin, once, and takes it off the list again", async () => {

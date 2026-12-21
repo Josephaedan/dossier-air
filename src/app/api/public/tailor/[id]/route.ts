@@ -21,7 +21,7 @@ const handle = publicApi(async (_request, { params }: RouteContext<"/api/public/
       "cache-control": "private, no-store",
     },
   });
-});
+}, { frameable: true });
 
 export const GET = handle;
 export const OPTIONS = handle;

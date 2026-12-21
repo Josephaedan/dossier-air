@@ -6,7 +6,8 @@ import { queueLatestResume } from "@/lib/public-resume/queue";
 // ahead of time and kept in Blob storage, so Visitors never wait for Chromium
 // and a download costs nothing. It answers 404 while the Public resume is
 // off, and a browser only from the Owner's allowed sites; the proxy lets it
-// through without a session.
+// through without a session. The Owner's allowed sites may also show it in an
+// iframe (#21), the only address besides the tailored PDF that can be framed.
 
 const handle = publicApi(async () => {
   const pdf = await latestResumePdf();
@@ -26,7 +27,7 @@ const handle = publicApi(async () => {
       "cache-control": "public, max-age=60",
     },
   });
-});
+}, { frameable: true });
 
 export const GET = handle;
 export const OPTIONS = handle;
