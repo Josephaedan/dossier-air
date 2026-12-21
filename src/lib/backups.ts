@@ -46,8 +46,11 @@ export async function listBackups(): Promise<{ name: string; modified: Date }[]>
 }
 
 /** A backup's JSON, or null when there's no backup by that name. */
+/** Whether a name is one a backup this server wrote has. */
+export const isBackupName = (name: string) => BACKUP_NAME.test(name);
+
 export async function readBackup(name: string): Promise<string | null> {
-  if (!BACKUP_NAME.test(name)) throw new Error(`${name} isn't a backup this server wrote.`);
+  if (!isBackupName(name)) throw new Error(`${name} isn't a backup this server wrote.`);
   const bytes = await blobStore().get(backupPath(name));
   return bytes ? new TextDecoder().decode(bytes) : null;
 }

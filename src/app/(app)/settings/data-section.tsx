@@ -20,7 +20,7 @@ import type { JobView } from "@/lib/jobs/runner";
 import { downloadFrom } from "@/lib/save-file";
 import { JOB_RETENTION_OPTIONS } from "@/lib/settings";
 
-import { deleteEverything, startZippingPdfs, updateSettings } from "./actions";
+import { deleteEverything, restoreFromBackup, startZippingPdfs, updateSettings } from "./actions";
 import { SettingsSectionIntro } from "./settings-screen";
 
 type ZipResult = { file: string; fileName: string; documents: number };
@@ -35,6 +35,9 @@ export type BackupStatus = {
   /** Why the last one failed, if it did. */
   problem: string | null;
 };
+
+/** A backup in Blob storage (issue #12), as the page lists it: its name and when it was written, in ISO time. */
+export type BackupFile = { name: string; modified: string };
 
 /** Every zone Intl knows, with the Owner's own first when it isn't one of them. */
 const timeZones = (current: string) => {
@@ -84,6 +87,7 @@ export function DataSection({
   hasApiKey,
   exportName,
   backups,
+  backupFiles = [],
   jobRetentionHours,
   timeZone,
   ownerTimeZone,
@@ -91,6 +95,8 @@ export function DataSection({
   hasApiKey: boolean;
   exportName: string;
   backups: BackupStatus;
+  /** The backups kept in Blob storage, newest first. */
+  backupFiles?: BackupFile[];
   /** How long finished background jobs are kept. */
   jobRetentionHours: number;
   /** The Owner's time zone, where "at night" is worked out (A5). */
@@ -109,6 +115,9 @@ export function DataSection({
   const [importing, setImporting] = useState(false);
   const [zipJob, setZipJob] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // Issue #12: a backup chosen to restore, once confirmed, and the restore under way.
+  const [replacing, setReplacing] = useState<BackupFile | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   // E10-5: follow the zip; when it's ready, offer it.
   const zip = useJob<ZipResult>(zipJob, 0, (job: JobView<ZipResult>) => {
@@ -151,6 +160,17 @@ export function DataSection({
     setImporting(false);
     if (!result.ok) return toast(result.error);
     toast(`Imported. Your previous data is backed up as ${String(result.data.backup)}.`);
+    router.refresh();
+  };
+
+  const restoreBackup = async (name: string) => {
+    setReplacing(null);
+    setRestoring(true);
+    toast("Backing up your data, then restoring…");
+    const result = await restoreFromBackup({ name });
+    setRestoring(false);
+    if (!result.ok) return toast(result.error);
+    toast(`Restored. Your previous data is backed up as ${result.data.backup}.`);
     router.refresh();
   };
 
@@ -334,8 +354,62 @@ export function DataSection({
             </p>
           )}
         </div>
+        <DataRow
+          title="Backups"
+          description={`Kept for ${backups.retentionDays} days in ${backups.where}. Download one, or restore it in place of your current data.`}
+          action={null}
+        >
+          {backupFiles.length === 0 ? (
+            <p className="text-meta text-muted">No backups yet.</p>
+          ) : (
+            <ul aria-label="Backups" className="flex flex-col divide-y divide-line">
+              {backupFiles.map((file) => (
+                <li key={file.name} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                  <div className="flex min-w-0 flex-col">
+                    <span className="text-control">{whenWritten(file.modified, timeZone)}</span>
+                    <span className="break-all font-mono text-meta text-muted">{file.name}</span>
+                  </div>
+                  <div className="flex flex-none gap-1">
+                    <a
+                      href={`/api/backups/${file.name}`}
+                      download
+                      aria-label={`Download ${file.name}`}
+                      className={buttonClassName("text", "sm")}
+                    >
+                      Download
+                    </a>
+                    <Button
+                      variant="text"
+                      size="sm"
+                      aria-label={`Restore ${file.name}`}
+                      aria-disabled={restoring || undefined}
+                      onClick={() => !restoring && setReplacing(file)}
+                    >
+                      {restoring ? "Restoring…" : "Restore…"}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DataRow>
       </Card>
       <DangerZone />
+      {replacing && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setReplacing(null)}
+          title="Restore this backup?"
+          description={
+            <>
+              Your data is replaced by this backup, from {whenWritten(replacing.modified, timeZone, { dateOnly: true })}. Your current data is
+              backed up first.
+            </>
+          }
+          confirmLabel="Restore and replace"
+          onConfirm={() => void restoreBackup(replacing.name)}
+        />
+      )}
       {preview && (
         <ConfirmDialog
           open
@@ -354,6 +428,14 @@ export function DataSection({
       )}
     </>
   );
+}
+
+/** When a backup was written, in the Owner's time zone: "28 Sep 2026, 03:00", or the date alone. */
+function whenWritten(iso: string, timeZone: string, { dateOnly = false }: { dateOnly?: boolean } = {}): string {
+  const date = new Date(iso);
+  return dateOnly
+    ? date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone })
+    : date.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone });
 }
 
 /** One row of the data card: what it does on the left, its control on the right. */

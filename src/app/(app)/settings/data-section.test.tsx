@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -6,7 +6,7 @@ import { toast } from "@/components/toast";
 import { upload } from "@vercel/blob/client";
 import { IMPORT_MAX_BYTES } from "@/lib/import-limits";
 
-import { deleteEverything, startZippingPdfs, updateSettings } from "./actions";
+import { deleteEverything, restoreFromBackup, startZippingPdfs, updateSettings } from "./actions";
 import { DataSection, type BackupStatus } from "./data-section";
 
 const backups: BackupStatus = { on: true, retentionDays: 14, where: "private Blob storage", lastRun: "today at 03:00", problem: null };
@@ -17,6 +17,7 @@ vi.mock("./actions", () => ({
   startZippingPdfs: vi.fn(async () => ({ ok: true, data: { jobId: "zip-1", documents: 12 } })),
   updateSettings: vi.fn(async () => ({ ok: true, data: null })),
   deleteEverything: vi.fn(async () => undefined),
+  restoreFromBackup: vi.fn(async () => ({ ok: true, data: { backup: "dossier-backup-before-import-2026-09-28-120000.json" } })),
 }));
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -261,5 +262,55 @@ describe("Delete everything (E10-8)", () => {
     await open(user);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("textbox", { name: "Type DELETE to confirm" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Backups in Settings (issue #12)", () => {
+  const nightly = "dossier-backup-nightly-2026-09-28-030000.json";
+  const earlier = "dossier-backup-before-import-2026-09-27-120000.json";
+  const files = [
+    { name: nightly, modified: "2026-09-28T03:00:00.000Z" },
+    { name: earlier, modified: "2026-09-27T12:00:00.000Z" },
+  ];
+  const render2 = (backupFiles: typeof files) =>
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} backupFiles={backupFiles} />);
+
+  it("lists the backups, newest first, each with a download", () => {
+    render2(files);
+    const list = screen.getByRole("list", { name: "Backups" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(nightly);
+    const download = within(rows[0]).getByRole("link", { name: `Download ${nightly}` });
+    expect(download).toHaveAttribute("href", `/api/backups/${nightly}`);
+    expect(download).toHaveAttribute("download");
+  });
+
+  it("says so when there are none yet", () => {
+    render2([]);
+    expect(screen.queryByRole("list", { name: "Backups" })).not.toBeInTheDocument();
+    expect(screen.getByText("No backups yet.")).toBeInTheDocument();
+  });
+
+  it("restores one after confirming, and says where the data it replaces went", async () => {
+    const user = userEvent.setup();
+    render2(files);
+    await user.click(screen.getByRole("button", { name: `Restore ${earlier}` }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Restore this backup?" });
+    expect(dialog).toHaveTextContent("Your data is replaced by this backup, from 27 September 2026");
+    expect(restoreFromBackup).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Restore and replace" }));
+    expect(restoreFromBackup).toHaveBeenCalledWith({ name: earlier });
+    expect(toast).toHaveBeenLastCalledWith("Restored. Your previous data is backed up as dossier-backup-before-import-2026-09-28-120000.json.");
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("shows why a backup can't be restored", async () => {
+    const user = userEvent.setup();
+    vi.mocked(restoreFromBackup).mockResolvedValueOnce({ ok: false, error: "There's no backup called " + earlier + "." });
+    render2(files);
+    await user.click(screen.getByRole("button", { name: `Restore ${earlier}` }));
+    await user.click(await screen.findByRole("button", { name: "Restore and replace" }));
+    expect(toast).toHaveBeenLastCalledWith(`There's no backup called ${earlier}.`);
   });
 });

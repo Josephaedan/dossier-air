@@ -19,7 +19,6 @@ export const POST = route(async (request) => {
         if (!isStagedImport(pathname)) throw new Error("Only an import can be uploaded here.");
         return { allowedContentTypes: ["application/json"], maximumSizeInBytes: STAGED_IMPORT_MAX_BYTES, addRandomSuffix: false };
       },
-      onUploadCompleted: async () => {},
     });
     return NextResponse.json(result);
   } catch (error) {

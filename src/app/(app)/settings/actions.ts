@@ -14,7 +14,7 @@ import { listModelsFor, saveKeyFor, saveProviderFor, testConnectionFor } from "@
 import { AI_TIMEOUT_LIMITS, type KeyState } from "@/lib/ai/provider-options";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
 import { employersFromText } from "@/lib/job-search/employers";
-import { deleteAllBackups } from "@/lib/backups";
+import { deleteAllBackups, restoreBackup } from "@/lib/backups";
 import { deleteAllStagedImports } from "@/lib/staged-imports";
 import { env } from "@/lib/env";
 import { JobSearchError, testSource } from "@/lib/job-search";
@@ -515,6 +515,19 @@ export const startZippingPdfs = action(z.object({}), async () => {
   const documents = await countTailoredDocuments();
   if (documents === 0) throw new ActionError("There are no tailored documents to download yet.");
   return { jobId: await startJob(zipPdfsJob, {}), documents };
+});
+
+/**
+ * "Restore" on a backup (issue #12): what Import does, but from a backup in
+ * Blob storage. The current data is backed up first, as an import backs it up.
+ */
+export const restoreFromBackup = action(z.object({ name: z.string() }), async ({ name }) => {
+  // Work in progress would write into data that's about to be replaced.
+  const unfinished = await prisma.job.findMany({ where: { status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } }, select: { id: true } });
+  for (const job of unfinished) await cancelJob(job.id);
+  const { backup } = await restoreBackup(name);
+  revalidatePath("/", "layout");
+  return { backup };
 });
 
 /**
