@@ -25,6 +25,8 @@ const OPEN_ROUTES = new Set([
   // The Public resume's addresses (#15) are called by Visitors, who never sign
   // in: publicApi() answers 404 while it's off and checks the allowed sites.
   "src/app/api/public/resume/route.ts",
+  "src/app/api/public/tailor/route.ts",
+  "src/app/api/public/tailor/[id]/route.ts",
 ]);
 
 const sources = globSync("src/**/*.{ts,tsx}").filter((file) => !/\.test\.tsx?$/.test(file) && !file.startsWith("src/generated/"));

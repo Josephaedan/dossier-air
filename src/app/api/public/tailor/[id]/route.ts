@@ -6,7 +6,7 @@ import { readTailoredPdf } from "@/lib/public-resume/tailored-pdf";
 // answers 404 while the Public resume is off or the Public profile is deleted,
 // and respects the Owner's allowed sites (CORS).
 
-const handle = publicApi<RouteContext<"/api/public/tailor/[id]">>(async (_request, { params }) => {
+const handle = publicApi(async (_request, { params }: RouteContext<"/api/public/tailor/[id]">) => {
   const pdf = await readTailoredPdf((await params).id);
   if (!pdf) {
     return Response.json(
