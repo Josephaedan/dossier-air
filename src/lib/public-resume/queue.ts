@@ -2,7 +2,7 @@ import "server-only";
 
 import { JobStatus } from "@/generated/prisma/enums";
 import { lockForTransaction } from "@/lib/db-lock";
-import { startJob } from "@/lib/jobs/runner";
+import { scheduleJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
 
 import { LATEST_RESUME_JOB_KEY, RENDERING_STEP, renderLatestResumeJob } from "./render-job";
@@ -25,18 +25,22 @@ const VISITOR_COOLDOWN_MS = 30_000;
  */
 export async function queueLatestResume({ visitor = false }: { visitor?: boolean } = {}): Promise<void> {
   const where = { key: LATEST_RESUME_JOB_KEY, type: renderLatestResumeJob.type };
-  await prisma.$transaction(async (tx) => {
+  const queued = await prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, QUEUE_LOCK);
     const unfinished = await tx.job.findMany({ where: { ...where, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } }, select: { status: true, step: true } });
     // One that hasn't started to render will read the data as it is when it does.
-    if (unfinished.some((job) => job.status === JobStatus.QUEUED || job.step !== RENDERING_STEP)) return;
+    if (unfinished.some((job) => job.status === JobStatus.QUEUED || job.step !== RENDERING_STEP)) return null;
     if (visitor) {
-      if (unfinished.length > 0) return;
-      if ((await tx.job.count({ where: { ...where, createdAt: { gt: new Date(Date.now() - VISITOR_COOLDOWN_MS) } } })) > 0) return;
+      if (unfinished.length > 0) return null;
+      if ((await tx.job.count({ where: { ...where, createdAt: { gt: new Date(Date.now() - VISITOR_COOLDOWN_MS) } } })) > 0) return null;
     }
-    // Started while the lock is held, so the next caller sees it.
-    await startJob(renderLatestResumeJob, {}, { key: LATEST_RESUME_JOB_KEY });
+    // Made while the lock is held, so the next caller sees it. It needs no second connection: callers
+    // crowding in (an edit's every write comes here) would each hold one while waiting for another.
+    const job = await tx.job.create({ data: { ...where, input: {} }, select: { id: true } });
+    return job.id;
   });
+  // Started once it's committed, or the runner might look for a row that isn't there yet.
+  if (queued) scheduleJob(queued);
 }
 
 /** Called after every write to what a resume is made from (watch-writes.ts): queues a render while the Public resume is on. */

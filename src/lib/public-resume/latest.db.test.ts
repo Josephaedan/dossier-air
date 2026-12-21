@@ -89,6 +89,22 @@ describe("the Latest resume (#15)", () => {
     expect((await loadSettings()).latestResumeRenderedAt).toBeNull();
   });
 
+  it("keeps the old PDF in place, with its render time, until the new one replaces it in one go", async () => {
+    await changePublicResume({ on: true });
+    const first = (await loadSettings()).latestResumeRenderedAt;
+    let release!: () => void;
+    vi.mocked(renderPdf).mockImplementationOnce(() => new Promise<Uint8Array>((resolve) => (release = () => resolve(new TextEncoder().encode("%PDF new")))));
+    const change = changePublicResume({ themeId: "classic" });
+    await vi.waitFor(() => expect(renderPdf).toHaveBeenCalledTimes(2));
+    // While it renders, a Visitor still gets a PDF, and nothing says it has changed.
+    expect(await stored()).toBe("%PDF /print/public #1");
+    expect((await loadSettings()).latestResumeRenderedAt).toBe(first);
+    release();
+    await change;
+    expect(await stored()).toBe("%PDF new");
+    expect((await loadSettings()).latestResumeRenderedAt).not.toBe(first);
+  });
+
   it("leaves no stale PDF behind when a render fails, so a hidden field never stays in the old file", async () => {
     await changePublicResume({ on: true });
     vi.mocked(renderPdf).mockRejectedValueOnce(new Error("Chromium crashed"));

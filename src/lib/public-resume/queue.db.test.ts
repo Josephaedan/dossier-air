@@ -1,5 +1,6 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cancelJob } from "@/lib/jobs/runner";
 import { renderPdf } from "@/lib/pdf/render";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
@@ -52,6 +53,10 @@ beforeEach(async () => {
   vi.mocked(renderPdf).mockClear();
   await resetDatabase(raw());
   await seedBuiltIns(raw());
+});
+afterEach(async () => {
+  // A job still waiting must not wake in the next test.
+  for (const { id } of await raw().job.findMany({ select: { id: true } })) await cancelJob(id);
 });
 afterAll(async () => {
   await raw().$disconnect();
@@ -113,6 +118,13 @@ describe("keeping the Latest resume up to date with edits (#15)", () => {
     await prisma().profile.delete({ where: { id: "second" } });
     await until(async () => expect(await stored()).toBeNull());
     expect(renderPdf).not.toHaveBeenCalled();
+  });
+
+  it("copes with more simultaneous edits than the database has connections, queueing one job", async () => {
+    await publicResume();
+    latestResumeTiming.ms = 500;
+    await Promise.all(Array.from({ length: 40 }, () => queueLatestResume()));
+    expect(await jobs()).toHaveLength(1);
   });
 
   it("queues one job however many Visitors find nothing stored, and none again right after a render failed", async () => {

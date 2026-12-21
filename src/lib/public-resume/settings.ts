@@ -23,9 +23,11 @@ const madeFrom = (settings: SettingsData) => JSON.stringify([settings.publicProf
 /**
  * Saves a change to the Public resume's settings and keeps the Latest resume
  * in step: rendered when it's turned on or the Public profile, Public fields
- * or Visitor theme change, and removed when it's turned off. The old file goes
- * before the new one is rendered, so a render that fails never leaves a file
- * that shows what the Owner has just hidden; the next request renders again.
+ * or Visitor theme change, and removed when it's turned off. The old file stays
+ * until the new one replaces it in one put, so Visitors always get a PDF and
+ * the render time only moves once the new file is in place. If the render
+ * fails, the old file goes (it may show what the Owner has just hidden) and
+ * Visitors are told it's being prepared until a render works.
  */
 export async function changePublicResume(change: PublicResumeChange): Promise<void> {
   const before = await loadSettings();
@@ -43,8 +45,13 @@ export async function changePublicResume(change: PublicResumeChange): Promise<vo
     return;
   }
   if (before.publicResume && madeFrom(before) === madeFrom(after)) return;
-  await removeLatestResume();
   // Nothing to render while the Public profile the Owner chose is gone.
-  if (!(await publicProfileId(after))) return;
-  await renderLatestResume();
+  if (!(await publicProfileId(after))) return removeLatestResume();
+  try {
+    await renderLatestResume();
+  } catch (error) {
+    // The old file may show what the Owner has just hidden: better none than that.
+    await removeLatestResume();
+    throw error;
+  }
 }
