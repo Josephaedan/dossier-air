@@ -11,7 +11,7 @@ import { listAgentSearches } from "@/lib/agent/searches";
 import { promptCatalog } from "@/lib/ai/prompt-catalog";
 import { providerOption } from "@/lib/ai/provider-options";
 import { lastNightlyBackup } from "@/lib/backup-schedule";
-import { backupsDir } from "@/lib/backups";
+import { listBackups } from "@/lib/backups";
 import { mcpUrl } from "@/lib/connector/oauth";
 import { listPersonalTokens } from "@/lib/connector/personal-tokens";
 import { exportFileName } from "@/lib/data-export";
@@ -137,10 +137,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           backups={{
             on: settings.nightlyBackup,
             retentionDays: env.DOSSIER_BACKUP_RETENTION_DAYS,
-            dir: backupsDir(),
+            where: "private Blob storage",
             lastRun: whenRan(await lastNightlyBackup()),
             problem: settings.backupProblem,
           }}
+          backupFiles={(await listBackups()).map(({ name, modified }) => ({ name, modified: modified.toISOString() }))}
           jobRetentionHours={settings.jobRetentionHours}
           timeZone={await lastKnownTimeZone()}
           ownerTimeZone={settings.timeZone}

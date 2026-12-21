@@ -1,7 +1,3 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { saveSettings } from "@/lib/settings-data";
@@ -9,6 +5,7 @@ import type { FoundPosting } from "@/lib/job-search/search";
 import { keepFound } from "@/lib/library";
 import { emit, sendDueDeliveries } from "@/lib/notifications/notify";
 import { startStartupsRefresh } from "@/lib/startups/refresh";
+import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { POST as archivePost } from "./archive/route";
@@ -23,11 +20,9 @@ import { POST as startupsPost } from "./startups/route";
 // notifications and the startups' sites.
 
 const state = vi.hoisted(() => ({ secret: "c".repeat(32) }));
-const dirs = vi.hoisted(() => ({ data: "" }));
 vi.mock("@/lib/env", () => ({
   env: {
     get CRON_SECRET() { return state.secret; },
-    get DOSSIER_DATA_DIR() { return dirs.data; },
     DOSSIER_BACKUP_RETENTION_DAYS: 14,
     DOSSIER_SECRET: "a".repeat(32),
   },
@@ -94,7 +89,7 @@ const posting = (id: string): FoundPosting => ({
 });
 
 beforeEach(async () => {
-  dirs.data = await mkdtemp(path.join(tmpdir(), "dossier-schedule-"));
+  testBlobStore.clear();
   await resetDatabase(prisma());
 });
 afterEach(() => {
@@ -102,7 +97,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 afterAll(async () => {
-  await rm(dirs.data, { recursive: true, force: true });
   await prisma().$disconnect();
 });
 
@@ -149,7 +143,7 @@ describe("the other schedule endpoints do their work once when called twice (ADR
     expect(await json(await backupsPost(call("backups")))).toEqual(expect.objectContaining({ ok: true, result: "written" }));
     clockAt("2026-09-28T01:50:00Z");
     expect(await json(await backupsPost(call("backups")))).toEqual(expect.objectContaining({ result: "not-due" }));
-    expect(await readdir(path.join(dirs.data, "backups"))).toHaveLength(1);
+    expect(testBlobStore.pathnames("backups/")).toHaveLength(1);
   });
 
   it("startups: the day's refresh starts once, and not again while it's fresh", async () => {

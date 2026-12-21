@@ -12,6 +12,9 @@ export const APP_PORT = 3100;
 export const FAKE_AI_PORT = 3999;
 export const FAKE_JOBS_PORT = 3998;
 export const FAKE_GOOGLE_PORT = 3997;
+export const FAKE_BLOB_PORT = 3996;
+/** The fake private Blob store (e2e/fake-blob.mts), reached by the app's server and by specs. */
+export const FAKE_BLOB_URL = `http://127.0.0.1:${FAKE_BLOB_PORT}`;
 export const PASSWORD = "e2e-password";
 /** DOSSIER_PASSWORD for the run: `printf 'e2e-password' | yarn hash-password`. */
 const PASSWORD_HASH = "argon2id:m=19456,t=2,p=1:wk-0a22NLDwpNVDMxLY9rw:x4bAXEh9EtlaTIqLiHwF_omyDOpcPtwPrV0_SJx_y2c";
@@ -39,7 +42,6 @@ export function appEnv(): Record<string, string> {
     DATABASE_URL: e2eDatabaseUrl(),
     DOSSIER_PASSWORD: PASSWORD_HASH,
     DOSSIER_SECRET: "e2e-secret-e2e-secret-e2e-secret-e2e",
-    DOSSIER_DATA_DIR: "/tmp/dossier-e2e",
     DOSSIER_AI_PROVIDER: "openai",
     DOSSIER_AI_URL: `http://localhost:${FAKE_AI_PORT}/v1`,
     DOSSIER_AI_MODEL: "fake-model",
@@ -55,6 +57,11 @@ export function appEnv(): Record<string, string> {
     DOSSIER_TYPESAFE_TEST_BASE_URL: `http://localhost:${FAKE_JOBS_PORT}/typesafe`,
     // A production server, so it would ask the project's backend for its notices (E18).
     DOSSIER_API_URL: `http://localhost:${FAKE_JOBS_PORT}/v1`,
+    // Backups, PDF zips and imports live in a private Blob store (ADR-0008). @vercel/blob sends
+    // its requests to the fake store (e2e/fake-blob.mts) instead of vercel.com; the token only has to
+    // be well formed, and production without one still fails with "No blob credentials found".
+    VERCEL_BLOB_API_URL: FAKE_BLOB_URL,
+    BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_e2e_fake",
     PORT: String(APP_PORT),
   };
 }
@@ -249,4 +256,44 @@ export async function fillPosting(page: Page, text: string): Promise<void> {
     await box.fill(text);
     await expect(read).not.toHaveAttribute("aria-disabled", "true", { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
+}
+
+/**
+ * Sends the browser's own Blob uploads (a file too big for a request body, issue #12) to the
+ * fake store, as the Blob API takes them. The browser reaches the API at vercel.com, which a
+ * run can't, so its requests are answered by the fake store.
+ */
+export async function routeBrowserBlobUploads(page: Page): Promise<void> {
+  await page.route(/^https:\/\/vercel\.com\/api\/blob\b/, async (route) => {
+    const request = route.request();
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "*" };
+    // A preflight asks for the upload's own headers (authorization among them): "*" doesn't cover
+    // authorization, so the request names them back.
+    if (request.method() === "OPTIONS") {
+      return route.fulfill({ status: 204, headers: { ...cors, "access-control-allow-headers": request.headers()["access-control-request-headers"] ?? "*" } });
+    }
+    const sent = request.postDataBuffer();
+    const headers = request.headers();
+    const response = await fetch(`${FAKE_BLOB_URL}/${new URL(request.url()).search}`, {
+      method: request.method(),
+      headers: { "content-type": headers["content-type"] ?? "application/octet-stream", ...(headers["x-content-type"] ? { "x-content-type": headers["x-content-type"] } : {}) },
+      body: sent ? new Uint8Array(sent) : undefined,
+    });
+    await route.fulfill({ status: response.status, headers: { ...cors, "content-type": "application/json" }, body: Buffer.from(await response.arrayBuffer()) });
+  });
+}
+
+/** Empties the fake Blob store, so a spec starts with the files it sets up itself. */
+export async function resetBlobs(): Promise<void> {
+  await fetch(`${FAKE_BLOB_URL}/_test/reset`, { method: "POST" });
+}
+
+/** Puts a file in the fake Blob store, as a spec sets one up (a backup, say), uploaded at `uploadedAt`. */
+export async function putBlob(pathname: string, body: string, uploadedAt = new Date()): Promise<void> {
+  const response = await fetch(`${FAKE_BLOB_URL}/?pathname=${encodeURIComponent(pathname)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", "x-e2e-uploaded-at": uploadedAt.toISOString() },
+    body,
+  });
+  if (!response.ok) throw new Error(`The fake Blob store refused ${pathname}: ${response.status}`);
 }

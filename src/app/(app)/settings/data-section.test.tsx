@@ -1,19 +1,23 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { toast } from "@/components/toast";
+import { upload } from "@vercel/blob/client";
+import { IMPORT_MAX_BYTES } from "@/lib/import-limits";
 
-import { deleteEverything, startZippingPdfs, updateSettings } from "./actions";
+import { deleteEverything, restoreFromBackup, startZippingPdfs, updateSettings } from "./actions";
 import { DataSection, type BackupStatus } from "./data-section";
 
-const backups: BackupStatus = { on: true, retentionDays: 14, dir: "/data/backups", lastRun: "today at 03:00", problem: null };
+const backups: BackupStatus = { on: true, retentionDays: 14, where: "private Blob storage", lastRun: "today at 03:00", problem: null };
 
+vi.mock("@vercel/blob/client", () => ({ upload: vi.fn(async (pathname: string) => ({ pathname })) }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 vi.mock("./actions", () => ({
   startZippingPdfs: vi.fn(async () => ({ ok: true, data: { jobId: "zip-1", documents: 12 } })),
   updateSettings: vi.fn(async () => ({ ok: true, data: null })),
   deleteEverything: vi.fn(async () => undefined),
+  restoreFromBackup: vi.fn(async () => ({ ok: true, data: { backup: "dossier-backup-before-import-2026-09-28-120000.json" } })),
 }));
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -137,6 +141,30 @@ describe("Import (E10-6)", () => {
     }
   });
 
+  it("stages a file bigger than a request body in Blob storage, then imports it from there", async () => {
+    const user = userEvent.setup();
+    const big = new File([new Uint8Array(IMPORT_MAX_BYTES + 1)], "dossier-export-big.json", { type: "application/json" });
+    const fetch = vi.fn(async (url: string) =>
+      url.includes("?preview=1")
+        ? Response.json({ incoming: summary, current: { ...summary, applications: 10, themes: 0 }, exportedAt: "2026-09-27T10:00:00Z" })
+        : Response.json({ incoming: summary, backup: "dossier-backup-before-import-2026-09-28-120000.json" }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const { container } = render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+      await user.upload(container.querySelector("input[type=file]")!, big);
+      await screen.findByRole("alertdialog", { name: "Replace everything with this export?" });
+      expect(upload).toHaveBeenCalledWith(expect.stringMatching(/^imports\/.+\.json$/), big, expect.objectContaining({ access: "private", handleUploadUrl: "/api/import/upload" }));
+      const staged = vi.mocked(upload).mock.calls[0][0];
+      expect(fetch).toHaveBeenLastCalledWith(`/api/import?preview=1&blob=${encodeURIComponent(staged)}`, expect.objectContaining({ method: "POST" }));
+      await user.click(screen.getByRole("button", { name: "Import and replace" }));
+      expect(fetch).toHaveBeenLastCalledWith(`/api/import?blob=${encodeURIComponent(staged)}`, expect.objectContaining({ method: "POST" }));
+      expect(toast).toHaveBeenLastCalledWith("Imported. Your previous data is backed up as dossier-backup-before-import-2026-09-28-120000.json.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows why a file can't be imported", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "That file isn't a Dossier Air export." }, { status: 400 })));
@@ -149,22 +177,6 @@ describe("Import (E10-6)", () => {
       vi.unstubAllGlobals();
     }
   });
-
-  it("refuses a file over the size limit without sending it", async () => {
-    const user = userEvent.setup();
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    try {
-      const { container } = render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
-      const big = new File(["x"], "big.json", { type: "application/json" });
-      Object.defineProperty(big, "size", { value: 11 * 1024 * 1024 });
-      await user.upload(container.querySelector("input[type=file]")!, big);
-      expect(fetch).not.toHaveBeenCalled();
-      expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^That file is over 10 MB/));
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
 });
 
 describe("Nightly backups (E10-7)", () => {
@@ -172,12 +184,12 @@ describe("Nightly backups (E10-7)", () => {
     render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     const toggle = screen.getByRole("switch", { name: "Nightly backups" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(toggle).toHaveAccessibleDescription("Kept for 14 days in /data/backups. Last one ran today at 03:00.");
+    expect(toggle).toHaveAccessibleDescription("Kept for 14 days in private Blob storage. Last one ran today at 03:00.");
   });
 
   it("says when the first one will run", () => {
     render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={{ ...backups, lastRun: null }} />);
-    expect(screen.getByRole("switch")).toHaveAccessibleDescription("Kept for 14 days in /data/backups. The first one runs tonight at 03:00.");
+    expect(screen.getByRole("switch")).toHaveAccessibleDescription("Kept for 14 days in private Blob storage. The first one runs tonight at 03:00.");
   });
 
   it("shows a failure", () => {
@@ -250,5 +262,55 @@ describe("Delete everything (E10-8)", () => {
     await open(user);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("textbox", { name: "Type DELETE to confirm" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Backups in Settings (issue #12)", () => {
+  const nightly = "dossier-backup-nightly-2026-09-28-030000.json";
+  const earlier = "dossier-backup-before-import-2026-09-27-120000.json";
+  const files = [
+    { name: nightly, modified: "2026-09-28T03:00:00.000Z" },
+    { name: earlier, modified: "2026-09-27T12:00:00.000Z" },
+  ];
+  const render2 = (backupFiles: typeof files) =>
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} backupFiles={backupFiles} />);
+
+  it("lists the backups, newest first, each with a download", () => {
+    render2(files);
+    const list = screen.getByRole("list", { name: "Backups" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(nightly);
+    const download = within(rows[0]).getByRole("link", { name: `Download ${nightly}` });
+    expect(download).toHaveAttribute("href", `/api/backups/${nightly}`);
+    expect(download).toHaveAttribute("download");
+  });
+
+  it("says so when there are none yet", () => {
+    render2([]);
+    expect(screen.queryByRole("list", { name: "Backups" })).not.toBeInTheDocument();
+    expect(screen.getByText("No backups yet.")).toBeInTheDocument();
+  });
+
+  it("restores one after confirming, and says where the data it replaces went", async () => {
+    const user = userEvent.setup();
+    render2(files);
+    await user.click(screen.getByRole("button", { name: `Restore ${earlier}` }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Restore this backup?" });
+    expect(dialog).toHaveTextContent("Your data is replaced by this backup, from 27 September 2026");
+    expect(restoreFromBackup).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Restore and replace" }));
+    expect(restoreFromBackup).toHaveBeenCalledWith({ name: earlier });
+    expect(toast).toHaveBeenLastCalledWith("Restored. Your previous data is backed up as dossier-backup-before-import-2026-09-28-120000.json.");
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("shows why a backup can't be restored", async () => {
+    const user = userEvent.setup();
+    vi.mocked(restoreFromBackup).mockResolvedValueOnce({ ok: false, error: "There's no backup called " + earlier + "." });
+    render2(files);
+    await user.click(screen.getByRole("button", { name: `Restore ${earlier}` }));
+    await user.click(await screen.findByRole("button", { name: "Restore and replace" }));
+    expect(toast).toHaveBeenLastCalledWith(`There's no backup called ${earlier}.`);
   });
 });

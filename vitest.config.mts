@@ -44,7 +44,7 @@ export default defineConfig({
           environment: "node",
           include: ["src/**/*.test.ts", "prisma/**/*.test.ts", "scripts/**/*.test.ts"],
           exclude: [...configDefaults.exclude, "**/*.db.test.ts"],
-          setupFiles: ["./src/test/setup-ai-fetch.ts"],
+          setupFiles: ["./src/test/setup-ai-fetch.ts", "./src/test/setup-blob.ts"],
         },
       },
       {
@@ -55,7 +55,7 @@ export default defineConfig({
           environment: "node",
           include: ["src/**/*.db.test.ts", "prisma/**/*.db.test.ts"],
           globalSetup: ["./src/test/db-global-setup.ts"],
-          setupFiles: ["./src/test/setup-ai-fetch.ts"],
+          setupFiles: ["./src/test/setup-ai-fetch.ts", "./src/test/setup-blob.ts"],
           // The files share one database, so they run one at a time.
           fileParallelism: false,
         },

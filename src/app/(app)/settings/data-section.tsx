@@ -1,5 +1,6 @@
 "use client";
 
+import { upload } from "@vercel/blob/client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -13,12 +14,13 @@ import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { useTrackSave } from "@/components/save-tracker";
 import { useJob } from "@/hooks/use-job";
-import { IMPORT_MAX_BYTES, IMPORT_TOO_BIG } from "@/lib/import-limits";
+import { IMPORT_MAX_BYTES } from "@/lib/import-limits";
+import { stagedImportPath } from "@/lib/import-staging";
 import type { JobView } from "@/lib/jobs/runner";
 import { downloadFrom } from "@/lib/save-file";
 import { JOB_RETENTION_OPTIONS } from "@/lib/settings";
 
-import { deleteEverything, startZippingPdfs, updateSettings } from "./actions";
+import { deleteEverything, restoreFromBackup, startZippingPdfs, updateSettings } from "./actions";
 import { SettingsSectionIntro } from "./settings-screen";
 
 type ZipResult = { file: string; fileName: string; documents: number };
@@ -26,13 +28,16 @@ type ZipResult = { file: string; fileName: string; documents: number };
 export type BackupStatus = {
   on: boolean;
   retentionDays: number;
-  /** DOSSIER_DATA_DIR/backups */
-  dir: string;
+  /** Where they're kept, in words: "private Blob storage". */
+  where: string;
   /** "today at 03:00", or null before the first one. */
   lastRun: string | null;
   /** Why the last one failed, if it did. */
   problem: string | null;
 };
+
+/** A backup in Blob storage (issue #12), as the page lists it: its name and when it was written, in ISO time. */
+export type BackupFile = { name: string; modified: string };
 
 /** Every zone Intl knows, with the Owner's own first when it isn't one of them. */
 const timeZones = (current: string) => {
@@ -41,7 +46,9 @@ const timeZones = (current: string) => {
 };
 
 type Summary = { applications: number; roles: number; skills: number; themes: number; notes: number };
-type Preview = { file: File; incoming: Summary; current: Summary; exportedAt: string };
+/** An import: the file itself, or the path of one staged in Blob storage (A9). */
+type ImportSource = File | string;
+type Preview = { source: ImportSource; incoming: Summary; current: Summary; exportedAt: string };
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** "8 applications, 3 roles, 12 skills and 1 custom theme" */
@@ -52,12 +59,16 @@ function describe({ applications, roles, skills, themes }: Summary): string {
 }
 
 /** An import request's answer: the JSON, or a plain error. */
-async function send(file: File, preview: boolean): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+async function send(source: ImportSource, preview: boolean): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   try {
-    const response = await fetch(`/api/import${preview ? "?preview=1" : ""}`, {
+    const params = new URLSearchParams();
+    if (preview) params.set("preview", "1");
+    if (typeof source === "string") params.set("blob", source);
+    const query = params.toString();
+    const response = await fetch(`/api/import${query ? `?${query}` : ""}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: file,
+      body: typeof source === "string" ? undefined : source,
     });
     const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     if (response.status === 413) return { ok: false, error: typeof body?.error === "string" ? body.error : "That file is too big for this server to accept." };
@@ -76,6 +87,7 @@ export function DataSection({
   hasApiKey,
   exportName,
   backups,
+  backupFiles = [],
   jobRetentionHours,
   timeZone,
   ownerTimeZone,
@@ -83,6 +95,8 @@ export function DataSection({
   hasApiKey: boolean;
   exportName: string;
   backups: BackupStatus;
+  /** The backups kept in Blob storage, newest first. */
+  backupFiles?: BackupFile[];
   /** How long finished background jobs are kept. */
   jobRetentionHours: number;
   /** The Owner's time zone, where "at night" is worked out (A5). */
@@ -101,6 +115,9 @@ export function DataSection({
   const [importing, setImporting] = useState(false);
   const [zipJob, setZipJob] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // Issue #12: a backup chosen to restore, once confirmed, and the restore under way.
+  const [replacing, setReplacing] = useState<BackupFile | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   // E10-5: follow the zip; when it's ready, offer it.
   const zip = useJob<ZipResult>(zipJob, 0, (job: JobView<ZipResult>) => {
@@ -113,25 +130,47 @@ export function DataSection({
   });
   const zipping = starting || (zip !== null && zip.status !== "DONE" && zip.status !== "FAILED");
 
-  // E10-6: read the file, say what it replaces, and only then import.
+  // E10-6: read the file, say what it replaces, and only then import. A file too
+  // big for a request body goes to Blob storage first (A9), and is read from there.
   const chooseFile = async (file: File | undefined) => {
     if (fileInput.current) fileInput.current.value = "";
     if (!file) return;
-    if (file.size > IMPORT_MAX_BYTES) return toast(IMPORT_TOO_BIG);
     setImporting(true);
-    const result = await send(file, true);
+    let source: ImportSource = file;
+    if (file.size > IMPORT_MAX_BYTES) {
+      try {
+        const pathname = stagedImportPath(crypto.randomUUID());
+        await upload(pathname, file, { access: "private", handleUploadUrl: "/api/import/upload", contentType: "application/json" });
+        source = pathname;
+      } catch {
+        setImporting(false);
+        return toast("That file couldn't be uploaded. Try again.");
+      }
+    }
+    const result = await send(source, true);
     setImporting(false);
     if (!result.ok) return toast(result.error);
-    setPreview({ file, ...(result.data as Omit<Preview, "file">) });
+    setPreview({ source, ...(result.data as Omit<Preview, "source">) });
   };
 
-  const runImport = async (file: File) => {
+  const runImport = async (source: ImportSource) => {
     setImporting(true);
     toast("Backing up your data, then importing…");
-    const result = await send(file, false);
+    const result = await send(source, false);
     setImporting(false);
     if (!result.ok) return toast(result.error);
     toast(`Imported. Your previous data is backed up as ${String(result.data.backup)}.`);
+    router.refresh();
+  };
+
+  const restoreBackup = async (name: string) => {
+    setReplacing(null);
+    setRestoring(true);
+    toast("Backing up your data, then restoring…");
+    const result = await restoreFromBackup({ name });
+    setRestoring(false);
+    if (!result.ok) return toast(result.error);
+    toast(`Restored. Your previous data is backed up as ${result.data.backup}.`);
     router.refresh();
   };
 
@@ -301,7 +340,7 @@ export function DataSection({
             label="Nightly backups"
             description={
               nightly
-                ? `Kept for ${backups.retentionDays} days in ${backups.dir}. ${
+                ? `Kept for ${backups.retentionDays} days in ${backups.where}. ${
                     backups.lastRun ? `Last one ran ${backups.lastRun}.` : "The first one runs tonight at 03:00."
                   }`
                 : "Off. You'll only have what you export yourself."
@@ -315,8 +354,62 @@ export function DataSection({
             </p>
           )}
         </div>
+        <DataRow
+          title="Backups"
+          description={`Kept for ${backups.retentionDays} days in ${backups.where}. Download one, or restore it in place of your current data.`}
+          action={null}
+        >
+          {backupFiles.length === 0 ? (
+            <p className="text-meta text-muted">No backups yet.</p>
+          ) : (
+            <ul aria-label="Backups" className="flex flex-col divide-y divide-line">
+              {backupFiles.map((file) => (
+                <li key={file.name} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                  <div className="flex min-w-0 flex-col">
+                    <span className="text-control">{whenWritten(file.modified, timeZone)}</span>
+                    <span className="break-all font-mono text-meta text-muted">{file.name}</span>
+                  </div>
+                  <div className="flex flex-none gap-1">
+                    <a
+                      href={`/api/backups/${file.name}`}
+                      download
+                      aria-label={`Download ${file.name}`}
+                      className={buttonClassName("text", "sm")}
+                    >
+                      Download
+                    </a>
+                    <Button
+                      variant="text"
+                      size="sm"
+                      aria-label={`Restore ${file.name}`}
+                      aria-disabled={restoring || undefined}
+                      onClick={() => !restoring && setReplacing(file)}
+                    >
+                      {restoring ? "Restoring…" : "Restore…"}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DataRow>
       </Card>
       <DangerZone />
+      {replacing && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setReplacing(null)}
+          title="Restore this backup?"
+          description={
+            <>
+              Your data is replaced by this backup, from {whenWritten(replacing.modified, timeZone, { dateOnly: true })}. Your current data is
+              backed up first.
+            </>
+          }
+          confirmLabel="Restore and replace"
+          onConfirm={() => void restoreBackup(replacing.name)}
+        />
+      )}
       {preview && (
         <ConfirmDialog
           open
@@ -330,11 +423,19 @@ export function DataSection({
             </>
           }
           confirmLabel="Import and replace"
-          onConfirm={() => void runImport(preview.file)}
+          onConfirm={() => void runImport(preview.source)}
         />
       )}
     </>
   );
+}
+
+/** When a backup was written, in the Owner's time zone: "28 Sep 2026, 03:00", or the date alone. */
+function whenWritten(iso: string, timeZone: string, { dateOnly = false }: { dateOnly?: boolean } = {}): string {
+  const date = new Date(iso);
+  return dateOnly
+    ? date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone })
+    : date.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone });
 }
 
 /** One row of the data card: what it does on the left, its control on the right. */

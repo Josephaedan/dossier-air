@@ -13,6 +13,11 @@ describe("contentSecurityPolicy (E11-5)", () => {
     expect(policy).not.toContain("upgrade-insecure-requests");
   });
 
+  it("lets the browser send an import's upload to Vercel Blob, and nowhere else", () => {
+    const connect = contentSecurityPolicy("abc").split("; ").find((directive) => directive.startsWith("connect-src"));
+    expect(connect).toBe("connect-src 'self' https://vercel.com/api/blob https://vercel.com/api/blob/");
+  });
+
   it("allows eval in development, and upgrades requests over HTTPS", () => {
     expect(contentSecurityPolicy("abc", { dev: true })).toContain("'strict-dynamic' 'unsafe-eval'");
     expect(contentSecurityPolicy("abc", { https: true })).toMatch(/; upgrade-insecure-requests$/);

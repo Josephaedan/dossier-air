@@ -1,10 +1,7 @@
-import { mkdir, mkdtemp, readdir, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { saveSettings } from "@/lib/settings-data";
+import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { sweepFinishedJobs } from "./retention";
@@ -15,8 +12,6 @@ vi.mock("@/lib/prisma", async () => {
   db.client = createTestClient();
   return { prisma: db.client };
 });
-const dataDir = vi.hoisted(() => ({ path: "" }));
-vi.mock("@/lib/env", () => ({ env: { get DOSSIER_DATA_DIR() { return dataDir.path; }, DOSSIER_SECRET: "s".repeat(32) } }));
 
 const prisma = () => db.client!;
 const now = new Date("2026-10-18T12:00:00Z");
@@ -24,7 +19,7 @@ const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 60 * 60 * 1
 const left = async () => (await prisma().job.findMany({ select: { id: true }, orderBy: { id: "asc" } })).map((job) => job.id);
 
 beforeEach(async () => {
-  dataDir.path = await mkdtemp(path.join(tmpdir(), "dossier-sweep-"));
+  testBlobStore.clear();
   await resetDatabase(prisma());
   await prisma().job.createMany({
     data: [
@@ -62,13 +57,33 @@ describe("sweepFinishedJobs", () => {
   });
 
   it("removes zips nobody downloaded", async () => {
-    const downloads = path.join(dataDir.path, "downloads");
-    await mkdir(downloads, { recursive: true });
-    await writeFile(path.join(downloads, "old.zip"), "zip");
-    await writeFile(path.join(downloads, "new.zip"), "zip");
-    await utimes(path.join(downloads, "old.zip"), hoursAgo(2), hoursAgo(2));
-    await utimes(path.join(downloads, "new.zip"), now, now);
+    await testBlobStore.put("downloads/old.zip", "zip", { contentType: "application/zip" });
+    await testBlobStore.put("downloads/new.zip", "zip", { contentType: "application/zip" });
+    testBlobStore.setUploadedAt("downloads/old.zip", hoursAgo(2));
+    testBlobStore.setUploadedAt("downloads/new.zip", now);
     await sweepFinishedJobs(now);
-    expect(await readdir(downloads)).toEqual(["new.zip"]);
+    expect(testBlobStore.pathnames("downloads/")).toEqual(["downloads/new.zip"]);
+  });
+
+  it("removes imports staged more than a day ago, whether or not nightly backups are on (A9)", async () => {
+    for (const nightlyBackup of [true, false]) {
+      await saveSettings({ nightlyBackup });
+      await testBlobStore.put("imports/stale.json", "{}", { contentType: "application/json" });
+      await testBlobStore.put("imports/fresh.json", "{}", { contentType: "application/json" });
+      testBlobStore.setUploadedAt("imports/stale.json", hoursAgo(25));
+      testBlobStore.setUploadedAt("imports/fresh.json", hoursAgo(2));
+      await sweepFinishedJobs(now);
+      expect(testBlobStore.pathnames("imports/")).toEqual(["imports/fresh.json"]);
+      await testBlobStore.deleteAll("imports/");
+    }
+  });
+
+  it("removes stale imports even when writing a backup fails (they're not the backup's business)", async () => {
+    await saveSettings({ nightlyBackup: true });
+    await testBlobStore.put("imports/stale.json", "{}", { contentType: "application/json" });
+    testBlobStore.setUploadedAt("imports/stale.json", hoursAgo(25));
+    testBlobStore.failNextWrite(new Error("The Blob store is full."));
+    await sweepFinishedJobs(now);
+    expect(testBlobStore.pathnames("imports/")).toEqual([]);
   });
 });

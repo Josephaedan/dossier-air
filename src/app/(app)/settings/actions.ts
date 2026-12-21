@@ -14,7 +14,8 @@ import { listModelsFor, saveKeyFor, saveProviderFor, testConnectionFor } from "@
 import { AI_TIMEOUT_LIMITS, type KeyState } from "@/lib/ai/provider-options";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
 import { employersFromText } from "@/lib/job-search/employers";
-import { deleteAllBackups } from "@/lib/backups";
+import { deleteAllBackups, restoreBackup } from "@/lib/backups";
+import { deleteAllStagedImports } from "@/lib/staged-imports";
 import { env } from "@/lib/env";
 import { JobSearchError, testSource } from "@/lib/job-search";
 import { credentialsFor, jobSearchView, loadJobSearchConfig, portalSetup, requestContext, savePortals } from "@/lib/job-search/config";
@@ -517,6 +518,19 @@ export const startZippingPdfs = action(z.object({}), async () => {
 });
 
 /**
+ * "Restore" on a backup (issue #12): what Import does, but from a backup in
+ * Blob storage. The current data is backed up first, as an import backs it up.
+ */
+export const restoreFromBackup = action(z.object({ name: z.string() }), async ({ name }) => {
+  // Work in progress would write into data that's about to be replaced.
+  const unfinished = await prisma.job.findMany({ where: { status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } }, select: { id: true } });
+  for (const job of unfinished) await cancelJob(job.id);
+  const { backup } = await restoreBackup(name);
+  revalidatePath("/", "layout");
+  return { backup };
+});
+
+/**
  * "Delete for good" (E10-8, SET-11): removes the profile, every application
  * with its documents, custom themes, settings, background jobs and the
  * backup and download files, then puts back what a new install has. The
@@ -574,7 +588,7 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
   await seedBuiltIns(prisma);
   await firstProfileId();
   await loadInstalledPortals();
-  await Promise.all([deleteAllBackups(), deleteAllDownloads()]);
+  await Promise.all([deleteAllBackups(), deleteAllDownloads(), deleteAllStagedImports()]);
 
   revalidatePath("/", "layout");
   redirect("/");
