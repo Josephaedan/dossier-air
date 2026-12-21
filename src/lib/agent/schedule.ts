@@ -11,7 +11,7 @@ import { lastKnownTimeZone } from "@/lib/time-zone";
 
 import { AGENT_JOB_KEY, agentScanJob } from "./jobs";
 import { agentSlots } from "./run";
-import { nextSourceBudgetAt, runLimitProblem } from "./runs";
+import { isOpenRun, nextSourceBudgetAt, runLimitProblem } from "./runs";
 
 // The job agent's daily run (E16-4). The schedule endpoint calls it every
 // 15 minutes or so (ADR-0003): it starts the day's run once the chosen hour
@@ -59,6 +59,9 @@ export function nextAgentRun(now: Date, hour: number, timeZone: string, runs: re
 export async function startDueRun(now = new Date()): Promise<string | null> {
   const settings = await loadSettings();
   if (!settings.agentEnabled) return null;
+  // A run begun and not finished takes its next step at once, whatever the hour (#11).
+  const open = settings.agentRuns.find(isOpenRun);
+  if (open) return (await findUnfinishedJobs(AGENT_JOB_KEY)).length > 0 ? null : startJob(agentScanJob, { manual: open.manual }, { key: AGENT_JOB_KEY });
   if (!scheduledRunDue(now, settings.agentHour, await lastKnownTimeZone(), settings.agentRuns)) return null;
   const slots = await agentSlots();
   if (slots.length === 0 || runLimitProblem(settings.agentRuns, now, { manual: false, slots })) return null;

@@ -11,12 +11,12 @@ import { lastKnownTimeZone } from "@/lib/time-zone";
 import { breakdownOf, isOlderScore } from "@/lib/fit";
 import { fitEstimateOf, type FitEstimate } from "@/lib/fit-estimate";
 import { byBestFit, COVERS_LABELS, passes, type Covers, type Coverage } from "@/lib/posting-coverage";
-import { agentCoversOf, type AgentSearchRun } from "@/lib/settings";
+import { agentCoversOf, type AgentRun, type AgentSearchRun } from "@/lib/settings";
 
 import { candidateCoverage, SKIP_WORDS, stringsOf, type SkipReason } from "./candidates";
 import { AGENT_JOB_KEY } from "./jobs";
 import { agentPlan, agentPortals, agentSetupProblem, planSlots } from "./run";
-import { interruptedRunMessage, nextSourceBudgetAt, sourceRequestsInPastDay } from "./runs";
+import { interruptedRunMessage, isResumable, isUnfinished, nextSourceBudgetAt, sourceRequestsInPastDay } from "./runs";
 import { nextAgentRun } from "./schedule";
 import { listAgentSearches } from "./searches";
 import type { SavedAgentSearch } from "./search";
@@ -152,8 +152,10 @@ export async function loadAgentView(now = new Date()): Promise<AgentView> {
   // This is read-only: taking the scan lock on render can reject the very job
   // a Run now action has just started. The next scan persists reconciliation
   // while owning execution. A queued/live job keeps its pending outcome.
-  if (!runJobs.length && settings.agentRuns.some((run) => run.message === null) && !await isAgentScanRunning()) {
-    for (const run of settings.agentRuns) if (run.message === null) run.message = interruptedRunMessage(run);
+  // A run between two steps, resumable, is not interrupted: the next call takes its next step (#11).
+  const interrupted = (run: AgentRun) => isUnfinished(run) && !isResumable(run, now);
+  if (!runJobs.length && settings.agentRuns.some(interrupted) && !await isAgentScanRunning()) {
+    for (const run of settings.agentRuns) if (interrupted(run)) run.message = interruptedRunMessage(run);
   }
   const draftJob = new Map(draftJobs.map((job) => [job.key?.replace(/^agent-candidate:/, ""), job.id]));
   const estimates = await candidateEstimates([...candidates, ...scored]);

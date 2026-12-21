@@ -1,6 +1,6 @@
 import "server-only";
 
-import { credentialsFor, enabledPortals, loadJobSearchConfig, requestContext } from "./config";
+import { credentialsFor, enabledPortals, loadJobSearchConfig, requestContext, type JobSearchConfig } from "./config";
 import { loadSettings } from "@/lib/settings-data";
 
 import { excludedEmployer } from "./employers";
@@ -18,9 +18,9 @@ import { isJobSource, type FoundPosting, type JobSource, type SearchPage, type S
  */
 export async function askSource(
   query: SearchQuery,
-  { source, next = null }: { source?: JobSource; next?: string | null } = {},
+  { source, next = null, config: given }: { source?: JobSource; next?: string | null; config?: JobSearchConfig } = {},
 ): Promise<({ ok: true; source: JobSource } & SearchPage) | SearchProblem> {
-  const config = await loadJobSearchConfig();
+  const config = given ?? (await loadJobSearchConfig());
   const from = source ?? enabledPortals(config)[0];
   if (!from) return { ok: false, problem: "off", message: "Switch on a portal in Settings → Job search first." };
   if (!query.country) return { ok: false, problem: "no-country", message: "Choose a country to search in." };

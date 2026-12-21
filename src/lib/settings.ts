@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 import { AiProvider, Creativity, DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
+import type { JobSearchSnapshot } from "@/lib/job-search/config";
 import { EMPLOYERS_MOST } from "@/lib/job-search/employers";
 import { JOB_SOURCES, JSEARCH_HOSTS } from "@/lib/job-search/search";
 import { setupGuideSchema } from "@/lib/setup-guide";
 import { SCORERS } from "@/lib/scoring/scorers";
 import { startupsRefreshSchema } from "@/lib/startups/types";
-import { AGENT_MAX_SLOTS_PER_RUN } from "@/lib/agent/limits";
+import { AGENT_MAX_SLOTS_PER_RUN, MAX_AGENT_SEARCHES } from "@/lib/agent/limits";
 import { guidanceSettingSchema } from "@/lib/ai/guidance";
 import { AI_TIMEOUT_LIMITS } from "@/lib/ai/provider-options";
 import { COVERS, coversFromScore, type Covers } from "@/lib/posting-coverage";
@@ -126,6 +127,37 @@ const agentRunSchema = z.object({
   /** Each slot's portal (E22-8); a slot from before counts against every portal. */
   sourceRequestPortals: z.array(z.string()).max(AGENT_MAX_SLOTS_PER_RUN).optional(),
   searches: z.array(agentSearchRunSchema).optional(),
+  /**
+   * The searches the run was admitted with, in order, and the portals each asks (#11). Its steps
+   * follow this plan, so a run resumed by a later schedule call asks what it reserved. A run
+   * without a plan predates resumable runs and is never resumed.
+   */
+  plan: z.array(z.object({ searchId: z.string(), portals: z.array(z.string()).max(AGENT_MAX_SLOTS_PER_RUN) })).max(MAX_AGENT_SEARCHES).optional(),
+  /** The posting search of a search step begun but not finished, and the portals of it that have answered, so a resumed step asks only the rest (#11). */
+  pendingSearch: z.object({ id: z.string(), answered: z.array(z.string()) }).optional(),
+  /** The job search as it was when the run started (#11): every step searches with it. Its keys stay encrypted, and agentRuns is never exported. */
+  search: z.custom<JobSearchSnapshot>((value) => typeof value === "object" && value !== null).optional(),
+  /** The candidates whose drafts this run has started, so a resumed finish doesn't start them again (#11). */
+  drafts: z.array(z.string()).optional(),
+  /** The scoring steps' progress (#11): how far down the ordered postings it has got, and what it has kept. */
+  scoring: z
+    .object({
+      /** Postings of the ordered list already dealt with: scored, kept, skipped, or left for their levels. */
+      cursor: z.number().int().min(0),
+      /** Postings evaluated, scored by the AI or kept from before. */
+      scored: z.number().int().min(0),
+      /** Postings that scored that passed the cut-off. */
+      queued: z.number().int().min(0),
+      /** Postings that needed the AI, counted against agentMaxScores. */
+      spent: z.number().int().min(0),
+      /** Candidates kept by this run, for the drafts. */
+      kept: z.array(z.string()),
+      /** Per search, the postings that were new to the agent when scoring began. */
+      freshKeys: z.array(z.array(z.string())),
+      problem: z.string().nullable(),
+      blocked: z.object({ name: z.string(), message: z.string() }).nullable(),
+    })
+    .optional(),
 });
 export type AgentRun = z.infer<typeof agentRunSchema>;
 /** How many runs are kept: more than a day's worth, for the limit and the screen. */

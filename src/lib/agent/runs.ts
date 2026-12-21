@@ -6,6 +6,7 @@ import { formatDateTime } from "@/lib/dates";
 import { sourceInfo } from "@/lib/job-search/sources";
 import { AGENT_MAX_SLOTS_PER_RUN, AGENT_MAX_SOURCE_REQUESTS_PER_DAY } from "./limits";
 import { AGENT_RUNS_KEPT, settingsFromRows, type AgentRun, type AgentSearchRun } from "@/lib/settings";
+import type { JobSearchSnapshot } from "@/lib/job-search/config";
 
 /** Serializes the run ledger's writes (public PR 61). */
 const RUNS_LOCK = 621746002;
@@ -71,20 +72,36 @@ export function nextSourceBudgetAt(runs: readonly AgentRun[], now: Date, slots: 
   return free;
 }
 
-/** Call only while owning the session scan lock: null messages can otherwise
- * belong to a live scan. Retain all reservations after a crash, even unused
- * ones, because source dispatch and database writes cannot be one transaction.
+/** A run begun and not finished for this long is stopped for good: a day's resumes must fit inside it (#11). */
+export const STALE_RUN_MS = 2 * DAY_MS;
+
+/** A run that has no message yet: still under way, or interrupted and not yet closed. */
+export const isUnfinished = (run: AgentRun) => run.message === null;
+
+/**
+ * A run that its next step can take up (#11): unfinished, with the plan and the job search it
+ * started with. The scan resumes it, and Run now and the schedule call go on with it.
  */
-export async function reconcileInterruptedRuns(): Promise<void> {
+export const isOpenRun = (run: AgentRun) => run.message === null && run.plan !== undefined && run.search !== undefined;
+
+/** An open run that began within STALE_RUN_MS of `now`: the rest of it can still be taken up. */
+export const isResumable = (run: AgentRun, now: Date) => isOpenRun(run) && Date.parse(run.at) + STALE_RUN_MS > now.getTime();
+
+/**
+ * Call only while owning the session scan lock: null messages can otherwise
+ * belong to a live scan. A run that can resume (an open run, begun within
+ * STALE_RUN_MS) is left to its next step (#11). Any other run that never
+ * finished is stamped interrupted. Reservations are kept either way, even
+ * unused ones, because source dispatch and database writes cannot be one transaction.
+ */
+export async function reconcileInterruptedRuns(now = new Date()): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, RUNS_LOCK);
     const runs = settingsFromRows(await tx.setting.findMany({ where: { key: "agentRuns" } })).agentRuns;
-    if (!runs.some((run) => run.message === null)) return;
-    for (const run of runs) {
-      if (run.message !== null) continue;
-      run.message = interruptedRunMessage(run);
-    }
-    await tx.setting.update({ where: { key: "agentRuns" }, data: { value: JSON.stringify(runs) } });
+    const interrupted = (run: AgentRun) => isUnfinished(run) && !isResumable(run, now);
+    if (!runs.some(interrupted)) return;
+    const next = runs.map((run) => (interrupted(run) ? finished({ ...run, message: interruptedRunMessage(run) }) : run));
+    await tx.setting.update({ where: { key: "agentRuns" }, data: { value: JSON.stringify(next) } });
   });
 }
 
@@ -107,7 +124,14 @@ export function runLimitProblem(runs: readonly AgentRun[], now: Date, { manual, 
  * Dispatch advances each slot to the actual attempt time. The scheduler
  * wakes at expiry so a daily run doesn't drift by a tick per day.
  */
-export async function reserveRun(now: Date, manual: boolean, slots: readonly string[], timeZone = "UTC"): Promise<AgentRun | string> {
+export async function reserveRun(
+  now: Date,
+  manual: boolean,
+  slots: readonly string[],
+  timeZone = "UTC",
+  plan?: AgentRun["plan"],
+  search?: JobSearchSnapshot,
+): Promise<AgentRun | string> {
   if (slots.length < 1 || slots.length > AGENT_MAX_SLOTS_PER_RUN || [...perPortal(slots).values()].some((count) => count > AGENT_MAX_SOURCE_REQUESTS_PER_DAY)) {
     throw new Error("Invalid Agent source reservation");
   }
@@ -124,6 +148,8 @@ export async function reserveRun(now: Date, manual: boolean, slots: readonly str
       sourceRequestAts: Array(slots.length).fill(now.toISOString()),
       sourceRequestPortals: [...slots],
       searches: [],
+      ...(plan ? { plan } : {}),
+      ...(search ? { search } : {}),
     };
     const value = JSON.stringify([run, ...runs].slice(0, AGENT_RUNS_KEPT));
     await tx.setting.upsert({ where: { key: "agentRuns" }, create: { key: "agentRuns", value }, update: { value } });
@@ -145,12 +171,33 @@ export async function recordSourceRequest(run: AgentRun, index: number, now: Dat
   });
 }
 
+/** A run's record once it has ended: the fields that let it resume are dropped, so it reads as it always did (#11). */
+function finished(run: AgentRun): AgentRun {
+  const rest: AgentRun = { ...run };
+  delete rest.plan;
+  delete rest.search;
+  delete rest.pendingSearch;
+  delete rest.scoring;
+  delete rest.drafts;
+  return rest;
+}
+
 /** Update under the same lock as admission so concurrent writers can't lose slots. */
 export async function recordRunEnd(run: AgentRun, message: string | null, searches?: AgentSearchRun[]): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, RUNS_LOCK);
     const runs = settingsFromRows(await tx.setting.findMany({ where: { key: "agentRuns" } })).agentRuns;
-    const value = JSON.stringify(runs.map((entry) => entry.at === run.at ? { ...entry, message, ...(searches ? { searches } : {}) } : entry));
+    const value = JSON.stringify(runs.map((entry) => entry.at === run.at ? { ...finished(entry), message, ...(searches ? { searches } : {}) } : entry));
+    await tx.setting.upsert({ where: { key: "agentRuns" }, create: { key: "agentRuns", value }, update: { value } });
+  });
+}
+
+/** Changes one run's entry under the ledger's lock: how a step records its progress (#11). */
+export async function updateRun(at: string, change: (run: AgentRun) => AgentRun): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockForTransaction(tx, RUNS_LOCK);
+    const runs = settingsFromRows(await tx.setting.findMany({ where: { key: "agentRuns" } })).agentRuns;
+    const value = JSON.stringify(runs.map((entry) => (entry.at === at ? change(entry) : entry)));
     await tx.setting.upsert({ where: { key: "agentRuns" }, create: { key: "agentRuns", value }, update: { value } });
   });
 }

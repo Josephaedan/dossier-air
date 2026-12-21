@@ -65,17 +65,24 @@ vi.mock("@/lib/job-search", () => ({
     return { postings: fake.postings.map((posting) => (fake.extra.length > 0 ? { ...posting, source } : posting)), next: "page-2" };
   }),
 }));
-vi.mock("@/lib/job-search/config", () => ({
-  loadJobSearchConfig: vi.fn(async () => ({
+vi.mock("@/lib/job-search/config", () => {
+  // The portals on now; a run takes this snapshot once, when it starts (#11).
+  const portalIds = () => [...(fake.source ? [fake.source] : []), ...fake.extra];
+  const configOf = (ids: string[]) => ({
     saved: true,
     freehire: { url: "https://freehire.me" },
-    portals: [...(fake.source ? [fake.source] : []), ...fake.extra].map((id) => ({ id, on: true, fields: {}, keys: {}, acceptedAt: null })),
-  })),
-  enabledPortals: (config: { portals: { id: string; on: boolean }[] }) => config.portals.filter((portal) => portal.on).map((portal) => portal.id),
-  agentPortal: (config: { portals: { id: string; on: boolean }[] }) => config.portals.find((portal) => portal.on)?.id ?? null,
-  credentialsFor: () => ({ key: "jsearch-key", host: "openwebninja" }),
-  requestContext: () => ({}),
-}));
+    portals: ids.map((id) => ({ id, on: true, fields: {}, keys: {}, acceptedAt: null })),
+  });
+  return {
+    snapshotJobSearch: vi.fn(async () => ({ portals: portalIds() })),
+    configOf: (snapshot: { portals: string[] }) => configOf(snapshot.portals),
+    loadJobSearchConfig: vi.fn(async () => configOf(portalIds())),
+    enabledPortals: (config: { portals: { id: string; on: boolean }[] }) => config.portals.filter((portal) => portal.on).map((portal) => portal.id),
+    agentPortal: (config: { portals: { id: string; on: boolean }[] }) => config.portals.find((portal) => portal.on)?.id ?? null,
+    credentialsFor: () => ({ key: "jsearch-key", host: "openwebninja" }),
+    requestContext: () => ({}),
+  };
+});
 vi.mock("@/lib/ai/config", () => ({ isAiConfigured: async () => fake.ai }));
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),

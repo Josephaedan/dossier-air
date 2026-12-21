@@ -21,7 +21,7 @@ import { coversLine, fitWords, withoutPoints } from "@/lib/posting-coverage";
 import { approveAgentDraft, dismissAgentCandidate, prepareAgentDraft, restoreAgentCandidate, runAgentNow } from "./actions";
 import { AGENT_TABS, type AgentTab } from "./tabs";
 
-type ScanResult = { message: string };
+type ScanResult = { message: string; more: boolean };
 
 /** The tabs (E32-5, PL3): drafts waiting, what it scored that passes the cut-off, and what it left out, with why. */
 const TAB_LABELS: Record<AgentTab, string> = { drafts: "Drafts to review", finds: "Best finds", skipped: "Skipped" };
@@ -47,19 +47,24 @@ export function AgentScreen({ view, tab = "drafts" }: { view: AgentView; tab?: A
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  // One step of a run per request (#11): a step that isn't the run's last is followed by the next, from this page.
+  const takeStep = () =>
+    startTransition(async () => {
+      const result = toastResult(await runAgentNow({}));
+      if (result.ok) setRunJobId(result.data.jobId);
+      else setRunJobId(null);
+    });
+
   const run = useJob<ScanResult>(runJobId, 0, (job) => {
     if (job.status !== "DONE" && job.status !== "FAILED") return;
+    if (job.status === "DONE" && job.result?.more) return takeStep();
     setRunJobId(null);
     toast(job.status === "DONE" ? (job.result?.message ?? "The run is done.") : (job.error ?? "The run didn't finish."));
     router.refresh();
   });
   const running = Boolean(runJobId) && (!run || run.status === "QUEUED" || run.status === "RUNNING");
 
-  const runNow = () =>
-    startTransition(async () => {
-      const result = toastResult(await runAgentNow({}));
-      if (result.ok) setRunJobId(result.data.jobId);
-    });
+  const runNow = takeStep;
 
   const hide = (id: string, gone: boolean) =>
     setHidden((current) => {

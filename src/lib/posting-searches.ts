@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { daysBetween, formatDay, formatTime } from "@/lib/dates";
-import { enabledPortals, loadJobSearchConfig } from "@/lib/job-search/config";
+import { enabledPortals, loadJobSearchConfig, type JobSearchConfig } from "@/lib/job-search/config";
 import { countryName } from "@/lib/job-search/countries";
 import { excludedEmployer } from "@/lib/job-search/employers";
 import { askSource } from "@/lib/job-search/find";
@@ -58,7 +58,7 @@ const firstPortal = (search: { source: string | null; portals: Prisma.JsonValue 
 export async function runPortals(
   searchId: string,
   which: readonly string[],
-  { more = false, signal, onChange }: { more?: boolean; signal?: AbortSignal; onChange?: (portals: SearchPortal[]) => Promise<void> | void } = {},
+  { more = false, signal, onChange, config }: { more?: boolean; signal?: AbortSignal; onChange?: (portals: SearchPortal[]) => Promise<void> | void; config?: JobSearchConfig } = {},
 ): Promise<number> {
   const search = await prisma.postingSearch.findUnique({ where: { id: searchId } });
   if (!search) return 0;
@@ -89,7 +89,7 @@ export async function runPortals(
       await change(id, { status: "searching", message: null, problem: undefined });
       let answer: Awaited<ReturnType<typeof askSource>>;
       try {
-        answer = await askSource(query, { source: id as JobSource, next });
+        answer = await askSource(query, { source: id as JobSource, next, config });
       } catch (error) {
         // Anything unexpected fails this portal only, said plainly; the details go to the log.
         if (signal?.aborted) throw error;
