@@ -7,6 +7,7 @@ import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 import { publicFieldsSchema } from "@/lib/public-resume/fields";
 import { renderLatestResume } from "@/lib/public-resume/latest";
+import { publicProfileId } from "@/lib/public-resume/profile";
 import { MAX_PUBLIC_ORIGINS, normalizeOrigin } from "@/lib/public-resume/origins";
 import { changePublicResume } from "@/lib/public-resume/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
@@ -22,7 +23,17 @@ async function view() {
   return { on: settings.publicResume, renderedAt: settings.latestResumeRenderedAt };
 }
 
-const COULDNT_RENDER = "Saved, but the Latest resume couldn't render. Visitors get it rendered again on their next request; or press Render again.";
+/** Runs a render, turning a failure into a message for the Owner; what went wrong is logged. */
+async function rendering(work: Promise<unknown>, message: string): Promise<void> {
+  try {
+    await work;
+  } catch (error) {
+    logServerError("Rendering the Latest resume", error);
+    throw new ActionError(message);
+  }
+}
+
+const COULDNT_RENDER = "Saved, but the Latest resume couldn't render. Press Render again to try again.";
 
 /** Saves a change to the Public resume's settings; the Latest resume is rendered again when what it's made from changes. */
 export const savePublicResume = action(
@@ -36,25 +47,17 @@ export const savePublicResume = action(
   async (change) => {
     if (change.profileId && !(await prisma.profile.findUnique({ where: { id: change.profileId }, select: { id: true } }))) throw new ActionError("That profile no longer exists.");
     if (change.themeId && !(await loadTheme(change.themeId))) throw new ActionError("That theme no longer exists.");
-    try {
-      await changePublicResume({ ...change, budgetUsd: change.budgetUsd === undefined ? undefined : Math.round(change.budgetUsd * 100) / 100 });
-    } catch (error) {
-      logServerError("Rendering the Latest resume", error);
-      throw new ActionError(COULDNT_RENDER);
-    }
+    await rendering(changePublicResume({ ...change, budgetUsd: change.budgetUsd === undefined ? undefined : Math.round(change.budgetUsd * 100) / 100 }), COULDNT_RENDER);
     return view();
   },
 );
 
 /** "Render again": makes the Latest resume afresh, for the Owner who wants to see it or whose last render failed. */
 export const renderLatestResumeNow = action(z.object({}), async (_input, { toast }) => {
-  if (!(await loadSettings()).publicResume) throw new ActionError("Turn the Public resume on first.");
-  try {
-    await renderLatestResume();
-  } catch (error) {
-    logServerError("Rendering the Latest resume", error);
-    throw new ActionError("The Latest resume couldn't render. Try again in a moment.");
-  }
+  const settings = await loadSettings();
+  if (!settings.publicResume) throw new ActionError("Turn the Public resume on first.");
+  if (!(await publicProfileId(settings))) throw new ActionError("Choose a Public profile first.");
+  await rendering(renderLatestResume(), "The Latest resume couldn't render. Try again in a moment.");
   toast("The Latest resume is rendered again.");
   return view();
 });

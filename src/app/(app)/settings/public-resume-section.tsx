@@ -20,6 +20,8 @@ export type PublicResumeView = {
   on: boolean;
   /** The Public profile, as an id: the first profile when none is chosen. */
   profileId: string;
+  /** The Public profile was deleted: Visitors get nothing until another is chosen, and `profileId` is empty. */
+  profileMissing: boolean;
   profiles: { id: string; name: string }[];
   fields: PublicFields;
   themeId: string;
@@ -103,12 +105,18 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
       {view.on && (
         <>
           <Card className="flex flex-col gap-5">
+            {view.profileMissing && (
+              <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
+                The profile you chose was deleted. Visitors get nothing until you choose another.
+              </p>
+            )}
             <Select
               label="Public profile"
               hint="The one profile Visitors' resumes are made from. Your other profiles stay private."
               value={view.profileId}
-              onChange={(event) => void save({ profileId: event.target.value }, { profileId: event.target.value })}
+              onChange={(event) => event.target.value && void save({ profileId: event.target.value }, { profileId: event.target.value, profileMissing: false })}
             >
+              {view.profileMissing && <option value="">Choose a profile…</option>}
               {view.profiles.map((profile) => (
                 <option key={profile.id} value={profile.id}>
                   {profile.name}
@@ -223,8 +231,8 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
               </Button>
             </div>
             <p className="text-meta text-muted">
-              It&apos;s rendered when you turn this on and whenever you change the Public profile, the Public fields or the Visitor theme. After you edit the profile itself,
-              press Render again.
+              It&apos;s rendered when you turn this on, when you change the Public profile, the Public fields or the Visitor theme, and a few seconds after you edit the profile
+              itself. Render again only if it looks out of date.
             </p>
           </Card>
         </>

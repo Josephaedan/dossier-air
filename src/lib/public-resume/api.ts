@@ -8,6 +8,8 @@ import { messages } from "@/lib/messages";
 import { requestHost } from "@/lib/route";
 import { loadSettings } from "@/lib/settings-data";
 
+import { publicProfileId } from "./profile";
+
 // The Public resume's addresses (ADR-0009) are called by Visitors' browsers,
 // from the Owner's own sites. Every one is made with publicApi(): while the
 // Public resume is off it answers 404 as if it didn't exist, and it answers a
@@ -15,6 +17,8 @@ import { loadSettings } from "@/lib/settings-data";
 
 /** The methods the public addresses take. */
 const ALLOWED_METHODS = "GET, OPTIONS";
+/** The request headers a browser may send them with. */
+const ALLOWED_HEADERS = "Content-Type";
 
 type PublicHandler = (request: Request) => Promise<Response>;
 
@@ -37,7 +41,8 @@ function allowed(request: Request, origin: string | null, allowedOrigins: readon
 export function publicApi(handler: PublicHandler): (request: Request, context?: unknown) => Promise<Response> {
   return async (request) => {
     const settings = await loadSettings();
-    if (!settings.publicResume) return new Response(null, { status: 404 });
+    // Off, or on with the Public profile deleted: nothing is given out, and never another profile's resume.
+    if (!settings.publicResume || !(await publicProfileId(settings))) return new Response(null, { status: 404 });
 
     const origin = request.headers.get("origin");
     if (!allowed(request, origin, settings.publicOrigins)) return NextResponse.json({ error: messages.siteNotAllowed }, { status: 403, headers: { vary: "Origin" } });
@@ -48,7 +53,8 @@ export function publicApi(handler: PublicHandler): (request: Request, context?: 
         status: 204,
         headers: {
           "access-control-allow-methods": ALLOWED_METHODS,
-          "access-control-allow-headers": request.headers.get("access-control-request-headers") ?? "content-type",
+          // Only what the addresses read, whatever the page asks to send.
+          "access-control-allow-headers": ALLOWED_HEADERS,
           "access-control-max-age": "86400",
         },
       });

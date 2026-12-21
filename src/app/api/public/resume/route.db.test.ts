@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadPublicResumeDocument } from "@/lib/public-resume/document";
 import { changePublicResume } from "@/lib/public-resume/settings";
@@ -7,6 +7,10 @@ import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { seedBuiltIns } from "../../../../../prisma/seed/built-ins";
+
+import { renderPdf } from "@/lib/pdf/render";
+import { cancelJob } from "@/lib/jobs/runner";
+import { latestResumeTiming } from "@/lib/public-resume/render-job";
 
 import { GET, OPTIONS } from "./route";
 
@@ -34,6 +38,9 @@ const get = (headers?: Record<string, string>) => GET(request(headers), undefine
 const text = async (response: Response) => new TextDecoder().decode(new Uint8Array(await response.arrayBuffer()));
 
 beforeEach(async () => {
+  // A job queued for a Visitor waits, so a test sees it queued and not rendered.
+  latestResumeTiming.ms = 60_000;
+  vi.mocked(renderPdf).mockClear();
   testBlobStore.clear();
   await resetDatabase(prisma());
   await seedBuiltIns(prisma());
@@ -47,6 +54,9 @@ beforeEach(async () => {
       { key: "address", value: "12 Canal Street" },
     ],
   });
+});
+afterEach(async () => {
+  for (const { id } of await prisma().job.findMany({ select: { id: true } })) await cancelJob(id);
 });
 afterAll(() => prisma().$disconnect());
 
@@ -101,9 +111,25 @@ describe("GET /api/public/resume: Public fields and re-rendering", () => {
     expect(await text(await get())).toMatch(/^%PDF classic /);
   });
 
-  it("renders it on the spot when it's on but nothing is stored", async () => {
+  it("says it's being prepared, and never renders for a Visitor, when it's on but nothing is stored", async () => {
     await saveSettings({ publicResume: true });
-    expect(await text(await get())).toMatch(/^%PDF editorial /);
+    const responses = await Promise.all(Array.from({ length: 5 }, () => get()));
+    for (const response of responses) {
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("10");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toEqual({ error: expect.stringContaining("being prepared") });
+    }
+    // One render is queued, to run in the background, however many Visitors came.
+    expect(await prisma().job.count({ where: { type: "render-latest-resume" } })).toBe(1);
+    expect(renderPdf).not.toHaveBeenCalled();
+  });
+
+  it("answers as if it were off when the Public profile the Owner chose has been deleted, rather than serve another profile", async () => {
+    await changePublicResume({ on: true, profileId: "second" });
+    expect(await text(await get())).toContain("Design engineer");
+    await prisma().profile.delete({ where: { id: "second" } });
+    expect((await get()).status).toBe(404);
   });
 });
 
@@ -138,10 +164,12 @@ describe("GET /api/public/resume: allowed sites", () => {
 
   it("answers an allowed site's preflight and refuses any other's", async () => {
     const preflight = (origin: string) => OPTIONS(request({ origin, "access-control-request-method": "GET" }, "OPTIONS"), undefined as never);
-    const allowed = await preflight(ME);
+    // What the page asks to send doesn't widen it.
+    const allowed = await OPTIONS(request({ origin: ME, "access-control-request-method": "GET", "access-control-request-headers": "x-anything, authorization" }, "OPTIONS"), undefined as never);
     expect(allowed.status).toBe(204);
     expect(allowed.headers.get("access-control-allow-origin")).toBe(ME);
     expect(allowed.headers.get("access-control-allow-methods")).toBe("GET, OPTIONS");
+    expect(allowed.headers.get("access-control-allow-headers")).toBe("Content-Type");
     const refused = await preflight("https://evil.example");
     expect(refused.status).toBe(403);
     expect(refused.headers.get("access-control-allow-origin")).toBeNull();

@@ -44,9 +44,9 @@ describe("the Public resume's document (#15)", () => {
     expect((await loadPublicResumeDocument()).profile.basics.headline).toBe("Design engineer");
   });
 
-  it("falls back to the first profile when the Public profile no longer exists", async () => {
+  it("is never made from another profile when the Public profile no longer exists", async () => {
     await saveSettings({ publicProfileId: "deleted-long-ago" });
-    expect((await loadPublicResumeDocument()).profile.basics.headline).toBe("Backend engineer");
+    await expect(loadPublicResumeDocument()).rejects.toThrow("The Public profile no longer exists.");
   });
 
   it("shows the phone number and street address when they're Public fields", async () => {

@@ -7,27 +7,21 @@ import type { ProfileData } from "@/lib/profile";
 // the street address unless the Owner says so.
 
 export const PUBLIC_FIELDS = [
-  { key: "email", label: "Email address" },
-  { key: "phone", label: "Phone number" },
-  { key: "address", label: "Street address" },
-  { key: "location", label: "City and country" },
-  { key: "links", label: "Links" },
+  { key: "email", label: "Email address", shown: true },
+  { key: "phone", label: "Phone number", shown: false },
+  { key: "address", label: "Street address", shown: false },
+  { key: "location", label: "City and country", shown: true },
+  { key: "links", label: "Links", shown: true },
 ] as const;
 
 type PublicFieldKey = (typeof PUBLIC_FIELDS)[number]["key"];
 export type PublicFields = Record<PublicFieldKey, boolean>;
 
 /** Phone and street address are hidden until the Owner allows them. */
-export const DEFAULT_PUBLIC_FIELDS: PublicFields = { email: true, phone: false, address: false, location: true, links: true };
+export const DEFAULT_PUBLIC_FIELDS = Object.fromEntries(PUBLIC_FIELDS.map(({ key, shown }) => [key, shown])) as PublicFields;
 
 /** As stored; a field it doesn't mention reads as its default. */
-export const publicFieldsSchema = z.object({
-  email: z.boolean().catch(DEFAULT_PUBLIC_FIELDS.email),
-  phone: z.boolean().catch(DEFAULT_PUBLIC_FIELDS.phone),
-  address: z.boolean().catch(DEFAULT_PUBLIC_FIELDS.address),
-  location: z.boolean().catch(DEFAULT_PUBLIC_FIELDS.location),
-  links: z.boolean().catch(DEFAULT_PUBLIC_FIELDS.links),
-});
+export const publicFieldsSchema = z.object(Object.fromEntries(PUBLIC_FIELDS.map(({ key, shown }) => [key, z.boolean().catch(shown)])) as Record<PublicFieldKey, z.ZodCatch<z.ZodBoolean>>);
 
 /**
  * The profile as a Visitor may see it: contact details the Owner hasn't made

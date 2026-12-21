@@ -1,12 +1,13 @@
 import "server-only";
 
 import { loadProfile } from "@/lib/profile-data";
-import { loadProfileSettings, profileIdOr } from "@/lib/profiles";
+import { loadProfileSettings } from "@/lib/profiles";
 import { loadSettings } from "@/lib/settings-data";
 import { loadTheme } from "@/lib/theme-data";
 import { BUILT_IN_THEMES } from "@/lib/themes";
 
 import { applyPublicFields } from "./fields";
+import { publicProfileId } from "./profile";
 
 /**
  * What the Latest resume is printed from: the Public profile with the Public
@@ -15,7 +16,8 @@ import { applyPublicFields } from "./fields";
  */
 export async function loadPublicResumeDocument() {
   const settings = await loadSettings();
-  const profileId = await profileIdOr(settings.publicProfileId);
+  const profileId = await publicProfileId(settings);
+  if (!profileId) throw new Error("The Public profile no longer exists.");
   const [profile, own, theme] = await Promise.all([loadProfile(profileId), loadProfileSettings(profileId), loadTheme(settings.visitorThemeId)]);
   return {
     profile: applyPublicFields(profile, settings.publicFields),

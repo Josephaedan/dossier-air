@@ -72,6 +72,14 @@ describe("Settings → Public resume (#15)", () => {
     expect(renderPdf).toHaveBeenCalledTimes(1);
   });
 
+  it("won't render again while the Public profile is deleted", async () => {
+    await savePublicResume({ on: true, profileId: "second" });
+    await prisma().profile.delete({ where: { id: "second" } });
+    vi.mocked(renderPdf).mockClear();
+    expect(await renderLatestResumeNow({})).toMatchObject({ ok: false, error: "Choose a Public profile first." });
+    expect(renderPdf).not.toHaveBeenCalled();
+  });
+
   it("allows a site by its origin, once, and takes it off the list again", async () => {
     expect(await addPublicOrigin({ origin: " https://Me.Example/portfolio/ " })).toEqual({ ok: true, data: { origins: ["https://me.example"] } });
     expect(await addPublicOrigin({ origin: "https://me.example" })).toEqual({ ok: true, data: { origins: ["https://me.example"] } });

@@ -21,6 +21,7 @@ const ADDRESS = "https://dossier.example/api/public/resume";
 const initial = {
   on: false,
   profileId: "first",
+  profileMissing: false,
   profiles: [
     { id: "first", name: "Backend" },
     { id: "second", name: "Design" },
@@ -120,6 +121,22 @@ describe("Settings → Public resume (#15)", () => {
 
     await user.click(screen.getByRole("button", { name: "Render again" }));
     expect(renderLatestResumeNow).toHaveBeenCalledWith({});
+  });
+
+  it("warns, and asks for another profile, when the Public profile was deleted", async () => {
+    const user = userEvent.setup();
+    show({ on: true, profileId: "", profileMissing: true });
+    expect(screen.getByRole("note")).toHaveTextContent("The profile you chose was deleted. Visitors get nothing until you choose another.");
+    expect(screen.getByRole("combobox", { name: "Public profile" })).toHaveValue("");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Public profile" }), "second");
+    expect(savePublicResume).toHaveBeenLastCalledWith({ profileId: "second" });
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("says edits to the profile are picked up by themselves", () => {
+    show({ on: true });
+    expect(screen.getByText(/a few seconds after you edit the profile/)).toBeInTheDocument();
+    expect(screen.queryByText(/press Render again/)).not.toBeInTheDocument();
   });
 
   it("says when the Latest resume was rendered, or that it isn't yet", () => {

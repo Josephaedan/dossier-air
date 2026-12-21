@@ -5,6 +5,7 @@ import type { SettingsData } from "@/lib/settings";
 
 import type { PublicFields } from "./fields";
 import { removeLatestResume, renderLatestResume } from "./latest";
+import { publicProfileId } from "./profile";
 
 /** What the Owner can change about the Public resume at once. */
 export type PublicResumeChange = Partial<{
@@ -43,5 +44,7 @@ export async function changePublicResume(change: PublicResumeChange): Promise<vo
   }
   if (before.publicResume && madeFrom(before) === madeFrom(after)) return;
   await removeLatestResume();
+  // Nothing to render while the Public profile the Owner chose is gone.
+  if (!(await publicProfileId(after))) return;
   await renderLatestResume();
 }

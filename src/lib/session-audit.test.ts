@@ -87,7 +87,7 @@ describe("session checks (E11-5)", () => {
     const routes = globSync("src/app/api/public/**/route.ts");
     expect(routes.length).toBeGreaterThan(0);
     for (const file of routes) expect(read(file), file).toMatch(/=\s*publicApi\(/);
-    expect(read("src/lib/public-resume/api.ts")).toContain("if (!settings.publicResume) return new Response(null, { status: 404 });");
+    expect(read("src/lib/public-resume/api.ts")).toContain("if (!settings.publicResume || !(await publicProfileId(settings))) return new Response(null, { status: 404 });");
     // Nothing else is open without a session.
     expect(globSync("src/app/api/public/**/route.ts").map((file) => file.replaceAll("\\", "/")).sort()).toEqual([...OPEN_ROUTES].filter((file) => file.startsWith("src/app/api/public/")).sort());
   });

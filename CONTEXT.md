@@ -54,7 +54,7 @@ Dossier Air's own words about the Owner at the top of a resume; not Portfolio co
 _Avoid_: about, bio (the Portfolio's About section is separate, hand-written text)
 
 **Latest resume**:
-The resume made from the Public profile as it stands, not tailored to any posting. It is rendered ahead of time, in the Visitor theme with only the Public fields, and kept in Blob storage; it's rendered again when the Public profile, Public fields or Visitor theme change, and removed when the Public resume is turned off.
+The resume made from the Public profile as it stands, not tailored to any posting. It is rendered ahead of time, in the Visitor theme with only the Public fields, and kept in Blob storage; it's rendered again when the Public profile (or an edit to it), Public fields or Visitor theme change, and removed when the Public resume is turned off.
 _Avoid_: base resume (that's the Owner's own view of a profile as a resume)
 
 **Public resume**:

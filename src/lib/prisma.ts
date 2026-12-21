@@ -3,13 +3,15 @@ import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { createPrismaClient } from "@/lib/database";
 import { env } from "@/lib/env";
+import { watchProfileWrites } from "@/lib/public-resume/watch-writes";
 
 // Reuse one client across hot reloads in development instead of opening a new
 // connection pool on every change.
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 function client(): PrismaClient {
-  globalForPrisma.prisma ??= createPrismaClient(env.DATABASE_URL);
+  // Every write goes through the watcher, which keeps the Latest resume up to date with edits (#15).
+  globalForPrisma.prisma ??= watchProfileWrites(createPrismaClient(env.DATABASE_URL));
   return globalForPrisma.prisma;
 }
 

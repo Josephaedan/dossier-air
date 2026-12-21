@@ -47,7 +47,8 @@ import { NotificationsSection } from "./notifications-section";
 import { settingsSectionFromParam } from "./sections";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
-import { listProfiles, profileIdOr, profileSearchDefaults } from "@/lib/profiles";
+import { publicProfileId } from "@/lib/public-resume/profile";
+import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
 import { loadThemes } from "@/lib/theme-data";
 import { listChannels, listDeliveries } from "@/lib/notifications/store";
 
@@ -136,7 +137,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <PublicResumeSection
           initial={{
             on: settings.publicResume,
-            profileId: await profileIdOr(settings.publicProfileId),
+            profileId: (await publicProfileId(settings)) ?? "",
+            profileMissing: (await publicProfileId(settings)) === null,
             profiles: await listProfiles(),
             fields: settings.publicFields,
             themeId: settings.visitorThemeId,

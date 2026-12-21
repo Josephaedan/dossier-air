@@ -96,13 +96,23 @@ describe("the Latest resume (#15)", () => {
     expect(await stored()).toBeNull();
     // The settings are saved, and the next request renders from them.
     expect((await loadSettings()).publicFields.location).toBe(false);
-    expect(await latestResumePdf()).toEqual(new TextEncoder().encode("%PDF /print/public #2"));
+    expect(await latestResumePdf()).toBeNull();
   });
 
-  it("is rendered on the spot when it's on but there's no stored PDF, and read from storage otherwise", async () => {
+  it("is removed, not rendered, when the Public profile the Owner chose has been deleted", async () => {
+    await changePublicResume({ on: true, profileId: "second" });
+    await prisma().profile.delete({ where: { id: "second" } });
+    vi.mocked(renderPdf).mockClear();
+    await changePublicResume({ themeId: "classic" });
+    expect(renderPdf).not.toHaveBeenCalled();
+    expect(await stored()).toBeNull();
+  });
+
+  it("is read from storage, and never rendered by the reading, when it's on", async () => {
     await prisma().setting.create({ data: { key: "publicResume", value: "true" } });
-    expect(new TextDecoder().decode((await latestResumePdf())!)).toBe("%PDF /print/public #1");
-    expect(new TextDecoder().decode((await latestResumePdf())!)).toBe("%PDF /print/public #1");
-    expect(renderPdf).toHaveBeenCalledTimes(1);
+    expect(await latestResumePdf()).toBeNull();
+    await testBlobStore.put(LATEST_RESUME_PATH, "%PDF stored");
+    expect(new TextDecoder().decode((await latestResumePdf())!)).toBe("%PDF stored");
+    expect(renderPdf).not.toHaveBeenCalled();
   });
 });

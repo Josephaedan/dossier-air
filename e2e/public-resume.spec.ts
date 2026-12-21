@@ -56,6 +56,16 @@ test("turns the Public resume on, serves the Latest resume to a Visitor, re-rend
   await expect.poll(renderedAt, { timeout: 30_000 }).not.toBe(first);
   expect((await visitor.get("/api/public/resume")).status()).toBe(200);
 
+  // Editing the Public profile's content renders it again in the background, a few seconds later.
+  const afterPhone = await renderedAt();
+  await page.goto("/profile?section=basics");
+  await page.getByRole("link", { name: /^Headline and summary/ }).click();
+  const headline = page.getByLabel("Headline", { exact: true });
+  await headline.fill("Design Systems Lead");
+  await headline.blur();
+  await expect.poll(renderedAt, { timeout: 60_000 }).not.toBe(afterPhone);
+  await page.goto("/settings?section=public");
+
   // Another theme and the monthly budget.
   await page.getByRole("combobox", { name: "Visitor theme" }).selectOption({ label: "Classic" });
   await expect.poll(async () => (await sql<{ value: string }>(`SELECT value FROM "Setting" WHERE key = 'visitorThemeId'`))[0]?.value).toBe("classic");
