@@ -20,7 +20,11 @@ const HELD = "held-pdfs/";
 /** The ids `randomUUID()` makes; anything else never reaches the store. */
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** Where a held PDF is stored: its id's folder, then its file name, encoded. */
+/**
+ * Where a held PDF is stored: its id's folder, then its file name in base64url.
+ * Not percent-encoded: the Blob API and its URLs don't round-trip %-escapes
+ * (e2e/fake-blob.mts decodes them and misses the file).
+ */
 const heldPrefix = (id: string) => `${HELD}${id}/`;
 
 /** Removes the PDFs held longer than HOLD_MS; each hold calls it. */
@@ -35,7 +39,7 @@ async function removeExpired(now: number): Promise<void> {
 export async function holdPdf(pdf: Uint8Array, fileName: string, now = Date.now()): Promise<string> {
   await removeExpired(now);
   const id = randomUUID();
-  await blobStore().put(`${heldPrefix(id)}${encodeURIComponent(fileName)}`, pdf, { contentType: "application/pdf" });
+  await blobStore().put(`${heldPrefix(id)}${Buffer.from(fileName, "utf8").toString("base64url")}`, pdf, { contentType: "application/pdf" });
   return id;
 }
 
@@ -47,7 +51,7 @@ export async function heldPdf(id: string, now = Date.now()): Promise<{ pdf: Uint
   if (!file || now - file.uploadedAt.getTime() >= HOLD_MS) return null;
   const pdf = await store.get(file.pathname);
   if (!pdf) return null;
-  return { pdf, fileName: decodeURIComponent(file.pathname.slice(heldPrefix(id).length)) };
+  return { pdf, fileName: Buffer.from(file.pathname.slice(heldPrefix(id).length), "base64url").toString("utf8") };
 }
 
 /** A PDF as a download named `fileName`. */

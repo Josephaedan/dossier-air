@@ -23,11 +23,18 @@ describe("held PDFs", () => {
     expect(testBlobStore.pathnames("held-pdfs/")).toHaveLength(1);
   });
 
+  it("stores a file name with spaces and dashes in a pathname that needs no escaping, since the Blob API and its URLs don't round-trip %-escapes", async () => {
+    await holdPdf(pdf, "Jane – Resume (Acme).pdf");
+    const [pathname] = testBlobStore.pathnames("held-pdfs/");
+    expect(pathname).toMatch(/^held-pdfs\/[0-9a-f-]{36}\/[A-Za-z0-9_-]+$/);
+  });
+
   it("removes the held PDFs that have expired when another one is held", async () => {
     const old = await holdPdf(pdf, "old.pdf");
-    testBlobStore.setUploadedAt(`held-pdfs/${old}/old.pdf`, new Date(Date.now() - HOLD_MS - 1_000));
+    testBlobStore.setUploadedAt(testBlobStore.pathnames(`held-pdfs/${old}/`)[0], new Date(Date.now() - HOLD_MS - 1_000));
     const fresh = await holdPdf(pdf, "new.pdf");
-    expect(testBlobStore.pathnames("held-pdfs/")).toEqual([`held-pdfs/${fresh}/new.pdf`]);
+    expect(testBlobStore.pathnames("held-pdfs/")).toEqual(testBlobStore.pathnames(`held-pdfs/${fresh}/`));
+    expect(testBlobStore.pathnames("held-pdfs/")).toHaveLength(1);
   });
 
   it("answers nothing for an id that isn't one, rather than listing every held PDF", async () => {
