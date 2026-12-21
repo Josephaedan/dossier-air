@@ -22,6 +22,14 @@ function problems(source: Record<string, string | undefined>): string[] {
 }
 
 describe("parseEnv", () => {
+  it("reads the VERCEL variables Vercel sets, and leaves them out when they're not set", () => {
+    expect(parseEnv(valid).VERCEL).toBeUndefined();
+    expect(parseEnv({ ...valid, VERCEL: "1", VERCEL_URL: "dossier-air-abc.vercel.app" })).toMatchObject({
+      VERCEL: "1",
+      VERCEL_URL: "dossier-air-abc.vercel.app",
+    });
+  });
+
   it("reads DOSSIER_API_URL without its trailing slash, and only an http or https address", () => {
     expect(parseEnv(valid).DOSSIER_API_URL).toBeUndefined();
     expect(parseEnv({ ...valid, DOSSIER_API_URL: "http://api.localhost:3000/v1/" }).DOSSIER_API_URL).toBe("http://api.localhost:3000/v1");

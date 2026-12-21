@@ -145,6 +145,11 @@ const schema = z.object({
   DOSSIER_PUBLIC_URL: optional(
     z.url({ protocol: /^https?$/, error: "DOSSIER_PUBLIC_URL must be an http:// or https:// URL." }).transform((url) => url.replace(/\/+$/, "")),
   ),
+  // Set by Vercel on every deployment ("1"), and the deployment's own host
+  // without a protocol, e.g. dossier-air-abc.vercel.app (PDF rendering, print
+  // pages). Not set anywhere else.
+  VERCEL: optional(z.string()),
+  VERCEL_URL: optional(z.string()),
   // For the end-to-end tests only: sends every job source's requests to
   // <url>/<source> instead, where a fake source answers (e2e/fake-jobs.mts).
   DOSSIER_JOBS_TEST_BASE_URL: optional(

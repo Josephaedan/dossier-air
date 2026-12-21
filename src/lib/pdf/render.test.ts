@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // A fake Chromium: each page waits until the test lets it print.
 const fake = vi.hoisted(() => {
@@ -54,7 +54,12 @@ const fake = vi.hoisted(() => {
   return { state, launch };
 });
 
-const fakeEnv = vi.hoisted(() => ({ DOSSIER_SECRET: "a".repeat(32), DOSSIER_PUBLIC_URL: undefined as string | undefined }));
+const fakeEnv = vi.hoisted(() => ({
+  DOSSIER_SECRET: "a".repeat(32),
+  DOSSIER_PUBLIC_URL: undefined as string | undefined,
+  VERCEL: undefined as string | undefined,
+  VERCEL_URL: undefined as string | undefined,
+}));
 
 vi.mock("playwright-core", () => ({ chromium: { launch: fake.launch } }));
 vi.mock("@/lib/env", () => ({ env: fakeEnv }));
@@ -74,15 +79,9 @@ beforeEach(() => {
   fake.state.routes = [];
   fake.state.maxPrinting = 0;
   fake.state.visited = [];
-  delete process.env.VERCEL;
-  delete process.env.VERCEL_URL;
   fakeEnv.DOSSIER_PUBLIC_URL = undefined;
-});
-
-afterEach(() => {
-  delete process.env.VERCEL;
-  delete process.env.VERCEL_URL;
-  fakeEnv.DOSSIER_PUBLIC_URL = undefined;
+  fakeEnv.VERCEL = undefined;
+  fakeEnv.VERCEL_URL = undefined;
 });
 
 describe("renderPdf", () => {
@@ -133,8 +132,8 @@ describe("renderPdf", () => {
   });
 
   it("on Vercel, launches the serverless Chromium and prints from the deployment's own URL", async () => {
-    process.env.VERCEL = "1";
-    process.env.VERCEL_URL = "dossier-air-abc.vercel.app";
+    fakeEnv.VERCEL = "1";
+    fakeEnv.VERCEL_URL = "dossier-air-abc.vercel.app";
     fake.state.disconnect?.();
     const rendering = renderPdf("/print/resume/app1");
     await settle();
@@ -144,12 +143,18 @@ describe("renderPdf", () => {
   });
 
   it("on Vercel, prints from DOSSIER_PUBLIC_URL when it's set", async () => {
-    process.env.VERCEL = "1";
-    process.env.VERCEL_URL = "dossier-air-abc.vercel.app";
+    fakeEnv.VERCEL = "1";
+    fakeEnv.VERCEL_URL = "dossier-air-abc.vercel.app";
     fakeEnv.DOSSIER_PUBLIC_URL = "https://dossier.example.com";
     const rendering = renderPdf("/print/base");
     await settle();
     await rendering;
     expect(fake.state.visited).toEqual(["https://dossier.example.com/print/base"]);
+  });
+
+  it("on Vercel with no public address, refuses to print rather than open https://undefined", async () => {
+    fakeEnv.VERCEL = "1";
+    await expect(renderPdf("/print/base")).rejects.toThrow("DOSSIER_PUBLIC_URL");
+    expect(fake.state.visited).toEqual([]);
   });
 });
