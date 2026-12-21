@@ -19,6 +19,7 @@ const status: SettingsStatus = {
   google: on("Gmail and Calendar"),
   notifications: on("1 channel"),
   connector: { tone: "off", state: "Use Dossier Air from Claude and other MCP apps", meta: "Off", note: "Off", problem: null },
+  public: { tone: "off", state: "Visitors can't get your resume", meta: "Off", note: "Off", problem: null },
   data: on("Backed up today at 02:00"),
   about: { tone: "look", state: "You have 1.15.0 · 1.16.0 is out", meta: "PostgreSQL · 11 applications", note: "1.16.0 is out", problem: { summary: "Dossier 1.16.0 is out", fix: "See what's new" } },
 };
@@ -41,6 +42,7 @@ describe("SettingsScreen (E34-3)", () => {
     expect(data).toHaveAttribute("href", "/settings?section=data");
     expect(within(nav).getByRole("link", { name: "Job search Needs a look: Adzuna stopped working" })).not.toHaveAttribute("aria-current");
     expect(within(nav).getByRole("link", { name: "MCP connector Off: Off" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Public resume Off: Off" })).toBeInTheDocument();
     expect(screen.getByText("Section body")).toBeInTheDocument();
   });
 

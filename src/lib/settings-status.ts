@@ -62,6 +62,7 @@ export type StatusInputs = {
   google: { status: "not-configured" | "disconnected" | "connected"; email: string | null; canRead: boolean; canUseCalendar: boolean; lastSync: string | null; problem: string | null };
   notifications: { channels: readonly { name: string; summary: string; paused: boolean }[]; lastSent: string | null };
   connector: { on: boolean };
+  publicResume: { on: boolean };
   data: { nightly: boolean; retentionDays: number; lastBackup: Date | null; lastBackupWords: string | null; problem: string | null };
   about: { version: string; database: string; applications: number };
 };
@@ -206,6 +207,7 @@ export function settingsStatus(inputs: StatusInputs) {
     google: googleStatus(inputs),
     notifications: notificationsStatus(inputs),
     connector: inputs.connector.on ? on("Use Dossier Air from Claude and other MCP apps", "On") : off("Use Dossier Air from Claude and other MCP apps", "Off"),
+    public: inputs.publicResume.on ? on("Visitors can get your latest resume", "On") : off("Visitors can't get your resume", "Off"),
     data: dataStatus(inputs, now),
     about: aboutStatus(inputs),
   } satisfies Record<string, SectionStatus>;

@@ -9,6 +9,7 @@ export const SETTINGS_SECTIONS = [
   { id: "google", label: "Google" },
   { id: "notifications", label: "Notifications" },
   { id: "connector", label: "MCP connector" },
+  { id: "public", label: "Public resume" },
   { id: "data", label: "Data and backups" },
   { id: "about", label: "About" },
 ] as const;
@@ -22,7 +23,7 @@ export type SettingsPage = SettingsSectionId | "overview";
 export const SETTINGS_GROUPS: readonly { label: string; sections: readonly SettingsSectionId[] }[] = [
   { label: "Writing", sections: ["ai", "documents", "prompts", "scoring"] },
   { label: "Finding work", sections: ["jobs", "agent"] },
-  { label: "Connected", sections: ["google", "notifications", "connector"] },
+  { label: "Connected", sections: ["google", "notifications", "connector", "public"] },
   { label: "Your data · About", sections: ["data", "about"] },
 ];
 

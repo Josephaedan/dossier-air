@@ -36,6 +36,15 @@ _Avoid_: main profile, default profile
 **Public field**:
 A contact detail of the Public profile that the Owner allows on resumes given to Visitors.
 
+**Visitor theme**:
+The one theme every Visitor's resume is printed in, chosen by the Owner, whatever the Owner's own resumes use.
+
+**Visitor budget**:
+The monthly amount in US dollars ($5 unless the Owner changes it) that Visitors' AI use, such as a Tailored resume, may cost, counted apart from the Owner's own AI use. The Latest resume is rendered ahead of time and costs nothing against it.
+
+**Allowed sites**:
+The Owner's list of sites (origins) whose pages may call the Public resume's addresses from a browser. A plain link needs none.
+
 **Proposed change**:
 In Git mode only: an edit the Owner makes to the Public profile in Dossier Air that isn't in the Portfolio content yet. It counts at once (Visitors' resumes use it) and stays proposed until merged; if it's turned down, the Portfolio content wins again.
 _Avoid_: draft, pending edit
@@ -45,7 +54,7 @@ Dossier Air's own words about the Owner at the top of a resume; not Portfolio co
 _Avoid_: about, bio (the Portfolio's About section is separate, hand-written text)
 
 **Latest resume**:
-The resume made from the Public profile as it stands, not tailored to any posting.
+The resume made from the Public profile as it stands, not tailored to any posting. It is rendered ahead of time, in the Visitor theme with only the Public fields, and kept in Blob storage; it's rendered again when the Public profile, Public fields or Visitor theme change, and removed when the Public resume is turned off.
 _Avoid_: base resume (that's the Owner's own view of a profile as a resume)
 
 **Public resume**:
