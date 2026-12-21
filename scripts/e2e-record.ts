@@ -5,8 +5,8 @@ import { spawnSync } from "node:child_process";
 
 // yarn may pass a leading `--` through; Playwright doesn't want it.
 const args = process.argv.slice(2).filter((arg, index) => !(index === 0 && arg === "--"));
-// Paced tests take longer than the default per-test timeout, so allow more unless one is given.
-if (!args.some((arg) => arg.startsWith("--timeout"))) args.unshift("--timeout=180000");
+// Paced tests take far longer than the default per-test timeout, so allow 15 minutes unless one is given.
+if (!args.some((arg) => arg.startsWith("--timeout"))) args.unshift("--timeout=900000");
 
 const result = spawnSync("playwright", ["test", ...args], {
   stdio: "inherit",

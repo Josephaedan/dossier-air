@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
+import { test } from "./record";
 import { fakeJobSearches, resetData, sql } from "./support";
 
 // The job agent end to end (E16, E22-8): turned on in Settings, run now

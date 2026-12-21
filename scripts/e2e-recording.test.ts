@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { E2E_RECORD_SLOW_MO_MS, e2eRecordingUse } from "./e2e-recording";
+import { E2E_RECORD_HOLD_MS, E2E_RECORD_SLOW_MO_MS, e2eRecordingHoldMs, e2eRecordingUse } from "./e2e-recording";
 
 describe("e2eRecordingUse", () => {
   it("leaves the normal run's options alone when E2E_RECORD isn't set", () => {
@@ -18,8 +18,25 @@ describe("e2eRecordingUse", () => {
     });
   });
 
-  it("paces by a few hundred milliseconds", () => {
-    expect(E2E_RECORD_SLOW_MO_MS).toBeGreaterThanOrEqual(200);
-    expect(E2E_RECORD_SLOW_MO_MS).toBeLessThanOrEqual(1000);
+  it("paces each action by about a second", () => {
+    expect(E2E_RECORD_SLOW_MO_MS).toBe(1000);
+  });
+});
+
+describe("e2eRecordingHoldMs", () => {
+  it("holds nothing when E2E_RECORD isn't set, so the normal run is unchanged", () => {
+    expect(e2eRecordingHoldMs({})).toBe(0);
+  });
+
+  it("holds nothing when E2E_RECORD is empty", () => {
+    expect(e2eRecordingHoldMs({ E2E_RECORD: "" })).toBe(0);
+  });
+
+  it("holds the screen after each step when E2E_RECORD is 1", () => {
+    expect(e2eRecordingHoldMs({ E2E_RECORD: "1" })).toBe(E2E_RECORD_HOLD_MS);
+  });
+
+  it("holds for about a second and a half, long enough to read a toast", () => {
+    expect(E2E_RECORD_HOLD_MS).toBe(1500);
   });
 });
