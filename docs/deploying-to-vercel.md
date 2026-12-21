@@ -89,7 +89,9 @@ Vercel's Hobby plan runs its schedules once a day. The frequent work (the job ag
 
 | Variable | What it is |
 | --- | --- |
-| `DOSSIER_PUBLIC_URL` | The address the app is reached at, e.g. `https://dossier.example.com`. Google's sign-in redirects to it, so set it to your production domain. Without it, the app uses the address of each request, which changes between deployments. |
+| `DOSSIER_PUBLIC_URL` | The address the app is reached at, e.g. `https://dossier.example.com`. Google's sign-in redirects to it, and Chromium opens the print pages there to make PDFs, so set it to your production domain. Without it, the app uses the address of each request, which changes between deployments, and PDFs are printed from `VERCEL_URL`, which Deployment Protection blocks. |
+| `VERCEL` | Set by Vercel; don't set it yourself. It tells the app to print PDFs with the serverless Chromium. |
+| `VERCEL_URL` | Set by Vercel to the deployment's own address. PDFs are printed from it when `DOSSIER_PUBLIC_URL` is unset. |
 
 ### Time zone
 
