@@ -32,6 +32,7 @@ describe("NavLinks", () => {
       "Dashboard",
       "Applications",
       "Inbox",
+      "Leads",
       "Positions",
       "Startups",
       "Agent",
@@ -48,6 +49,7 @@ describe("NavLinks", () => {
     expect(currentItem("/")).toEqual(["Dashboard"]);
     expect(currentItem("/profile")).toEqual(["Profile"]);
     expect(currentItem("/resume")).toEqual(["Base resume"]);
+    expect(currentItem("/leads")).toEqual(["Leads"]);
     expect(currentItem("/jobs")).toEqual(["Positions"]);
     expect(currentItem("/startups")).toEqual(["Startups"]);
     expect(currentItem("/usage")).toEqual(["Usage"]);
