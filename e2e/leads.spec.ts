@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "./record";
+import { expect, test } from "./record";
 
 import { resetData, sql } from "./support";
 
@@ -10,17 +9,6 @@ import { resetData, sql } from "./support";
 
 test.beforeAll(resetData);
 test.afterAll(resetData);
-
-async function expectAccessible(page: Page) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect(
-    violations
-      .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
-      .map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join("; ")}`),
-  ).toEqual([]);
-}
 
 const POSTING = `Ledgerly: Senior Product Designer, Payments
 Amsterdam (hybrid, 3 days in office) · €75,000–€90,000
@@ -69,7 +57,7 @@ test("records a Lead from a Visitor tailoring request, badges the dashboard, con
   await expect(badge).toBeVisible();
   await expect(badge).toHaveAttribute("href", "/leads");
 
-  // Navigating to /leads displays both Leads, marks them seen, and passes accessibility checks.
+  // Navigating to /leads displays both Leads and marks them seen (accessibility is covered in e2e/accessibility.spec.ts).
   await badge.click();
   await expect(page).toHaveURL(/\/leads$/);
   await expect(page.getByRole("heading", { level: 1, name: "Leads" })).toBeVisible();
@@ -77,7 +65,6 @@ test("records a Lead from a Visitor tailoring request, badges the dashboard, con
   const contosoRow = page.getByRole("listitem").filter({ hasText: "Contoso" });
   await expect(ledgerlyRow).toBeVisible();
   await expect(contosoRow).toBeVisible();
-  await expectAccessible(page);
 
   // Delete the second Lead.
   await contosoRow.getByRole("button", { name: "Delete" }).click();

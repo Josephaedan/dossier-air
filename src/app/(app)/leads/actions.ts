@@ -12,16 +12,10 @@ import { convertLeadToApplication, deleteLead, markLeadsSeen } from "@/lib/leads
 export const turnLeadIntoApplication = action(
   z.object({ id: z.string().min(1).max(100) }),
   async ({ id }, { toast }) => {
-    try {
-      const result = await convertLeadToApplication(id);
-      toast(result.created ? "Turned into a draft application." : "Opening the application already created from this lead.");
-      return result;
-    } catch (error) {
-      if (error instanceof Error && error.message === "Lead not found.") {
-        throw new ActionError("That lead no longer exists.");
-      }
-      throw error;
-    }
+    const result = await convertLeadToApplication(id);
+    if (!result.ok) throw new ActionError("That lead no longer exists.");
+    toast(result.created ? "Turned into a draft application." : "Opening the application already created from this lead.");
+    return { applicationId: result.applicationId, created: result.created };
   },
 );
 
@@ -29,14 +23,18 @@ export const turnLeadIntoApplication = action(
 export const removeLead = action(
   z.object({ id: z.string().min(1).max(100) }),
   async ({ id }, { toast }) => {
-    await deleteLead(id);
+    const deleted = await deleteLead(id);
+    if (deleted === 0) throw new ActionError("That lead no longer exists.");
     toast("Lead deleted.");
     return { id };
   },
 );
 
-/** Marks all unseen Leads as seen so the sidebar and dashboard badges clear. */
-export const markAllLeadsSeen = action(z.object({}), async () => {
-  const count = await markLeadsSeen();
-  return { count };
-});
+/** Marks the rendered unseen Leads as seen so newly arrived Leads stay badged. */
+export const markAllLeadsSeen = action(
+  z.object({ ids: z.array(z.string().min(1).max(100)).max(500) }),
+  async ({ ids }) => {
+    const count = await markLeadsSeen(ids);
+    return { count };
+  },
+);

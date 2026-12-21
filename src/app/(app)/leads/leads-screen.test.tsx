@@ -71,8 +71,9 @@ describe("LeadsScreen (#20)", () => {
     expect(within(secondCard).queryByText("New")).not.toBeInTheDocument();
     expect(within(secondCard).queryByText(/requests/)).not.toBeInTheDocument();
 
-    // Unseen badge remains visible during arrival while markAllLeadsSeen clears server badges.
+    // Unseen badge remains visible during arrival while markAllLeadsSeen clears only rendered unseen ids.
     await waitFor(() => expect(markAllLeadsSeen).toHaveBeenCalledTimes(1));
+    expect(markAllLeadsSeen).toHaveBeenCalledWith({ ids: ["lead-1"] });
     await waitFor(() => expect(router.refresh).toHaveBeenCalled());
   });
 

@@ -8,19 +8,11 @@ import { PageHeader } from "@/components/page-header";
 import { toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { formatDateTime } from "@/lib/dates";
 import { LEAD_RETENTION_DAYS } from "@/lib/leads";
 import type { LeadRow } from "@/lib/leads-data";
 
 import { markAllLeadsSeen, removeLead, turnLeadIntoApplication } from "./actions";
-
-function formatLeadTime(value: Date | string, timeZone?: string): string {
-  const date = typeof value === "string" ? new Date(value) : value;
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-    ...(timeZone ? { timeZone } : {}),
-  }).format(date);
-}
 
 /**
  * Leads list (#20, ADR-0010): shows each Tailored resume request with no
@@ -46,7 +38,7 @@ export function LeadsScreen({ leads: initialLeads, timeZone }: { leads: LeadRow[
   useEffect(() => {
     if (markedRef.current || unseenIds.size === 0) return;
     markedRef.current = true;
-    void markAllLeadsSeen({}).then((result) => {
+    void markAllLeadsSeen({ ids: [...unseenIds] }).then((result) => {
       if (result.ok) router.refresh();
     });
   }, [router, unseenIds]);
@@ -123,7 +115,7 @@ export function LeadsScreen({ leads: initialLeads, timeZone }: { leads: LeadRow[
                           <p className="text-sm text-ink">{lead.role || lead.title}</p>
                         )}
                         <p className="text-meta text-muted">
-                          <span suppressHydrationWarning>{formatLeadTime(lead.updatedAt, timeZone)}</span>
+                          <span suppressHydrationWarning>{formatDateTime(lead.updatedAt, timeZone)}</span>
                           {details ? ` · ${details}` : ""}
                         </p>
                       </div>

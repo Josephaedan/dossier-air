@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Extracted, Match } from "@/lib/application-data";
-import { LEAD_RETENTION_DAYS, leadCompanyKey, leadDay, VISITOR_POSTING_NOTICE } from "@/lib/leads";
+import { LEAD_RETENTION_DAYS, leadDay, VISITOR_POSTING_NOTICE } from "@/lib/leads";
 import {
   convertLeadToApplication,
   countUnseenLeads,
@@ -61,16 +61,13 @@ afterAll(async () => {
 });
 
 describe("leads helpers", () => {
-  it("exports the exact retention window, visitor notice, UTC day and normalized company key", () => {
+  it("exports the exact retention window, visitor notice and UTC day", () => {
     expect(LEAD_RETENTION_DAYS).toBe(180);
     expect(VISITOR_POSTING_NOTICE).toBe(
       "Your job posting is shared with the resume owner so they know who is hiring. No personal details or IP address are stored.",
     );
     expect(leadDay(new Date("2026-12-21T23:59:59Z"))).toBe("2026-12-21");
     expect(leadDay(new Date("2026-12-22T00:00:00Z"))).toBe("2026-12-22");
-    expect(leadCompanyKey("Northwind Inc.")).toBe("northwind");
-    expect(leadCompanyKey("northwind")).toBe("northwind");
-    expect(leadCompanyKey("  ")).toBe("");
   });
 });
 
@@ -154,6 +151,74 @@ describe("leads database operations", () => {
     expect(await countUnseenLeads(prisma())).toBe(1);
   });
 
+  it("folds 5 concurrent recordLead calls for the same company and day into 1 Lead with requests: 5", async () => {
+    const now = new Date("2026-12-21T12:00:00Z");
+    const results = await Promise.all(
+      Array.from({ length: 5 }, (_, index) =>
+        recordLead(
+          {
+            postingText: `Concurrent posting ${index}`,
+            extracted: sampleExtracted({ company: index % 2 === 0 ? "Northwind Inc." : "northwind" }),
+            extractedWith: "extract-posting@3",
+            match: sampleMatch(true),
+            matchedWith: "scorer@1",
+          },
+          now,
+          prisma(),
+        ),
+      ),
+    );
+
+    expect(new Set(results.map((r) => r.id)).size).toBe(1);
+    const rows = await prisma().lead.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].requests).toBe(5);
+  });
+
+  it("does not fold a later same-day request into an already-converted Lead", async () => {
+    const first = await recordLead(
+      {
+        postingText: "Original posting",
+        extracted: sampleExtracted({ company: "Northwind", role: "Backend Engineer", title: "Backend Engineer · Northwind" }),
+        extractedWith: "extract-posting@3",
+        match: sampleMatch(false),
+        matchedWith: "scorer@1",
+      },
+      new Date("2026-12-21T09:00:00Z"),
+      prisma(),
+    );
+
+    const converted = await convertLeadToApplication(first.id, prisma());
+    expect(converted).toMatchObject({ ok: true, created: true });
+
+    const second = await recordLead(
+      {
+        postingText: "Later posting same day",
+        extracted: sampleExtracted({ company: "Northwind Inc.", role: "Staff Engineer", title: "Staff Engineer · Northwind Inc." }),
+        extractedWith: "extract-posting@3",
+        match: sampleMatch(true),
+        matchedWith: "scorer@2",
+      },
+      new Date("2026-12-21T16:00:00Z"),
+      prisma(),
+    );
+
+    expect(second.id).not.toBe(first.id);
+    expect(await prisma().lead.count()).toBe(2);
+
+    const untouched = await prisma().lead.findUniqueOrThrow({ where: { id: first.id } });
+    expect(untouched.postingText).toBe("Original posting");
+    expect(untouched.role).toBe("Backend Engineer");
+    expect(untouched.requests).toBe(1);
+    expect(untouched.seenAt).not.toBeNull();
+    expect(untouched.applicationId).toBe(converted.ok ? converted.applicationId : null);
+
+    expect(second.postingText).toBe("Later posting same day");
+    expect(second.requests).toBe(1);
+    expect(second.seenAt).toBeNull();
+    expect(second.applicationId).toBeNull();
+  });
+
   it("keeps Leads separate for different UTC days, different companies, or empty company names", async () => {
     await recordLead(
       { postingText: "Day 1", extracted: sampleExtracted({ company: "Northwind" }), extractedWith: "e@1", match: null, matchedWith: null },
@@ -213,7 +278,7 @@ describe("leads database operations", () => {
     const lead = await recordLead(
       {
         postingText: "Senior Engineer at Northwind",
-        extracted: sampleExtracted({ language: "Dutch" }),
+        extracted: sampleExtracted({ language: "Dutch", deadline: "2027-01-15" }),
         extractedWith: "extract-posting@3",
         match: sampleMatch(true),
         matchedWith: "scorer@1",
@@ -223,6 +288,8 @@ describe("leads database operations", () => {
     );
 
     const first = await convertLeadToApplication(lead.id, prisma());
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new Error("Expected ok result");
     expect(first.created).toBe(true);
 
     const app = await prisma().application.findUniqueOrThrow({ where: { id: first.applicationId } });
@@ -234,8 +301,9 @@ describe("leads database operations", () => {
     expect(app.location).toBe("Amsterdam");
     expect(app.mode).toBe("Hybrid");
     expect(app.salary).toBe("€80k–€95k");
+    expect(app.deadline?.toISOString()).toBe("2027-01-15T00:00:00.000Z");
     expect(app.postingText).toBe("Senior Engineer at Northwind");
-    expect(app.extracted).toEqual(sampleExtracted({ language: "Dutch" }));
+    expect(app.extracted).toEqual(sampleExtracted({ language: "Dutch", deadline: "2027-01-15" }));
     expect(app.extractedWith).toBe("extract-posting@3");
     expect(app.match).toEqual(sampleMatch(true));
     expect(app.matchedWith).toBe("scorer@1");
@@ -247,12 +315,17 @@ describe("leads database operations", () => {
     expect(updatedLead.seenAt).not.toBeNull();
 
     const second = await convertLeadToApplication(lead.id, prisma());
-    expect(second).toEqual({ applicationId: app.id, created: false });
+    expect(second).toEqual({ ok: true, applicationId: app.id, created: false });
     expect(await prisma().application.count()).toBe(1);
 
     // Deleting the Lead leaves the Application intact.
-    await deleteLead(lead.id, prisma());
+    expect(await deleteLead(lead.id, prisma())).toBe(1);
     expect(await prisma().application.findUnique({ where: { id: app.id } })).not.toBeNull();
+  });
+
+  it("returns typed not-found on missing Lead conversion and count 0 when deleting a missing Lead", async () => {
+    expect(await convertLeadToApplication("does-not-exist", prisma())).toEqual({ ok: false, reason: "not-found" });
+    expect(await deleteLead("does-not-exist", prisma())).toBe(0);
   });
 
   it("falls back to the first profile when no Public profile is chosen and nulls lead.applicationId if the Application is deleted", async () => {
@@ -263,12 +336,14 @@ describe("leads database operations", () => {
       prisma(),
     );
 
-    const { applicationId, created } = await convertLeadToApplication(lead.id, prisma());
-    expect(created).toBe(true);
-    const app = await prisma().application.findUniqueOrThrow({ where: { id: applicationId } });
+    const result = await convertLeadToApplication(lead.id, prisma());
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Expected ok result");
+    expect(result.created).toBe(true);
+    const app = await prisma().application.findUniqueOrThrow({ where: { id: result.applicationId } });
     expect(app.profileId).toBe("first");
 
-    await prisma().application.delete({ where: { id: applicationId } });
+    await prisma().application.delete({ where: { id: result.applicationId } });
     const after = await prisma().lead.findUniqueOrThrow({ where: { id: lead.id } });
     expect(after.applicationId).toBeNull();
   });
@@ -291,7 +366,7 @@ describe("leads database operations", () => {
       prisma(),
     );
 
-    await deleteLead(toDelete.id, prisma());
+    expect(await deleteLead(toDelete.id, prisma())).toBe(1);
     expect(await prisma().lead.findUnique({ where: { id: toDelete.id } })).toBeNull();
 
     const pruned = await pruneExpiredLeads(now, prisma());
