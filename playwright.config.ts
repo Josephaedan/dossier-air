@@ -50,12 +50,10 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      // The standalone server, as in the production image, with the static
-      // files it doesn't copy itself.
-      command:
-        "yarn prisma migrate deploy && cp -r public .next/standalone/ && cp -r .next/static .next/standalone/.next/ && node .next/standalone/server.js",
+      // The production server (`yarn build` first), as Vercel runs it.
+      command: `yarn prisma migrate deploy && yarn next start --hostname 127.0.0.1 --port ${APP_PORT}`,
       url: `http://localhost:${APP_PORT}/login`,
-      env: { ...appEnv(), HOSTNAME: "127.0.0.1" },
+      env: appEnv(),
       reuseExistingServer: false,
       timeout: 120_000,
     },
