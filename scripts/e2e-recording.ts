@@ -5,10 +5,10 @@
 // step, and every spec is recorded on video, so the recording can be watched.
 
 /** The pause before each browser action in recording mode. */
-export const E2E_RECORD_SLOW_MO_MS = 1000;
+export const E2E_RECORD_SLOW_MO_MS = 500;
 
 /** How long the screen holds after each step of a spec that opts in, in recording mode. */
-export const E2E_RECORD_HOLD_MS = 1500;
+export const E2E_RECORD_HOLD_MS = 300;
 
 /**
  * The Playwright `use` options that turn recording mode on, or none when

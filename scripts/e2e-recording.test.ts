@@ -18,8 +18,8 @@ describe("e2eRecordingUse", () => {
     });
   });
 
-  it("paces each action by about a second", () => {
-    expect(E2E_RECORD_SLOW_MO_MS).toBe(1000);
+  it("paces each action by half a second", () => {
+    expect(E2E_RECORD_SLOW_MO_MS).toBe(500);
   });
 });
 
@@ -36,7 +36,7 @@ describe("e2eRecordingHoldMs", () => {
     expect(e2eRecordingHoldMs({ E2E_RECORD: "1" })).toBe(E2E_RECORD_HOLD_MS);
   });
 
-  it("holds for about a second and a half, long enough to read a toast", () => {
-    expect(E2E_RECORD_HOLD_MS).toBe(1500);
+  it("holds for 300 ms after each step, a short pause that keeps the recording about twice as long", () => {
+    expect(E2E_RECORD_HOLD_MS).toBe(300);
   });
 });
