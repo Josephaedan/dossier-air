@@ -1,0 +1,62 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
+
+import { watchProfileWrites } from "./watch-writes";
+
+// The one seam where every write to what a resume is made from is noticed (#15).
+const written = vi.hoisted(() => ({ calls: 0, fail: false }));
+vi.mock("./queue", () => ({
+  onProfileWrite: async () => {
+    written.calls += 1;
+    if (written.fail) throw new Error("queue is down");
+  },
+}));
+vi.mock("@/lib/log", () => ({ logServerError: vi.fn(), logServerWarning: vi.fn() }));
+
+const raw = createTestClient();
+const prisma = watchProfileWrites(raw);
+
+beforeEach(async () => {
+  written.calls = 0;
+  written.fail = false;
+  await resetDatabase(raw);
+});
+afterAll(() => raw.$disconnect());
+
+describe("watchProfileWrites (#15)", () => {
+  it("notices every kind of write to the profile's content", async () => {
+    const skill = await prisma.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } });
+    await prisma.skill.update({ where: { id: skill.id }, data: { name: "Sketch" } });
+    await prisma.skill.updateMany({ data: { group: "Tools" } });
+    await prisma.skill.upsert({ where: { id: "nope" }, create: { profileId: TEST_PROFILE_ID, name: "Axure" }, update: {} });
+    await prisma.skill.delete({ where: { id: skill.id } });
+    await prisma.skill.deleteMany();
+    await prisma.profileField.create({ data: { key: "phone", value: "1" } });
+    await prisma.profile.update({ where: { id: TEST_PROFILE_ID }, data: { headline: "Lead" } });
+    await prisma.experience.createMany({ data: [{ profileId: TEST_PROFILE_ID, role: "A", company: "B" }] });
+    expect(written.calls).toBe(9);
+  });
+
+  it("ignores reads, and writes to things a resume isn't made from", async () => {
+    await prisma.skill.findMany();
+    await prisma.profile.findFirst();
+    await prisma.setting.create({ data: { key: "paper", value: "LETTER" } });
+    await prisma.job.create({ data: { type: "x", input: {} } });
+    await prisma.fact.create({ data: { text: "I like tests" } });
+    expect(written.calls).toBe(0);
+  });
+
+  it("notices a write made inside a transaction", async () => {
+    await prisma.$transaction(async (tx) => {
+      await tx.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } });
+    });
+    expect(written.calls).toBe(1);
+  });
+
+  it("never fails the write when noticing it fails", async () => {
+    written.fail = true;
+    await expect(prisma.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } })).resolves.toMatchObject({ name: "Figma" });
+    expect(await raw.skill.count()).toBe(1);
+  });
+});

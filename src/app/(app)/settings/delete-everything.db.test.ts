@@ -40,6 +40,7 @@ beforeEach(async () => {
   testBlobStore.clear();
   await testBlobStore.put(backupPath("dossier-backup-nightly-2026-09-27-030000.json"), "{}", { contentType: "application/json" });
   await testBlobStore.put("downloads/finished.zip", "zip", { contentType: "application/zip" });
+  await testBlobStore.put("public/latest-resume.pdf", "%PDF", { contentType: "application/pdf" });
   await testBlobStore.put("imports/0b6f1d2e.json", "{}", { contentType: "application/json" });
   redirected.to = "";
   await resetDatabase(prisma());

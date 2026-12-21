@@ -60,6 +60,14 @@ export const INSTALL_SETTINGS: readonly string[] = [
   // An import must never open the MCP connector's addresses on this server (#221), or let another app sign in (#281).
   "connectorEnabledAt",
   "connectorRedirects",
+  // An import must never switch on the Public resume (#15), or change what strangers see, who may embed it or what it may spend.
+  "publicResume",
+  "publicProfileId",
+  "publicFields",
+  "visitorThemeId",
+  "publicOrigins",
+  "visitorBudgetUsd",
+  "latestResumeRenderedAt",
 ];
 
 const date = z.iso.datetime().transform((value) => new Date(value));

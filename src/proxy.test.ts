@@ -111,6 +111,14 @@ describe("proxy", () => {
     expect((await proxy(request("/api/mcpx"))).status).toBe(401);
   });
 
+  it("lets the Public resume's addresses through without a session, and nothing like them (#15)", async () => {
+    for (const path of ["/api/public/resume", "/api/public/tailor"]) {
+      expect((await proxy(request(path))).headers.get("x-middleware-next"), path).toBe("1");
+    }
+    expect((await proxy(request("/api/publicity"))).status).toBe(401);
+    expect((await proxy(request("/api/pdf/public"))).status).toBe(401);
+  });
+
   it("answers API requests with 401 JSON instead of a redirect", async () => {
     const response = await proxy(request("/api/pdf/1"));
     expect(response.status).toBe(401);

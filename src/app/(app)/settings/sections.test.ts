@@ -22,6 +22,12 @@ describe("settings sections", () => {
     expect(SETTINGS_GROUPS.flatMap((group) => group.sections)).toEqual(SETTINGS_SECTIONS.map((section) => section.id));
   });
 
+  it("has the Public resume with the connected services, after the MCP connector (#15)", () => {
+    expect(SETTINGS_GROUPS.find((group) => group.sections.includes("public"))).toMatchObject({ label: "Connected", sections: ["google", "notifications", "connector", "public"] });
+    expect(settingsSectionFromParam("public")).toBe("public");
+    expect(settingsSectionHref("public")).toBe("/settings?section=public");
+  });
+
   it("has Prompts with what's written, after Documents (E39-3)", () => {
     expect(SETTINGS_GROUPS.find((group) => group.sections.includes("prompts"))).toMatchObject({ label: "Writing", sections: ["ai", "documents", "prompts", "scoring"] });
     expect(settingsSectionFromParam("prompts")).toBe("prompts");

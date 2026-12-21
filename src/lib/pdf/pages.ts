@@ -15,3 +15,6 @@ export const printBasePath = (fit = 0, profileId?: string) => {
   const params = new URLSearchParams({ ...(profileId ? { profile: profileId } : {}), ...(fit > 0 ? { fit: String(fit) } : {}) }).toString();
   return params ? `/print/base?${params}` : "/print/base";
 };
+
+/** The Latest resume's print path (#15): the Public profile in the Visitor theme, with the Public fields applied. */
+export const PRINT_PUBLIC_PATH = "/print/public";

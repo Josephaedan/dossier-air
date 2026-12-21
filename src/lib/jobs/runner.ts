@@ -144,12 +144,12 @@ export async function startJob<I, R>(
     },
     select: { id: true },
   });
-  schedule(job.id);
+  scheduleJob(job.id);
   return job.id;
 }
 
 /** Runs the job after the response that started it, here; its row says whether it's still wanted. */
-function schedule(id: string): void {
+export function scheduleJob(id: string): void {
   const work = () => runJob(id).catch((error: unknown) => logServerError(`job ${id}`, error));
   try {
     after(work);
@@ -166,7 +166,7 @@ export async function retryJob(id: string): Promise<boolean> {
     data: { status: JobStatus.QUEUED, step: null, error: null, result: Prisma.DbNull, startedAt: null, finishedAt: null },
   });
   if (count === 0) return false;
-  schedule(id);
+  scheduleJob(id);
   return true;
 }
 

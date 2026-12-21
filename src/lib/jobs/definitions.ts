@@ -22,3 +22,4 @@ import "./portal-search";
 import "@/lib/startups/refresh";
 import "@/lib/connector/draft";
 import "@/lib/notifications/notify";
+import "@/lib/public-resume/render-job";

@@ -1,4 +1,4 @@
-import { Bell, Bot, Database, FileText, Gauge, Info, Mail, PenLine, Plug, Search, Sparkles, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Database, FileText, Gauge, Globe, Info, Mail, PenLine, Plug, Search, Sparkles, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/cn";
@@ -16,6 +16,7 @@ const ICONS: Record<SettingsSectionId, LucideIcon> = {
   google: Mail,
   notifications: Bell,
   connector: Plug,
+  public: Globe,
   data: Database,
   about: Info,
 };

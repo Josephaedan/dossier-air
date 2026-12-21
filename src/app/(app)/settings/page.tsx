@@ -42,11 +42,14 @@ import { JobSearchSection } from "./job-search-section";
 import { ScoringSection } from "./scoring-section";
 import { AboutSection, type AboutFacts } from "./about-section";
 import { ConnectorSection } from "./connector-section";
+import { PublicResumeSection } from "./public-resume-section";
 import { NotificationsSection } from "./notifications-section";
 import { settingsSectionFromParam } from "./sections";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
+import { publicProfileId } from "@/lib/public-resume/profile";
 import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
+import { loadThemes } from "@/lib/theme-data";
 import { listChannels, listDeliveries } from "@/lib/notifications/store";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -129,6 +132,22 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <ConnectorSection
           initial={{ on: settings.connectorEnabledAt !== null, redirects: settings.connectorRedirects, tokens: await listPersonalTokens() }}
           address={mcpUrl(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin()))}
+        />
+      ) : section === "public" ? (
+        <PublicResumeSection
+          initial={{
+            on: settings.publicResume,
+            profileId: (await publicProfileId(settings)) ?? "",
+            profileMissing: (await publicProfileId(settings)) === null,
+            profiles: await listProfiles(),
+            fields: settings.publicFields,
+            themeId: settings.visitorThemeId,
+            themes: (await loadThemes()).map(({ id, name }) => ({ id, name })),
+            origins: settings.publicOrigins,
+            budgetUsd: settings.visitorBudgetUsd,
+            renderedAt: settings.latestResumeRenderedAt,
+          }}
+          address={`${env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())}/api/public/resume`}
         />
       ) : section === "data" ? (
         <DataSection

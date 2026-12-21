@@ -143,6 +143,7 @@ export async function loadSettingsStatus(now = new Date()): Promise<SettingsStat
     google,
     notifications: { channels: channels.map((channel) => ({ name: channel.name, summary: channel.summary, paused: channel.pausedAt !== null })), lastSent: deliveries[0] ? `${deliveries[0].event}, ${deliveries[0].when}` : null },
     connector: { on: settings.connectorEnabledAt !== null },
+    publicResume: { on: settings.publicResume },
     data: {
       nightly: settings.nightlyBackup,
       retentionDays: env.DOSSIER_BACKUP_RETENTION_DAYS,
