@@ -112,7 +112,7 @@ describe("proxy", () => {
   });
 
   it("lets the Public resume's addresses through without a session, and nothing like them (#15)", async () => {
-    for (const path of ["/api/public/resume", "/api/public/tailor"]) {
+    for (const path of ["/api/public/resume", "/api/public/resume/preview", "/api/public/tailor"]) {
       expect((await proxy(request(path))).headers.get("x-middleware-next"), path).toBe("1");
     }
     expect((await proxy(request("/api/publicity"))).status).toBe(401);

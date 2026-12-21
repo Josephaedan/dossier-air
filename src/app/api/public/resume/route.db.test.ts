@@ -8,7 +8,7 @@ import { createTestClient, resetDatabase } from "@/test/db";
 
 import { seedBuiltIns } from "../../../../../prisma/seed/built-ins";
 
-import { renderPdf } from "@/lib/pdf/render";
+import { renderPdfWithPreview } from "@/lib/pdf/render";
 import { cancelJob } from "@/lib/jobs/runner";
 import { latestResumeTiming } from "@/lib/public-resume/render-job";
 
@@ -24,9 +24,10 @@ vi.mock("@/lib/prisma", async () => {
 });
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32) } }));
 vi.mock("@/lib/pdf/render", () => ({
-  renderPdf: vi.fn(async () => {
+  renderPdfWithPreview: vi.fn(async () => {
     const { profile, theme } = await loadPublicResumeDocument();
-    return new TextEncoder().encode(`%PDF ${theme.id} ${JSON.stringify(profile.basics)}`);
+    const text = `${theme.id} ${JSON.stringify(profile.basics)}`;
+    return { pdf: new TextEncoder().encode(`%PDF ${text}`), preview: new TextEncoder().encode(`PNG ${text}`) };
   }),
 }));
 
@@ -40,7 +41,7 @@ const text = async (response: Response) => new TextDecoder().decode(new Uint8Arr
 beforeEach(async () => {
   // A job queued for a Visitor waits, so a test sees it queued and not rendered.
   latestResumeTiming.ms = 60_000;
-  vi.mocked(renderPdf).mockClear();
+  vi.mocked(renderPdfWithPreview).mockClear();
   testBlobStore.clear();
   await resetDatabase(prisma());
   await seedBuiltIns(prisma());
@@ -122,7 +123,7 @@ describe("GET /api/public/resume: Public fields and re-rendering", () => {
     }
     // One render is queued, to run in the background, however many Visitors came.
     expect(await prisma().job.count({ where: { type: "render-latest-resume" } })).toBe(1);
-    expect(renderPdf).not.toHaveBeenCalled();
+    expect(renderPdfWithPreview).not.toHaveBeenCalled();
   });
 
   it("answers as if it were off when the Public profile the Owner chose has been deleted, rather than serve another profile", async () => {
@@ -180,3 +181,36 @@ describe("GET /api/public/resume: allowed sites", () => {
     expect((await get({ origin: ME })).status).toBe(403);
   });
 });
+
+describe("GET /api/public/resume: framing (#21)", () => {
+  beforeEach(async () => {
+    await changePublicResume({ on: true });
+  });
+
+  it("may be framed by this deployment's own pages alone until the Owner allows a site", async () => {
+    const response = await get();
+    expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    expect(response.headers.get("x-frame-options")).toBeNull();
+  });
+
+  it("may be framed by exactly the Allowed sites, and by no other", async () => {
+    await saveSettings({ publicOrigins: [ME, "http://localhost:4000"] });
+    const response = await get({ origin: ME });
+    expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'self' https://me.example http://localhost:4000");
+    // The same for a plain link or a frame, which send no Origin.
+    expect((await get()).headers.get("content-security-policy")).toBe("frame-ancestors 'self' https://me.example http://localhost:4000");
+  });
+
+  it("writes a stored value that isn't a plain origin out of the policy", async () => {
+    await saveSettings({ publicOrigins: [ME, "https://evil.example; script-src *"] });
+    expect((await get()).headers.get("content-security-policy")).toBe("frame-ancestors 'self' https://me.example");
+  });
+
+  it("sends no policy with an answer that isn't the PDF's to give: off, or a refused site", async () => {
+    await saveSettings({ publicOrigins: [ME] });
+    expect((await get({ origin: "https://evil.example" })).headers.get("content-security-policy")).toBeNull();
+    await changePublicResume({ on: false });
+    expect((await get()).headers.get("content-security-policy")).toBeNull();
+  });
+});
+

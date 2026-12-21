@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cancelJob } from "@/lib/jobs/runner";
-import { renderPdf } from "@/lib/pdf/render";
+import { renderPdfWithPreview } from "@/lib/pdf/render";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
@@ -25,10 +25,10 @@ vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32) } }));
 // Each render is held until the test lets it go, and says which render it was.
 const renders = vi.hoisted(() => ({ count: 0, release: [] as (() => void)[], held: true }));
 vi.mock("@/lib/pdf/render", () => ({
-  renderPdf: vi.fn(async () => {
+  renderPdfWithPreview: vi.fn(async () => {
     const n = ++renders.count;
     if (renders.held) await new Promise<void>((resolve) => renders.release.push(resolve));
-    return new TextEncoder().encode(`%PDF #${n}`);
+    return { pdf: new TextEncoder().encode(`%PDF #${n}`), preview: new TextEncoder().encode(`PNG #${n}`) };
   }),
 }));
 
@@ -50,7 +50,7 @@ beforeEach(async () => {
   renders.release = [];
   renders.held = false;
   testBlobStore.clear();
-  vi.mocked(renderPdf).mockClear();
+  vi.mocked(renderPdfWithPreview).mockClear();
   await resetDatabase(raw());
   await seedBuiltIns(raw());
 });
@@ -67,7 +67,7 @@ describe("keeping the Latest resume up to date with edits (#15)", () => {
     await publicResume();
     await edit("Figma");
     // The edit returned with the job only queued or waiting: nothing is rendered yet.
-    expect(renderPdf).not.toHaveBeenCalled();
+    expect(renderPdfWithPreview).not.toHaveBeenCalled();
     await until(async () => expect(await stored()).toBe("%PDF #1"));
     // The PDF is put before the render time is saved (latest.ts), so wait for that too.
     await until(async () => expect((await raw().setting.findUnique({ where: { key: "latestResumeRenderedAt" } }))?.value).toEqual(expect.any(String)));
@@ -81,7 +81,7 @@ describe("keeping the Latest resume up to date with edits (#15)", () => {
     for (const name of ["A", "B", "C", "D", "E"]) await edit(name);
     await until(async () => expect(await stored()).toBe("%PDF #1"));
     expect(await jobs()).toHaveLength(1);
-    expect(renderPdf).toHaveBeenCalledTimes(1);
+    expect(renderPdfWithPreview).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing while the Public resume is off", async () => {
@@ -94,9 +94,9 @@ describe("keeping the Latest resume up to date with edits (#15)", () => {
     await publicResume();
     renders.held = true;
     await edit("A");
-    await until(() => expect(renderPdf).toHaveBeenCalledTimes(1));
+    await until(() => expect(renderPdfWithPreview).toHaveBeenCalledTimes(1));
     await edit("B");
-    await until(() => expect(renderPdf).toHaveBeenCalledTimes(2));
+    await until(() => expect(renderPdfWithPreview).toHaveBeenCalledTimes(2));
     expect(await jobs()).toHaveLength(2);
     // The newer render finishes first; the older one, finishing after it, doesn't replace it.
     renders.release[1]();
@@ -111,7 +111,7 @@ describe("keeping the Latest resume up to date with edits (#15)", () => {
     await edit("A");
     await publicResume(false);
     await until(async () => expect((await jobs())[0].status).toBe("DONE"));
-    expect(renderPdf).not.toHaveBeenCalled();
+    expect(renderPdfWithPreview).not.toHaveBeenCalled();
   });
 
   it("removes the stored Latest resume, and renders nothing, when the Public profile was deleted", async () => {
@@ -121,7 +121,7 @@ describe("keeping the Latest resume up to date with edits (#15)", () => {
     await testBlobStore.put(LATEST_RESUME_PATH, "%PDF old");
     await prisma().profile.delete({ where: { id: "second" } });
     await until(async () => expect(await stored()).toBeNull());
-    expect(renderPdf).not.toHaveBeenCalled();
+    expect(renderPdfWithPreview).not.toHaveBeenCalled();
   });
 
   it("copes with more simultaneous edits than the database has connections, queueing one job", async () => {
@@ -133,7 +133,7 @@ describe("keeping the Latest resume up to date with edits (#15)", () => {
 
   it("queues one job however many Visitors find nothing stored, and none again right after a render failed", async () => {
     await publicResume();
-    vi.mocked(renderPdf).mockRejectedValueOnce(new Error("Chromium crashed"));
+    vi.mocked(renderPdfWithPreview).mockRejectedValueOnce(new Error("Chromium crashed"));
     // Long enough that the render only starts once every Visitor has been through.
     latestResumeTiming.ms = 500;
     await Promise.all(Array.from({ length: 6 }, () => queueLatestResume({ visitor: true })));

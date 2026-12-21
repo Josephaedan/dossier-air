@@ -68,6 +68,8 @@ export const INSTALL_SETTINGS: readonly string[] = [
   "publicOrigins",
   "visitorBudgetUsd",
   "latestResumeRenderedAt",
+  // What the embed script shows strangers on the Owner's site (#21).
+  "embedAppearance",
   // An import must never connect a Git repository or overwrite its scoped token (#22).
   "contentSource",
   "contentSourceRepo",

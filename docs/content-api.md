@@ -2,7 +2,7 @@
 
 Dossier Air serves the **Public profile** as a read-only [JSON Resume v1.0.0](https://jsonresume.org/schema/) document so your **Portfolio** or any static site can build directly from it without an API token.
 
-See [ADR-0002](adr/0002-content-source.md) and [ADR-0009](adr/0009-public-resume-api-shape.md) for the design decisions behind this endpoint.
+See [ADR-0002](adr/0002-content-source.md) and [ADR-0009](adr/0009-public-resume-api-shape.md) for the design decisions behind this endpoint. To embed the **Latest resume** button and tailoring widget directly on a page, see [Embedding the Public resume](embed.md).
 
 ## Endpoint
 

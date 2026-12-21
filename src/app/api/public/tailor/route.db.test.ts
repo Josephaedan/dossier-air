@@ -68,6 +68,11 @@ vi.mock("@/lib/ai/config", async (importOriginal) => ({
   isAiConfigured: async () => true,
 }));
 vi.mock("@/lib/pdf/render", () => ({
+  // The Latest resume's render, which also brings a PNG of its first page (#21).
+  renderPdfWithPreview: vi.fn(async () => {
+    const { profile, theme } = await loadPublicResumeDocument();
+    return { pdf: new TextEncoder().encode(`%PDF ${theme.id} ${JSON.stringify(profile.basics)}`), preview: new Uint8Array([137, 80, 78, 71]) };
+  }),
   renderPdf: vi.fn(async (path: string) => {
     if (path.startsWith("/print/public-tailored/")) {
       const id = path.slice("/print/public-tailored/".length);
@@ -1094,3 +1099,21 @@ describe("POST /api/public/tailor: monthly Visitor budget (#18)", () => {
     expect(await prisma().visitorUsage.count({ where: { month: "2027-01" } })).toBe(3);
   });
 });
+
+describe("GET /api/public/tailor/[id]: framing (#21)", () => {
+  it("may be framed by this deployment and by exactly the Allowed sites, and by no other", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ publicOrigins: [ME, "http://localhost:4000"] });
+    const events = await readSse(await POST(postRequest({ posting: POSTING }, { origin: ME }), undefined as never));
+    const id = new URL((events.find((e) => e.event === "result")!.data as { pdfUrl: string }).pdfUrl).pathname.split("/").pop()!;
+
+    const response = await GET_PDF(pdfRequest(id), pdfContext(id));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'self' https://me.example http://localhost:4000");
+    expect(response.headers.get("x-frame-options")).toBeNull();
+
+    await saveSettings({ publicOrigins: [] });
+    expect((await GET_PDF(pdfRequest(id), pdfContext(id))).headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+  });
+});
+

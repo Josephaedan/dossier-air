@@ -68,6 +68,26 @@ describe("SidebarProfiles (E27-5)", () => {
     expect(screen.getByRole("link", { name: /Product design/ })).not.toHaveTextContent("Default");
   });
 
+  it("links to Embed under the profiles, as an app-wide page and not one of a profile's (#21 review)", () => {
+    render(<SidebarProfiles {...nav()} />);
+    const embed = screen.getByRole("link", { name: "Embed" });
+    expect(embed).toHaveAttribute("href", "/embed");
+    expect(embed).not.toHaveAttribute("aria-current");
+    expect(within(screen.getByRole("list", { name: "Your profiles" })).queryByRole("link", { name: "Embed" })).not.toBeInTheDocument();
+    expect(embed.compareDocumentPosition(screen.getByRole("list", { name: "Your profiles" })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
+  it("marks Embed current on /embed, whichever profile is open and whether or not its pages are shown", () => {
+    pathname = "/embed";
+    const { unmount } = render(<SidebarProfiles {...nav()} />);
+    expect(screen.getByRole("link", { name: "Embed" })).toHaveAttribute("aria-current", "page");
+    // No profile row or page of the open one claims the page.
+    expect(screen.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page")).toHaveLength(1);
+    unmount();
+    render(<SidebarProfiles {...nav({ expanded: false })} />);
+    expect(screen.getByRole("link", { name: "Embed" })).toHaveAttribute("aria-current", "page");
+  });
+
   it("opens the New profile dialog from +", async () => {
     render(<SidebarProfiles {...nav()} />);
     await userEvent.click(screen.getByRole("button", { name: "New profile" }));

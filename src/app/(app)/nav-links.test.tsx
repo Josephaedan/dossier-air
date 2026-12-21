@@ -4,8 +4,10 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { sidebarStatuses } from "@/lib/applications-list";
+import { currentSection } from "@/lib/nav";
 
 import { NavLinks, type ApplicationsNav } from "./nav-links";
+import { SidebarFrame } from "./sidebar-frame";
 
 let pathname = "/";
 let search = "";
@@ -13,6 +15,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => pathname, useSearchParams
 vi.mock("next/link", () => ({
   default: ({ href, ...props }: ComponentProps<"a">) => <a href={href} {...props} />,
 }));
+vi.mock("./profile/profiles-actions", () => ({ newProfile: vi.fn(), renameProfileAction: vi.fn(), deleteProfileAction: vi.fn() }));
 
 function currentItem(path: string) {
   pathname = path;
@@ -38,6 +41,7 @@ describe("NavLinks", () => {
       "Agent",
       "Profile",
       "Base resume",
+      "Embed",
       "Usage",
       "Settings",
     ]);
@@ -50,6 +54,7 @@ describe("NavLinks", () => {
     expect(currentItem("/profile")).toEqual(["Profile"]);
     expect(currentItem("/resume")).toEqual(["Base resume"]);
     expect(currentItem("/leads")).toEqual(["Leads"]);
+    expect(currentItem("/embed")).toEqual(["Embed"]);
     expect(currentItem("/jobs")).toEqual(["Positions"]);
     expect(currentItem("/startups")).toEqual(["Startups"]);
     expect(currentItem("/usage")).toEqual(["Usage"]);
@@ -71,7 +76,47 @@ describe("NavLinks", () => {
 
   it("doesn't treat a path that only starts with the same letters as a match", () => {
     expect(currentItem("/profiles")).toEqual([]);
+    expect(currentItem("/embedded")).toEqual([]);
     expect(currentItem("/newsletter")).toEqual([]);
+  });
+
+  describe("Embed under Your profiles (#21 review)", () => {
+    const profiles = { profiles: [{ id: "p1", name: "Product design", strength: 80 }], openId: "p1", expanded: true };
+
+    it("is in the group's items, which give the rail's icons and the page bar's title", () => {
+      expect(currentSection("/embed")?.label).toBe("Embed");
+      pathname = "/";
+      render(
+        <SidebarFrame initialCollapsed brand={<span>Dossier Air</span>}>
+          <NavLinks profiles={profiles} />
+        </SidebarFrame>,
+      );
+      // Collapsed, the group's own items show, Embed after Base resume.
+      expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(expect.arrayContaining(["Profile", "Base resume", "Embed"]));
+      expect(screen.getByRole("link", { name: "Embed" })).toHaveAttribute("href", "/embed");
+    });
+
+    it("is listed once under the profiles in the expanded sidebar, after the profile rows and not as one of them", () => {
+      pathname = "/";
+      render(<NavLinks profiles={profiles} />);
+      const embed = screen.getAllByRole("link", { name: "Embed" });
+      expect(embed).toHaveLength(1);
+      expect(embed[0]).toHaveAttribute("href", "/embed");
+      expect(within(screen.getByRole("list", { name: "Your profiles" })).queryByRole("link", { name: "Embed" })).not.toBeInTheDocument();
+      const links = screen.getAllByRole("link").map((link) => link.textContent);
+      expect(links.indexOf("Embed")).toBeGreaterThan(links.findIndex((text) => text?.startsWith("Product design")));
+    });
+
+    it("is the current page on /embed in the expanded sidebar, and nothing else is", () => {
+      pathname = "/embed";
+      render(<NavLinks profiles={profiles} />);
+      const current = screen
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page")
+        .map((link) => link.textContent);
+      expect(current).toEqual(["Embed"]);
+      expect(screen.getByRole("link", { name: "Embed" })).toHaveClass("bg-nav-active", "font-medium");
+    });
   });
 
   describe("statuses under Applications (E27-4)", () => {

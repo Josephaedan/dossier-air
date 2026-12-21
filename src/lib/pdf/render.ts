@@ -1,8 +1,9 @@
 import "server-only";
 
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 
 import { env } from "@/lib/env";
+import { logServerError } from "@/lib/log";
 
 import { browserLaunchOptions, onVercel } from "./browser-launch";
 import { PRINT_TOKEN_HEADER, signPrintToken } from "./print-token";
@@ -93,12 +94,13 @@ function release(): void {
   }
 }
 
-/**
- * Prints an app page (e.g. "/print/base") to a PDF at the page size its
- * print CSS sets. Chromium may only talk to the app: anything else is
- * blocked, so fonts come from the bundle and nothing leaves the server.
- */
-export async function renderPdf(path: string): Promise<Uint8Array> {
+/** CSS pixels per millimetre, as Chromium lays out a screen. */
+const PX_PER_MM = 96 / 25.4;
+/** What a preview is taken at when the page's paper can't be read: A4 without margins. */
+const FALLBACK_SHEET = { widthMm: 210, heightMm: 297, margin: "0" };
+
+/** Runs `work` on a print page, in this render's slot and a context of its own that can reach only the app. */
+async function onPrintPage<T>(path: string, work: (page: Page) => Promise<T>): Promise<T> {
   await acquire();
   try {
     const origin = appOrigin();
@@ -116,11 +118,66 @@ export async function renderPdf(path: string): Promise<Uint8Array> {
       // page, which answers 200. Printing that would hand it over as the document.
       if (response.request().redirectedFrom()) throw new Error(`The print page ${path} redirected to ${new URL(page.url()).pathname}.`);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      return await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      return await work(page);
     } finally {
       await context.close();
     }
   } finally {
     release();
   }
+}
+
+const printToPdf = (page: Page) => page.pdf({ preferCSSPageSize: true, printBackground: true });
+
+/**
+ * Prints an app page (e.g. "/print/base") to a PDF at the page size its
+ * print CSS sets. Chromium may only talk to the app: anything else is
+ * blocked, so fonts come from the bundle and nothing leaves the server.
+ */
+export async function renderPdf(path: string): Promise<Uint8Array> {
+  return onPrintPage(path, printToPdf);
+}
+
+/**
+ * A PNG of the page's first sheet, as it prints: laid out at the paper's size
+ * from the page's own `@page` rule (size and margins, which a screenshot
+ * doesn't apply by itself), in print styles. About 800 px wide, which is
+ * plenty for a thumbnail.
+ */
+async function firstSheetPng(page: Page): Promise<Uint8Array> {
+  const read = await page.evaluate(() => {
+    for (const sheet of Array.from(document.styleSheets)) {
+      for (const rule of Array.from(sheet.cssRules)) {
+        if (!(rule instanceof CSSPageRule)) continue;
+        const size = /size:\s*([\d.]+)mm\s+([\d.]+)mm/.exec(rule.cssText);
+        const margin = /margin:\s*([^;]+);/.exec(rule.cssText);
+        if (size) return { widthMm: Number(size[1]), heightMm: Number(size[2]), margin: margin?.[1] ?? "0" };
+      }
+    }
+    return null;
+  });
+  const { widthMm, heightMm, margin } = read ?? FALLBACK_SHEET;
+  const width = Math.round(widthMm * PX_PER_MM);
+  const height = Math.round(heightMm * PX_PER_MM);
+  await page.emulateMedia({ media: "print" });
+  await page.setViewportSize({ width, height });
+  // The page margins are the body's, as there are no pages on a screen.
+  await page.addStyleTag({ content: `html { margin: 0 !important; } body { margin: ${margin} !important; }` });
+  return page.screenshot({ type: "png", clip: { x: 0, y: 0, width, height } });
+}
+
+/**
+ * `renderPdf()`, and a PNG of the first page from the same Chromium page, for
+ * a document shown as a thumbnail (the Latest resume, #21). Failing to take
+ * the picture never costs the PDF: it's null then.
+ */
+export async function renderPdfWithPreview(path: string): Promise<{ pdf: Uint8Array; preview: Uint8Array | null }> {
+  return onPrintPage(path, async (page) => {
+    const pdf = await printToPdf(page);
+    const preview = await firstSheetPng(page).catch((error: unknown) => {
+      logServerError("renderPdfWithPreview", error);
+      return null;
+    });
+    return { pdf, preview };
+  });
 }

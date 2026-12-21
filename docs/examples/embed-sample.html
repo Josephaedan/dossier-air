@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dossier Air Embed Sample</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 3rem 1.5rem;
+        font-family: Georgia, "Times New Roman", serif;
+        background: #f5f2eb;
+        color: #1f1e1a;
+      }
+
+      main {
+        max-width: 48rem;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 2rem;
+      }
+
+      p {
+        margin: 0;
+        line-height: 1.6;
+      }
+
+      /* Optional: customize the embed using documented CSS variables. They win over
+         the look chosen on Dossier Air's Embed page; delete this block to use that. */
+      #resume-widget {
+        --dossier-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --dossier-bg: #fffdf8;
+        --dossier-surface: #f4efe6;
+        --dossier-text: #1f1e1a;
+        --dossier-muted: #5c574d;
+        --dossier-accent: #1f4e5f;
+        --dossier-accent-text: #ffffff;
+        --dossier-border: #d9d2c5;
+        --dossier-radius: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Alex Example — Resume</h1>
+        <p>
+          Replace the <code>src</code> URL below with your own Dossier Air address,
+          and make sure this page's origin is listed under
+          <strong>Settings &rarr; Public resume &rarr; Allowed sites</strong>.
+        </p>
+      </header>
+
+      <section id="resume-widget" aria-label="Public resume"></section>
+
+      <!-- Replace https://dossier.example with your Dossier Air deployment URL. -->
+      <script
+        src="https://dossier.example/api/public/embed.js"
+        data-target="#resume-widget"
+        async
+      ></script>
+    </main>
+  </body>
+</html>
