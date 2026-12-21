@@ -266,8 +266,12 @@ export async function fillPosting(page: Page, text: string): Promise<void> {
 export async function routeBrowserBlobUploads(page: Page): Promise<void> {
   await page.route(/^https:\/\/vercel\.com\/api\/blob\b/, async (route) => {
     const request = route.request();
-    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
-    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "*" };
+    // A preflight asks for the upload's own headers (authorization among them): "*" doesn't cover
+    // authorization, so the request names them back.
+    if (request.method() === "OPTIONS") {
+      return route.fulfill({ status: 204, headers: { ...cors, "access-control-allow-headers": request.headers()["access-control-request-headers"] ?? "*" } });
+    }
     const sent = request.postDataBuffer();
     const headers = request.headers();
     const response = await fetch(`${FAKE_BLOB_URL}/${new URL(request.url()).search}`, {

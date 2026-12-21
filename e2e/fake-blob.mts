@@ -52,7 +52,10 @@ function describe(pathname: string) {
 const pathnameOf = (value: string) => (value.startsWith("http") ? decodeURIComponent(new URL(value).pathname.replace(/^\/blob\//, "")) : value);
 
 createServer(async (request, response) => {
-  if (request.method === "OPTIONS") return void response.writeHead(204, CORS).end();
+  // A browser preflight names the upload's headers, authorization among them, which "*" doesn't cover.
+  if (request.method === "OPTIONS") {
+    return void response.writeHead(204, { ...CORS, "access-control-allow-headers": String(request.headers["access-control-request-headers"] ?? "*") }).end();
+  }
   const url = new URL(request.url ?? "/", origin);
   if (url.pathname === "/health") return send(response, 200, { ok: true });
 
