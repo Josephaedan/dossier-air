@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+const SERVERLESS_CHROMIUM = "./node_modules/@sparticuz/chromium/bin/**";
+
 const nextConfig: NextConfig = {
   logging: {
     // In development, Next.js logs every Server Action call with its
@@ -9,9 +11,20 @@ const nextConfig: NextConfig = {
   },
   // PDF rendering (src/lib/pdf/render.ts) launches playwright-core, which reads
   // its browsers.json by a computed path that Vercel's file tracing can't
-  // follow, so that one file goes into the functions. Standalone output and the
-  // rest of playwright-core stay out (issue #13 replaces this with serverless Chromium).
-  outputFileTracingIncludes: { "/**": ["./node_modules/playwright-core/browsers.json"] },
+  // follow, so that one file goes into every function. Chromium itself
+  // (@sparticuz/chromium, src/lib/pdf/browser-launch.ts) is unpacked from brotli
+  // files at run time, which tracing can't see either, so it goes only into the
+  // functions that print PDFs (ADR-0007): the PDF route, the application page
+  // (which sends PDFs by e-mail) and Settings (Download all PDFs).
+  outputFileTracingIncludes: {
+    "/**": ["./node_modules/playwright-core/browsers.json"],
+    "/api/pdf": [SERVERLESS_CHROMIUM],
+    "/applications/**": [SERVERLESS_CHROMIUM],
+    "/settings": [SERVERLESS_CHROMIUM],
+  },
+  // Route keys match as substrings, so "/api/pdf" reaches the held-PDF download
+  // too; it only reads the Blob store, so it's taken back out.
+  outputFileTracingExcludes: { "/api/pdf/\\[id\\]": [SERVERLESS_CHROMIUM] },
   poweredByHeader: false,
   // Nothing uses next/image: photos are data URLs, drawn as they are. Without
   // this, /_next/image still answers anyone, signed in or not, and it's where
