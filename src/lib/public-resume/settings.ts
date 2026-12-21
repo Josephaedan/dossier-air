@@ -1,0 +1,47 @@
+import "server-only";
+
+import { loadSettings, saveSettings } from "@/lib/settings-data";
+import type { SettingsData } from "@/lib/settings";
+
+import type { PublicFields } from "./fields";
+import { removeLatestResume, renderLatestResume } from "./latest";
+
+/** What the Owner can change about the Public resume at once. */
+export type PublicResumeChange = Partial<{
+  on: boolean;
+  /** The Public profile; null for the first one. */
+  profileId: string | null;
+  fields: PublicFields;
+  themeId: string;
+  budgetUsd: number;
+}>;
+
+/** The settings the Latest resume is made from. */
+const madeFrom = (settings: SettingsData) => JSON.stringify([settings.publicProfileId, settings.publicFields, settings.visitorThemeId]);
+
+/**
+ * Saves a change to the Public resume's settings and keeps the Latest resume
+ * in step: rendered when it's turned on or the Public profile, Public fields
+ * or Visitor theme change, and removed when it's turned off. The old file goes
+ * before the new one is rendered, so a render that fails never leaves a file
+ * that shows what the Owner has just hidden; the next request renders again.
+ */
+export async function changePublicResume(change: PublicResumeChange): Promise<void> {
+  const before = await loadSettings();
+  await saveSettings({
+    publicResume: change.on,
+    publicProfileId: change.profileId,
+    publicFields: change.fields,
+    visitorThemeId: change.themeId,
+    visitorBudgetUsd: change.budgetUsd,
+  });
+  const after = await loadSettings();
+
+  if (!after.publicResume) {
+    if (before.publicResume) await removeLatestResume();
+    return;
+  }
+  if (before.publicResume && madeFrom(before) === madeFrom(after)) return;
+  await removeLatestResume();
+  await renderLatestResume();
+}

@@ -28,6 +28,7 @@ import { fetchConfigText, installPortal, loadInstalledPortals, MAX_CONFIG_BYTES,
 import { listEntries } from "@/lib/portals/list-field";
 import { cancelJob, startJob } from "@/lib/jobs/runner";
 import { redirectProblem } from "@/lib/connector/oauth";
+import { removeLatestResume } from "@/lib/public-resume/latest";
 import { createPersonalToken, listPersonalTokens, revokeAllPersonalTokens, revokePersonalToken } from "@/lib/connector/personal-tokens";
 import { countTailoredDocuments, deleteAllDownloads, zipPdfsJob } from "@/lib/jobs/zip-pdfs";
 import { disconnectGoogle } from "@/lib/google/account";
@@ -588,7 +589,7 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
   await seedBuiltIns(prisma);
   await firstProfileId();
   await loadInstalledPortals();
-  await Promise.all([deleteAllBackups(), deleteAllDownloads(), deleteAllStagedImports()]);
+  await Promise.all([deleteAllBackups(), deleteAllDownloads(), deleteAllStagedImports(), removeLatestResume()]);
 
   revalidatePath("/", "layout");
   redirect("/");
