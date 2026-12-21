@@ -49,7 +49,7 @@ async function enablePublicResumeForOrigin(page: Page, origin: string): Promise<
   await expect(page.getByText(/^Rendered /)).toBeVisible({ timeout: 30_000 });
 
   await page.getByLabel("Site address").fill(origin);
-  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("list", { name: "Allowed sites" })).toContainText(origin);
 }
 
