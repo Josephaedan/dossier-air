@@ -182,3 +182,57 @@ export async function getPublicProfile() {
   return response.json();
 }
 ```
+
+## Profile changed webhooks
+
+In **Settings → Public resume → Profile changed webhooks**, you can list up to 10 webhook URLs (for example a Vercel, Netlify, or Cloudflare Pages deploy hook). Whenever the **Public profile** changes — including profile content edits, changing which profile is the Public profile, or changing Public fields — Dossier Air sends a signed `POST` request to each configured URL. Changes to a **Theme** or the **Visitor budget** do not trigger webhooks.
+
+Rapid edits are folded together: after the first change, Dossier Air waits a few seconds before sending so editing several bullets triggers one rebuild per URL rather than one per edit. Edits made while a delivery is already in progress queue one follow-up delivery.
+
+### Request format
+
+```http
+POST <your webhook URL>
+Content-Type: application/json
+User-Agent: Dossier/<version>
+X-Dossier-Event: profile.changed
+X-Dossier-Signature: t=1797865200,v1=<hex-hmac-sha256>
+```
+
+```json
+{
+  "event": "profile.changed",
+  "at": "2026-12-21T15:00:00.000Z",
+  "profileUrl": "https://dossier.example/api/public/profile"
+}
+```
+
+- `event`: always `"profile.changed"`.
+- `at`: ISO 8601 timestamp when the delivery was prepared.
+- `profileUrl`: absolute Content API URL derived from `DOSSIER_PUBLIC_URL` (or the last origin Dossier Air was opened at), or `null` if neither is known.
+
+### Verifying `X-Dossier-Signature`
+
+Portfolio webhooks use the exact same signing scheme as Dossier's notification webhooks:
+
+1. Save the signing secret shown once when you add a webhook URL (stored encrypted in Postgres; never returned again).
+2. Parse `t` (Unix seconds) and `v1` (lowercase hex digest) from the `X-Dossier-Signature` header.
+3. Compute `HMAC-SHA256(secret, "<t>.<raw request body>")` as lowercase hex.
+4. Compare it to `v1` using a constant-time comparison (`crypto.timingSafeEqual`).
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verifyDossierSignature(secret: string, rawBody: string, header: string): boolean {
+  const parts = Object.fromEntries(header.split(",").map((pair) => pair.split("=")));
+  if (!parts.t || !parts.v1) return false;
+  const expected = createHmac("sha256", secret).update(`${parts.t}.${rawBody}`).digest("hex");
+  const actualBuf = Buffer.from(parts.v1, "hex");
+  const expectedBuf = Buffer.from(expected, "hex");
+  return actualBuf.length === expectedBuf.length && timingSafeEqual(actualBuf, expectedBuf);
+}
+```
+
+### Failures and retries
+
+Each webhook URL is delivered independently with a 15-second timeout and no redirects followed. A failing webhook never blocks other webhooks. Failures (without exposing the receiver's response body) are shown in **Settings → Public resume** along with the last attempt time, and failed webhooks are automatically retried on the next Public profile change.

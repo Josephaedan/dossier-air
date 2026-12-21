@@ -32,6 +32,8 @@ export const GOOGLE_TOKEN: SecretKind = { purpose: "google-token-encryption", as
 export const GOOGLE_CLIENT_SECRET: SecretKind = { purpose: "google-client-secret-encryption", associatedData: "dossier google client secret v1" };
 /** The fine-grained token for the connected Git Content source repository (#22). */
 export const CONTENT_SOURCE_TOKEN: SecretKind = { purpose: "content-source-token-encryption", associatedData: "dossier content source token v1" };
+/** A Portfolio "profile changed" webhook's signing secret (#28). */
+export const PORTFOLIO_WEBHOOK_SECRET: SecretKind = { purpose: "portfolio-webhook-secret-encryption", associatedData: "dossier portfolio webhook secret v1" };
 
 const VERSION = "v1";
 const IV_BYTES = 12;

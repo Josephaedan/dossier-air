@@ -1592,3 +1592,17 @@ model Lead {
   @@index([createdAt])
   @@index([seenAt])
 }
+
+/// A webhook URL called whenever the Public profile changes (#28), e.g. a static Portfolio deploy hook.
+model PortfolioWebhook {
+  id            String    @id @default(cuid())
+  url           String    @unique
+  /// The HMAC-SHA256 signing secret, encrypted with DOSSIER_SECRET (PORTFOLIO_WEBHOOK_SECRET). Never exported.
+  secretEnc     String
+  lastAttemptAt DateTime?
+  lastSuccessAt DateTime?
+  lastStatus    Int?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}

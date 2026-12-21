@@ -4,12 +4,18 @@ import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { watchProfileWrites } from "./watch-writes";
 
-// The one seam where every write to what a resume is made from is noticed (#15).
-const written = vi.hoisted(() => ({ calls: 0, fail: false }));
+// The one seam where every write to what a resume is made from is noticed (#15, #28).
+const written = vi.hoisted(() => ({ calls: 0, fail: false, webhookCalls: 0, webhookFail: false }));
 vi.mock("./queue", () => ({
   onProfileWrite: async () => {
     written.calls += 1;
     if (written.fail) throw new Error("queue is down");
+  },
+}));
+vi.mock("./webhook-job", () => ({
+  onPublicProfileChanged: async () => {
+    written.webhookCalls += 1;
+    if (written.webhookFail) throw new Error("webhook queue is down");
   },
 }));
 vi.mock("@/lib/log", () => ({ logServerError: vi.fn(), logServerWarning: vi.fn() }));
@@ -20,6 +26,8 @@ const prisma = watchProfileWrites(raw);
 beforeEach(async () => {
   written.calls = 0;
   written.fail = false;
+  written.webhookCalls = 0;
+  written.webhookFail = false;
   await resetDatabase(raw);
 });
 afterAll(() => raw.$disconnect());
@@ -36,6 +44,7 @@ describe("watchProfileWrites (#15)", () => {
     await prisma.profile.update({ where: { id: TEST_PROFILE_ID }, data: { headline: "Lead" } });
     await prisma.experience.createMany({ data: [{ profileId: TEST_PROFILE_ID, role: "A", company: "B" }] });
     expect(written.calls).toBe(9);
+    expect(written.webhookCalls).toBe(9);
   });
 
   it("ignores reads, and writes to things a resume isn't made from", async () => {
@@ -45,6 +54,15 @@ describe("watchProfileWrites (#15)", () => {
     await prisma.job.create({ data: { type: "x", input: {} } });
     await prisma.fact.create({ data: { text: "I like tests" } });
     expect(written.calls).toBe(0);
+    expect(written.webhookCalls).toBe(0);
+  });
+
+  it("notices Theme writes for the Latest resume, but not for Portfolio webhooks (#28)", async () => {
+    await prisma.theme.create({
+      data: { name: "Custom", headFont: "NEWSREADER", bodyFont: "INTER", accent: "#123456" },
+    });
+    expect(written.calls).toBe(1);
+    expect(written.webhookCalls).toBe(0);
   });
 
   it("notices a write made inside a transaction", async () => {

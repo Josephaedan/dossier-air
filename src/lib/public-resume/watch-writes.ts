@@ -9,8 +9,8 @@ import { logServerError } from "@/lib/log";
 // rather than in each. Any write to what a resume is made from counts, whichever
 // profile it's in: a burst of them folds into one render (queue.ts).
 
-/** The models a resume is made from: the basics, the profiles and their entries, and the themes. */
-const RESUME_MODELS = new Set([
+/** The models Public profile content (and the Content API) are made from: everything in RESUME_MODELS except Theme. */
+const PROFILE_CONTENT_MODELS = new Set([
   "Profile",
   "ProfileField",
   "Skill",
@@ -25,15 +25,18 @@ const RESUME_MODELS = new Set([
   "Reference",
   "CustomSection",
   "CustomItem",
-  "Theme",
 ]);
+
+/** The models a resume is made from: the basics, the profiles and their entries, and the themes. */
+const RESUME_MODELS = new Set([...PROFILE_CONTENT_MODELS, "Theme"]);
 
 const WRITES = /^(create|update|upsert|delete)/;
 
 /**
  * The client, telling queue.ts's `onProfileWrite` after every write to a model
- * a resume is made from. It never makes the write fail, and runs after it, so
- * the queue sees the new data.
+ * a resume is made from, and webhook-job.ts's `onPublicProfileChanged` after
+ * every write to Public profile content (excluding Theme). It never makes the
+ * write fail, and runs after it, so queued jobs see the new data.
  */
 export function watchProfileWrites(client: PrismaClient): PrismaClient {
   const watched = client.$extends({
@@ -47,6 +50,13 @@ export function watchProfileWrites(client: PrismaClient): PrismaClient {
               await (await import("./queue")).onProfileWrite();
             } catch (error) {
               logServerError("Queueing the Latest resume", error);
+            }
+            if (PROFILE_CONTENT_MODELS.has(model)) {
+              try {
+                await (await import("./webhook-job")).onPublicProfileChanged();
+              } catch (error) {
+                logServerError("Queueing Portfolio webhooks", error);
+              }
             }
           }
           return result;

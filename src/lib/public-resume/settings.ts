@@ -1,11 +1,13 @@
 import "server-only";
 
+import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import type { SettingsData } from "@/lib/settings";
 
 import type { PublicFields } from "./fields";
 import { removeLatestResume, renderLatestResume } from "./latest";
 import { publicProfileId } from "./profile";
+import { onPublicProfileChanged } from "./webhook-job";
 
 /** What the Owner can change about the Public resume at once. */
 export type PublicResumeChange = Partial<{
@@ -19,6 +21,8 @@ export type PublicResumeChange = Partial<{
 
 /** The settings the Latest resume is made from. */
 const madeFrom = (settings: SettingsData) => JSON.stringify([settings.publicProfileId, settings.publicFields, settings.visitorThemeId]);
+/** The settings the Content API (and Portfolio webhooks) depend on. */
+const profileMadeFrom = (settings: SettingsData) => JSON.stringify([settings.publicProfileId, settings.publicFields]);
 
 /**
  * Saves a change to the Public resume's settings and keeps the Latest resume
@@ -39,6 +43,14 @@ export async function changePublicResume(change: PublicResumeChange): Promise<vo
     visitorBudgetUsd: change.budgetUsd,
   });
   const after = await loadSettings();
+
+  if (profileMadeFrom(before) !== profileMadeFrom(after)) {
+    try {
+      await onPublicProfileChanged();
+    } catch (error) {
+      logServerError("Queueing Portfolio webhooks", error);
+    }
+  }
 
   if (!after.publicResume) {
     if (before.publicResume) await removeLatestResume();
