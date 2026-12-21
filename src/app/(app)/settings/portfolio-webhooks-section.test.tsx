@@ -67,7 +67,19 @@ describe("Settings → Profile changed webhooks (#28)", () => {
     expect(screen.queryByText("a1b2c3d4e5f6")).not.toBeInTheDocument();
   });
 
-  it("shows delivery status, failures with last attempt and retry note, and removes a webhook", async () => {
+  it("hides the revealed signing secret when that webhook is removed", async () => {
+    const user = userEvent.setup();
+    render(<PortfolioWebhooksSection initial={[]} />);
+
+    await user.type(screen.getByLabelText("Webhook URL"), "https://remove-me.example/hook");
+    await user.click(screen.getByRole("button", { name: "Add webhook" }));
+    expect(screen.getByText("a1b2c3d4e5f6")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Remove https:\/\/remove-me\.example\/hook/ }));
+    expect(screen.queryByText("a1b2c3d4e5f6")).not.toBeInTheDocument();
+  });
+
+  it("shows delivery status, previous success alongside failure with last attempt and retry note, and removes a webhook", async () => {
     const user = userEvent.setup();
     render(
       <PortfolioWebhooksSection
@@ -85,7 +97,7 @@ describe("Settings → Profile changed webhooks (#28)", () => {
             id: "wh_fail",
             url: "https://fail.example/hook",
             lastAttemptAt: "2026-12-21T14:45:00.000Z",
-            lastSuccessAt: null,
+            lastSuccessAt: "2026-12-21T13:15:00.000Z",
             lastStatus: 502,
             lastError: "The webhook answered 502.",
             createdAt: "2026-12-21T12:05:00.000Z",
@@ -95,6 +107,7 @@ describe("Settings → Profile changed webhooks (#28)", () => {
     );
 
     expect(screen.getByText(/Delivered /)).toBeInTheDocument();
+    expect(screen.getByText(/Last delivered /)).toBeInTheDocument();
     expect(screen.getByText(/The webhook answered 502\./)).toBeInTheDocument();
     expect(screen.getByText(/Retries on the next change\./)).toBeInTheDocument();
 

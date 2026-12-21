@@ -28,7 +28,9 @@ import { fetchConfigText, installPortal, loadInstalledPortals, MAX_CONFIG_BYTES,
 import { listEntries } from "@/lib/portals/list-field";
 import { cancelJob, startJob } from "@/lib/jobs/runner";
 import { redirectProblem } from "@/lib/connector/oauth";
+import { logServerError } from "@/lib/log";
 import { removeLatestResume } from "@/lib/public-resume/latest";
+import { onPublicProfileChanged } from "@/lib/public-resume/webhook-job";
 import { createPersonalToken, listPersonalTokens, revokeAllPersonalTokens, revokePersonalToken } from "@/lib/connector/personal-tokens";
 import { countTailoredDocuments, deleteAllDownloads, zipPdfsJob } from "@/lib/jobs/zip-pdfs";
 import { disconnectGoogle } from "@/lib/google/account";
@@ -467,7 +469,15 @@ export const updateSettings = action(
     timeZone: z.string().max(100).refine(isTimeZone, "That isn't a time zone.").optional(),
   }),
   async (changes) => {
+    const before = changes.entrySkills !== undefined ? await loadSettings() : null;
     await saveSettings(changes);
+    if (before && changes.entrySkills !== before.entrySkills) {
+      try {
+        await onPublicProfileChanged();
+      } catch (error) {
+        logServerError("Queueing Portfolio webhooks", error);
+      }
+    }
     return null;
   },
 );
@@ -558,6 +568,8 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     await tx.installedPortal.deleteMany();
     // Notification channels, their secrets and their delivery log (E26).
     await tx.notificationChannel.deleteMany();
+    // Portfolio "profile changed" webhooks and their signing secrets (#28).
+    await tx.portfolioWebhook.deleteMany();
     // What the job agent found (E16).
     await tx.agentCandidate.deleteMany();
     await tx.agentSearch.deleteMany();

@@ -44,17 +44,16 @@ export async function changePublicResume(change: PublicResumeChange): Promise<vo
   });
   const after = await loadSettings();
 
-  if (profileMadeFrom(before) !== profileMadeFrom(after)) {
+  if (!after.publicResume) {
+    if (before.publicResume) await removeLatestResume();
+    return;
+  }
+  if (!before.publicResume || profileMadeFrom(before) !== profileMadeFrom(after)) {
     try {
       await onPublicProfileChanged();
     } catch (error) {
       logServerError("Queueing Portfolio webhooks", error);
     }
-  }
-
-  if (!after.publicResume) {
-    if (before.publicResume) await removeLatestResume();
-    return;
   }
   if (before.publicResume && madeFrom(before) === madeFrom(after)) return;
   // Nothing to render while the Public profile the Owner chose is gone.

@@ -6,7 +6,9 @@ import { JobStatus } from "@/generated/prisma/enums";
 import { lockForTransaction } from "@/lib/db-lock";
 import { defineJob, scheduleJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
+import { loadSettings } from "@/lib/settings-data";
 
+import { publicProfileId } from "./profile";
 import { deliverPortfolioWebhooks } from "./webhooks";
 
 /** All "profile changed" webhook jobs share this key so rapid edits fold together. */
@@ -71,9 +73,18 @@ export async function queuePortfolioWebhooks(): Promise<void> {
   if (queued) scheduleJob(queued);
 }
 
-/** Called after writes that change the Public profile content (#28). */
-export async function onPublicProfileChanged(): Promise<void> {
-  if ((await prisma.portfolioWebhook.count()) > 0) {
-    await queuePortfolioWebhooks();
+/**
+ * Called after writes that change Public profile content (#28). Does nothing
+ * while the Public resume is off, when no webhooks are configured, or when the
+ * write targeted a profile other than the Public profile.
+ */
+export async function onPublicProfileChanged(profileId?: string): Promise<void> {
+  const on = await prisma.setting.findUnique({ where: { key: "publicResume" }, select: { value: true } });
+  if (on?.value !== "true") return;
+  if ((await prisma.portfolioWebhook.count()) === 0) return;
+  if (profileId) {
+    const activeId = await publicProfileId(await loadSettings());
+    if (activeId !== null && activeId !== profileId) return;
   }
+  await queuePortfolioWebhooks();
 }

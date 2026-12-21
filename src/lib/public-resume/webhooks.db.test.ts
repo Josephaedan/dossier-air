@@ -51,7 +51,14 @@ const prisma = () => db.client!;
 const jobs = () =>
   raw().job.findMany({ where: { type: "portfolio-webhooks" }, orderBy: { createdAt: "asc" } });
 const until = (check: () => unknown) => vi.waitFor(check, { timeout: 15_000, interval: 25 });
-const edit = (name: string) => prisma().skill.create({ data: { profileId: TEST_PROFILE_ID, name } });
+const edit = (name: string, profileId = TEST_PROFILE_ID) =>
+  prisma().skill.create({ data: { profileId, name } });
+const publicResume = (on = true) =>
+  raw().setting.upsert({
+    where: { key: "publicResume" },
+    create: { key: "publicResume", value: String(on) },
+    update: { value: String(on) },
+  });
 
 beforeEach(async () => {
   portfolioWebhookTiming.ms = 40;
@@ -80,6 +87,7 @@ beforeEach(async () => {
 
   await resetDatabase(raw());
   await seedBuiltIns(raw());
+  await publicResume(true);
 });
 
 afterEach(async () => {
@@ -94,9 +102,9 @@ afterAll(async () => {
 });
 
 describe("Portfolio webhooks CRUD & delivery (#28)", () => {
-  it("stores signing secrets encrypted, never lists them, and removes webhooks cleanly", async () => {
+  it("stores signing secrets encrypted with whsec_ prefix, never lists them, and removes webhooks cleanly", async () => {
     const { webhook, secret } = await addPortfolioWebhook("https://hooks.example/deploy");
-    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(secret).toMatch(/^whsec_[A-Za-z0-9_-]{43}$/);
     expect(webhook.url).toBe("https://hooks.example/deploy");
 
     const row = await raw().portfolioWebhook.findUniqueOrThrow({ where: { id: webhook.id } });
@@ -225,22 +233,61 @@ describe("Portfolio webhooks CRUD & delivery (#28)", () => {
     expect(await jobs()).toHaveLength(0);
   });
 
-  it("triggers webhooks when publicProfileId or publicFields change, not for theme or budget", async () => {
+  it("does not trigger webhooks when publicResume is off or when editing a non-Public profile", async () => {
+    await raw().profile.create({ data: { id: "private-profile", name: "Private", sort: 1 } });
+    await addPortfolioWebhook("https://hooks.example/deploy");
+
+    await edit("PrivateSkill", "private-profile");
+    expect(await jobs()).toHaveLength(0);
+
+    await publicResume(false);
+    await edit("HiddenSkill", TEST_PROFILE_ID);
+    expect(await jobs()).toHaveLength(0);
+  });
+
+  it("triggers webhooks when publicResume turns on, or when publicProfileId or publicFields change, not for theme or budget", async () => {
+    await publicResume(false);
     await raw().profile.create({ data: { id: "second", name: "Design", sort: 1 } });
     await addPortfolioWebhook("https://hooks.example/deploy");
 
     await changePublicResume({ themeId: "classic", budgetUsd: 25 });
     expect(await jobs()).toHaveLength(0);
 
-    await changePublicResume({ profileId: "second" });
+    // Turning Public resume on notifies Portfolios that the Content API is now live.
+    await changePublicResume({ on: true });
     await until(() => expect(receiver.calls).toHaveLength(1));
+    await until(async () => expect((await jobs()).every((j) => j.status === "DONE")).toBe(true));
+
+    await changePublicResume({ themeId: "editorial", budgetUsd: 10 });
+    expect(await jobs()).toHaveLength(1);
+
+    await changePublicResume({ profileId: "second" });
+    await until(() => expect(receiver.calls).toHaveLength(2));
     await until(async () => expect((await jobs()).every((j) => j.status === "DONE")).toBe(true));
 
     await changePublicResume({
       fields: { email: true, phone: true, address: false, location: true, links: true },
     });
-    await until(() => expect(receiver.calls).toHaveLength(2));
+    await until(() => expect(receiver.calls).toHaveLength(3));
     await until(async () => expect((await jobs()).every((j) => j.status === "DONE")).toBe(true));
+  });
+
+  it("handles a webhook deleted while its POST is in flight without breaking other webhooks", async () => {
+    const doomed = await addPortfolioWebhook("https://doomed.example/hook");
+    const healthy = await addPortfolioWebhook("https://healthy.example/hook");
+    receiver.hold = true;
+
+    const delivery = deliverPortfolioWebhooks({ now: new Date("2026-12-21T15:00:00Z") });
+    await until(() => expect(receiver.calls).toHaveLength(2));
+
+    await removePortfolioWebhook(doomed.webhook.id);
+    for (const release of receiver.release) release();
+
+    const result = await delivery;
+    expect(result).toEqual({ attempted: 2, succeeded: 2, failed: 0 });
+    const listed = await listPortfolioWebhooks();
+    expect(listed.map((w) => w.id)).toEqual([healthy.webhook.id]);
+    expect(listed[0].lastStatus).toBe(204);
   });
 
   it("copes with concurrent queueing calls and folds them into one job", async () => {

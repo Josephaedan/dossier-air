@@ -27,6 +27,13 @@ test("adds webhook URLs, delivers a signed profile.changed POST after edits, sho
   await expect(page.getByRole("heading", { name: "Profile changed webhooks" })).toBeVisible();
   await expect(page.getByText("No webhooks configured yet.")).toBeVisible();
 
+  // Turn the Public resume on so Content API changes trigger webhooks.
+  const toggle = page.getByRole("switch", { name: "Let Visitors get your resume" });
+  if ((await toggle.getAttribute("aria-checked")) !== "true") {
+    await toggle.click();
+    await expect(page.getByRole("combobox", { name: "Public profile" })).toBeVisible();
+  }
+
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByLabel("Webhook URL").fill(okUrl);
   await page.getByRole("button", { name: "Add webhook" }).click();
@@ -34,7 +41,7 @@ test("adds webhook URLs, delivers a signed profile.changed POST after edits, sho
   await page.getByRole("button", { name: "Copy secret" }).click();
   await expect(page.getByText("Signing secret copied.")).toBeVisible();
   const secret = await page.evaluate(() => navigator.clipboard.readText());
-  expect(secret).toMatch(/^[0-9a-f]{64}$/);
+  expect(secret).toMatch(/^whsec_[A-Za-z0-9_-]{43}$/);
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByText(secret)).toHaveCount(0);
 

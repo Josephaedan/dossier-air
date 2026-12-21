@@ -6,7 +6,9 @@ import { action, ActionError } from "@/lib/action";
 import { prisma } from "@/lib/prisma";
 import {
   addPortfolioWebhook,
+  INVALID_WEBHOOK_URL_MESSAGE,
   MAX_PORTFOLIO_WEBHOOKS,
+  MAX_WEBHOOK_URL_LENGTH,
   normalizeWebhookUrl,
   removePortfolioWebhook,
 } from "@/lib/public-resume/webhooks";
@@ -14,12 +16,12 @@ import {
 /** Adds a "profile changed" webhook URL and returns its generated signing secret once (#28). */
 export const createPortfolioWebhook = action(
   z.object({
-    url: z.string().trim().min(1, "Enter a webhook URL first.").max(500),
+    url: z.string().trim().min(1, "Enter a webhook URL first.").max(MAX_WEBHOOK_URL_LENGTH),
   }),
   async ({ url }, { toast }) => {
     const normalized = normalizeWebhookUrl(url);
     if (!normalized) {
-      throw new ActionError("Use a valid http:// or https:// webhook URL (no wildcards).");
+      throw new ActionError(INVALID_WEBHOOK_URL_MESSAGE);
     }
     const existing = await prisma.portfolioWebhook.findUnique({
       where: { url: normalized },

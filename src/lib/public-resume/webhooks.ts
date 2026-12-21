@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 
 import type { PortfolioWebhook } from "@/generated/prisma/client";
 import { env } from "@/lib/env";
-import { webhookSignature } from "@/lib/notifications/send";
+import { httpFailure, webhookSignature } from "@/lib/notifications/send";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret, PORTFOLIO_WEBHOOK_SECRET, SecretUnreadable } from "@/lib/secrets";
 import { loadSettings } from "@/lib/settings-data";
@@ -14,8 +14,11 @@ import { appVersion } from "@/lib/version";
 export const MAX_PORTFOLIO_WEBHOOKS = 10;
 /** Event name sent in both the payload and `X-Dossier-Event`. */
 export const PORTFOLIO_WEBHOOK_EVENT = "profile.changed";
+/** Maximum length for a webhook URL (matches notification webhooks). */
+export const MAX_WEBHOOK_URL_LENGTH = 2000;
+/** Shared validation error message for invalid webhook URLs. */
+export const INVALID_WEBHOOK_URL_MESSAGE = "Use a valid http:// or https:// webhook URL (no wildcards).";
 
-const MAX_WEBHOOK_URL_LENGTH = 500;
 const TIMEOUT_MS = 15_000;
 
 /** What Settings shows for one webhook: never its encrypted or plaintext secret. */
@@ -99,20 +102,19 @@ export async function listPortfolioWebhooks(): Promise<PortfolioWebhookView[]> {
 }
 
 /**
- * Adds a webhook URL with an encrypted signing secret (auto-generated as 32
- * random bytes in hex if omitted). Returns the plaintext secret once.
+ * Adds a webhook URL with an encrypted auto-generated signing secret
+ * (`whsec_...`, matching notification webhooks). Returns the plaintext secret once.
  */
 export async function addPortfolioWebhook(
   url: string,
-  secret?: string,
 ): Promise<{ webhook: PortfolioWebhookView; secret: string }> {
   const normalized = normalizeWebhookUrl(url);
-  if (!normalized) throw new Error("Enter a valid http:// or https:// webhook URL.");
+  if (!normalized) throw new Error(INVALID_WEBHOOK_URL_MESSAGE);
   const count = await prisma.portfolioWebhook.count();
   if (count >= MAX_PORTFOLIO_WEBHOOKS) {
     throw new Error(`That's ${MAX_PORTFOLIO_WEBHOOKS} webhooks already. Remove one first.`);
   }
-  const signingSecret = secret?.trim() || randomBytes(32).toString("hex");
+  const signingSecret = `whsec_${randomBytes(32).toString("base64url")}`;
   const row = await prisma.portfolioWebhook.create({
     data: {
       url: normalized,
@@ -125,13 +127,6 @@ export async function addPortfolioWebhook(
 /** Removes a Portfolio webhook by id. */
 export async function removePortfolioWebhook(id: string): Promise<void> {
   await prisma.portfolioWebhook.deleteMany({ where: { id } });
-}
-
-function httpErrorMessage(status: number): string {
-  if (status === 401 || status === 403) return `The webhook refused it (${status}): check the URL or hook settings.`;
-  if (status === 404) return "The webhook answered 404: check the address.";
-  if (status === 429) return "The webhook is limiting requests (429).";
-  return `The webhook answered ${status}.`;
 }
 
 /**
@@ -163,7 +158,7 @@ export async function deliverPortfolioWebhooks({
       } catch (error) {
         if (error instanceof SecretUnreadable) {
           failed += 1;
-          await prisma.portfolioWebhook.update({
+          await prisma.portfolioWebhook.updateMany({
             where: { id: row.id },
             data: {
               lastAttemptAt: now,
@@ -189,21 +184,22 @@ export async function deliverPortfolioWebhooks({
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         status = response.status;
-        await response.body?.cancel().catch(() => {});
         if (!response.ok) {
-          errorMessage = httpErrorMessage(response.status);
+          errorMessage = (await httpFailure(response, "the webhook")).message;
+        } else {
+          await response.body?.cancel().catch(() => {});
         }
       } catch (error) {
         const name = error instanceof Error ? error.name : "";
         errorMessage =
           name === "TimeoutError"
             ? "The webhook didn't answer within 15 seconds."
-            : "Couldn't reach the webhook: check the address.";
+            : "Couldn't reach the webhook: check the address, and that the server can reach it.";
       }
 
       if (errorMessage === null) {
         succeeded += 1;
-        await prisma.portfolioWebhook.update({
+        await prisma.portfolioWebhook.updateMany({
           where: { id: row.id },
           data: {
             lastAttemptAt: now,
@@ -214,7 +210,7 @@ export async function deliverPortfolioWebhooks({
         });
       } else {
         failed += 1;
-        await prisma.portfolioWebhook.update({
+        await prisma.portfolioWebhook.updateMany({
           where: { id: row.id },
           data: {
             lastAttemptAt: now,

@@ -27,26 +27,21 @@ export function PortfolioWebhooksSection({ initial }: { initial: PortfolioWebhoo
   const track = useTrackSave();
   const [webhooks, setWebhooks] = useState(initial);
   const [draftUrl, setDraftUrl] = useState("");
-  const [revealedSecret, setRevealedSecret] = useState<{ url: string; secret: string } | null>(null);
+  const [revealedSecret, setRevealedSecret] = useState<{ id: string; url: string; secret: string } | null>(null);
 
   const addWebhook = async () => {
     const result = toastResult(await track(createPortfolioWebhook({ url: draftUrl })));
     if (!result.ok) return;
     setWebhooks((current) => [...current, result.data.webhook]);
-    setRevealedSecret({ url: result.data.webhook.url, secret: result.data.secret });
+    setRevealedSecret({ id: result.data.webhook.id, url: result.data.webhook.url, secret: result.data.secret });
     setDraftUrl("");
   };
 
   const removeWebhook = async (id: string) => {
     const result = toastResult(await track(deletePortfolioWebhook({ id })));
     if (!result.ok) return;
-    setWebhooks((current) => {
-      const removed = current.find((w) => w.id === id);
-      if (removed && revealedSecret?.url === removed.url) {
-        setRevealedSecret(null);
-      }
-      return current.filter((w) => w.id !== id);
-    });
+    setWebhooks((current) => current.filter((w) => w.id !== id));
+    if (revealedSecret?.id === id) setRevealedSecret(null);
   };
 
   const copySecret = async () => {
@@ -96,11 +91,18 @@ export function PortfolioWebhooksSection({ initial }: { initial: PortfolioWebhoo
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <code className="font-mono text-[13px] text-ink [overflow-wrap:anywhere]">{webhook.url}</code>
                   {webhook.lastError ? (
-                    <p role="alert" className="text-meta text-warning" suppressHydrationWarning>
-                      {webhook.lastError}{" "}
-                      {webhook.lastAttemptAt ? `Last attempt ${formatTimestamp(webhook.lastAttemptAt)}. ` : ""}
-                      Retries on the next change.
-                    </p>
+                    <div className="flex flex-col gap-0.5">
+                      <p role="alert" className="text-meta text-warning" suppressHydrationWarning>
+                        {webhook.lastError}{" "}
+                        {webhook.lastAttemptAt ? `Last attempt ${formatTimestamp(webhook.lastAttemptAt)}. ` : ""}
+                        Retries on the next change.
+                      </p>
+                      {webhook.lastSuccessAt && (
+                        <p className="text-meta text-muted" suppressHydrationWarning>
+                          Last delivered {formatTimestamp(webhook.lastSuccessAt)}.
+                        </p>
+                      )}
+                    </div>
                   ) : webhook.lastAttemptAt ? (
                     <p className="text-meta text-muted" suppressHydrationWarning>
                       Delivered {formatTimestamp(webhook.lastAttemptAt)}

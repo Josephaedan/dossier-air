@@ -39,7 +39,7 @@ const webhookBody = (message: OutgoingMessage) => JSON.stringify({ event: messag
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** An HTTP answer that isn't a success, as a reason for the log; `what` is "the webhook" or "the ntfy server". */
-async function httpFailure(response: Response, what: string): Promise<SendError> {
+export async function httpFailure(response: Response, what: string): Promise<SendError> {
   const who = capital(what);
   await response.body?.cancel().catch(() => {});
   if (response.status === 401 || response.status === 403) return new SendError(`${who} refused it (${response.status}): check the token or address.`);

@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import { webhookSignature } from "@/lib/notifications/send";
 
 import {
+  INVALID_WEBHOOK_URL_MESSAGE,
   MAX_PORTFOLIO_WEBHOOKS,
+  MAX_WEBHOOK_URL_LENGTH,
   normalizeWebhookUrl,
   PORTFOLIO_WEBHOOK_EVENT,
   portfolioWebhookRequest,
@@ -15,11 +17,16 @@ import {
 describe("portfolio webhooks (#28)", () => {
   it("normalizes valid http and https webhook URLs and rejects invalid ones", () => {
     expect(MAX_PORTFOLIO_WEBHOOKS).toBe(10);
+    expect(MAX_WEBHOOK_URL_LENGTH).toBe(2000);
+    expect(INVALID_WEBHOOK_URL_MESSAGE).toMatch(/http:\/\/ or https:\/\//);
     expect(normalizeWebhookUrl("  https://api.vercel.com/v1/integrations/deploy/prj_123/abc?ref=main  ")).toBe(
       "https://api.vercel.com/v1/integrations/deploy/prj_123/abc?ref=main",
     );
     expect(normalizeWebhookUrl("http://localhost:3998/webhook-sink")).toBe("http://localhost:3998/webhook-sink");
     expect(normalizeWebhookUrl("https://me.example")).toBe("https://me.example/");
+
+    const longValid = `https://example.com/${"a".repeat(1000)}`;
+    expect(normalizeWebhookUrl(longValid)).toBe(longValid);
 
     expect(normalizeWebhookUrl("")).toBeNull();
     expect(normalizeWebhookUrl("   ")).toBeNull();
@@ -27,7 +34,7 @@ describe("portfolio webhooks (#28)", () => {
     expect(normalizeWebhookUrl("ftp://example.com/hook")).toBeNull();
     expect(normalizeWebhookUrl("javascript:alert(1)")).toBeNull();
     expect(normalizeWebhookUrl("https://*.example.com/hook")).toBeNull();
-    expect(normalizeWebhookUrl(`https://example.com/${"a".repeat(500)}`)).toBeNull();
+    expect(normalizeWebhookUrl(`https://example.com/${"a".repeat(MAX_WEBHOOK_URL_LENGTH)}`)).toBeNull();
   });
 
   it("builds a profile.changed payload and signs it the same way as notification webhooks", () => {
