@@ -178,4 +178,15 @@ describe("the dashboard (E9-7)", () => {
     rerender(<Dashboard {...props} empty calendar={calendar} />);
     expect(screen.getByRole("region", { name: "Calendar" })).toBeInTheDocument();
   });
+
+  it("shows a badge link to /leads when there are unseen Leads, and hides it otherwise (#20)", () => {
+    const { rerender } = render(<Dashboard {...props} unseenLeads={0} />);
+    expect(screen.queryByRole("link", { name: /new lead/i })).not.toBeInTheDocument();
+
+    rerender(<Dashboard {...props} unseenLeads={1} />);
+    expect(screen.getByRole("link", { name: "1 new lead" })).toHaveAttribute("href", "/leads");
+
+    rerender(<Dashboard {...props} unseenLeads={3} />);
+    expect(screen.getByRole("link", { name: "3 new leads" })).toHaveAttribute("href", "/leads");
+  });
 });

@@ -719,6 +719,8 @@ model Application {
   agentCandidate      AgentCandidate?
   /// The startup it was started from on Startups, if any (#222).
   startup             Startup?
+  /// The Lead from a Visitor's Tailored resume that it was turned from, if any (#20).
+  lead                Lead?
   /// Mail sent and received about it through Gmail (E15-3).
   emails              EmailMessage[]
   events              StatusEvent[]
@@ -1547,4 +1549,46 @@ model VisitorRateLimit {
   updatedAt DateTime @updatedAt
 
   @@index([updatedAt])
+}
+
+// ─── Leads (#20, ADR-0010) ───────────────────────────────────────────────────
+
+/// A Visitor's Tailored resume request (#20, ADR-0010): keeps the posting,
+/// company, title, match and time, with nothing about the Visitor (no IP,
+/// name or email). Requests for the same company on the same UTC day fold
+/// into one row. Deleted after 180 days.
+model Lead {
+  id            String       @id @default(cuid())
+  company       String       @default("")
+  /// Normalized company key (companyKey from src/lib/dedupe.ts) for same-day folding.
+  companyKey    String       @default("")
+  /// UTC calendar day "YYYY-MM-DD".
+  day           String
+  role          String       @default("")
+  title         String       @default("")
+  location      String       @default("")
+  mode          String       @default("")
+  salary        String       @default("")
+  postingText   String       @default("")
+  /// What the AI read from the posting (extractedSchema).
+  extracted     Json?
+  /// The prompt version that wrote `extracted`.
+  extractedWith String?
+  /// How the posting's requirements matched the Public profile (matchSchema).
+  match         Json?
+  /// The prompt version that wrote `match`.
+  matchedWith   String?
+  /// How many tailoring requests folded into this Lead.
+  requests      Int          @default(1)
+  /// When the Owner last saw this Lead; null counts toward the badge.
+  seenAt        DateTime?
+  /// The Draft Application created from this Lead, if converted (at most one).
+  applicationId String?      @unique
+  application   Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([companyKey, day])
+  @@index([createdAt])
+  @@index([seenAt])
 }

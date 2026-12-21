@@ -702,6 +702,53 @@ describe("POST /api/public/tailor: stream, Match notes, and PDF", () => {
     rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
     expect(rendered.language).toBe("French");
   });
+
+  it("records a Lead on tailoring with zero Visitor PII and folds same-company same-day requests (#20)", async () => {
+    await changePublicResume({ on: true });
+
+    const first = await readSse(
+      await POST(
+        postRequest(
+          { posting: POSTING, email: "visitor@example.com", name: "Visitor Name" },
+          { "x-forwarded-for": "203.0.113.42", "user-agent": "SecretBrowser/1.0" },
+        ),
+        undefined as never,
+      ),
+    );
+    expect(first.some((e) => e.event === "result")).toBe(true);
+
+    const leadsAfterFirst = await prisma().lead.findMany();
+    expect(leadsAfterFirst).toHaveLength(1);
+    const lead = leadsAfterFirst[0];
+    expect(lead.company).toBe("Northwind");
+    expect(lead.companyKey).toBe("northwind");
+    expect(lead.role).toBe("Senior Backend Engineer");
+    expect(lead.title).toBe("Senior Backend Engineer · Northwind");
+    expect(lead.postingText).toBe(POSTING);
+    expect(lead.extractedWith).toBe("extract-posting@3");
+    expect(lead.matchedWith).toBeTruthy();
+    expect(lead.match).toBeTruthy();
+    expect(lead.requests).toBe(1);
+    expect(lead.seenAt).toBeNull();
+    expect(lead.applicationId).toBeNull();
+    // No IP, email, name, or user-agent anywhere on the saved Lead row.
+    const serialized = JSON.stringify(lead);
+    expect(serialized).not.toContain("203.0.113.42");
+    expect(serialized).not.toContain("visitor@example.com");
+    expect(serialized).not.toContain("Visitor Name");
+    expect(serialized).not.toContain("SecretBrowser");
+
+    // Second request for the same company on the same day folds into the existing Lead.
+    const updatedPosting = "Staff Backend Engineer at Northwind Inc.\n- 5+ years TypeScript";
+    const second = await readSse(await POST(postRequest({ posting: updatedPosting }), undefined as never));
+    expect(second.some((e) => e.event === "result")).toBe(true);
+
+    const leadsAfterSecond = await prisma().lead.findMany();
+    expect(leadsAfterSecond).toHaveLength(1);
+    expect(leadsAfterSecond[0].id).toBe(lead.id);
+    expect(leadsAfterSecond[0].requests).toBe(2);
+    expect(leadsAfterSecond[0].postingText).toBe(updatedPosting);
+  });
 });
 
 describe("GET /api/public/tailor/[id]: lifecycle & access", () => {

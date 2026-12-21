@@ -52,6 +52,7 @@ const SCREENS = [
   "/startups",
   "/agent",
   "/inbox",
+  "/leads",
   "/usage",
   // The dashboard's calendar on another month.
   "/?date=2026-11-01",

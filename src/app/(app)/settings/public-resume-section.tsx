@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { copyText } from "@/lib/copy-text";
+import { VISITOR_POSTING_NOTICE } from "@/lib/leads";
 import { PUBLIC_FIELDS, type PublicFields } from "@/lib/public-resume/fields";
 
 import { addPublicOrigin, removePublicOrigin, renderLatestResumeNow, savePublicResume } from "./public-resume-actions";
@@ -233,6 +234,9 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
             <p className="text-meta text-muted">
               It&apos;s rendered when you turn this on, when you change the Public profile, the Public fields or the Visitor theme, and a few seconds after you edit the profile
               itself. Render again only if it looks out of date.
+            </p>
+            <p className="text-meta text-muted">
+              When Visitors tailor your resume, the embed tells them: &ldquo;{VISITOR_POSTING_NOTICE}&rdquo;
             </p>
           </Card>
         </>
