@@ -1,0 +1,585 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AiError } from "@/lib/ai/errors";
+import { MockProvider } from "@/lib/ai/providers/mock";
+import type { ChatCall } from "@/lib/ai/provider";
+import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/prompt-parts";
+import { printPublicTailoredPath } from "@/lib/pdf/pages";
+import { renderPdf } from "@/lib/pdf/render";
+import { cancelJob } from "@/lib/jobs/runner";
+import { saveProfileSettings } from "@/lib/profiles";
+import { loadPublicResumeDocument } from "@/lib/public-resume/document";
+import { latestResumeTiming } from "@/lib/public-resume/render-job";
+import { changePublicResume } from "@/lib/public-resume/settings";
+import { readTailoredSnapshot, TAILORED_PDF_HOLD_MS } from "@/lib/public-resume/tailored-pdf";
+import { DEFAULT_SECTION_LAYOUT } from "@/lib/resume-sections";
+import { saveSettings } from "@/lib/settings-data";
+import { testBlobStore } from "@/test/blob";
+import { createTestClient, resetDatabase } from "@/test/db";
+import { factorsAnswer } from "@/test/scoring";
+
+import { seedBuiltIns } from "../../../../../prisma/seed/built-ins";
+
+import { GET as GET_PDF, OPTIONS as OPTIONS_PDF } from "./[id]/route";
+import { OPTIONS, POST } from "./route";
+
+const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
+const ai = vi.hoisted(() => ({ current: undefined as unknown, calls: [] as ChatCall[] }));
+
+vi.mock("@/lib/prisma", async () => {
+  const { createTestClient } = await import("@/test/db");
+  db.client = createTestClient();
+  return { prisma: db.client };
+});
+vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32) } }));
+vi.mock("@/lib/ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai")>()),
+  getAiProvider: async () => ai.current,
+}));
+vi.mock("@/lib/ai/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/config")>()),
+  isAiConfigured: async () => true,
+}));
+vi.mock("@/lib/pdf/render", () => ({
+  renderPdf: vi.fn(async (path: string) => {
+    if (path.startsWith("/print/public-tailored/")) {
+      const id = path.slice("/print/public-tailored/".length);
+      const snapshot = await readTailoredSnapshot(id);
+      if (!snapshot) throw new Error(`Missing snapshot for ${id}`);
+      const summary = snapshot.units.find((unit) => unit.id === "summary")?.text ?? "";
+      return new TextEncoder().encode(
+        `%PDF TAILORED ${JSON.stringify({ theme: snapshot.theme.id, headline: snapshot.profile.basics.headline, summary, basics: snapshot.profile.basics, references: snapshot.profile.references, language: snapshot.language })}`,
+      );
+    }
+    const { profile, theme } = await loadPublicResumeDocument();
+    return new TextEncoder().encode(`%PDF ${theme.id} ${JSON.stringify(profile.basics)}`);
+  }),
+}));
+
+const prisma = () => db.client!;
+const ME = "https://me.example";
+const POSTING = "Senior Backend Engineer at Northwind\n- 5+ years TypeScript\n- Kubernetes experience";
+
+type SseEvent = { event: string; data: unknown };
+
+async function readSse(response: Response): Promise<SseEvent[]> {
+  const raw = await response.text();
+  return raw
+    .split("\n\n")
+    .filter((chunk) => chunk.trim().length > 0)
+    .map((chunk) => {
+      const lines = chunk.split("\n");
+      const event = lines.find((line) => line.startsWith("event: "))?.slice("event: ".length) ?? "message";
+      const dataLine = lines.find((line) => line.startsWith("data: "))?.slice("data: ".length) ?? "null";
+      return { event, data: JSON.parse(dataLine) };
+    });
+}
+
+const postRequest = (body: unknown, headers: Record<string, string> = {}) =>
+  new Request("https://dossier.example/api/public/tailor", {
+    method: "POST",
+    headers: { host: "dossier.example", "content-type": "application/json", ...headers },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+const pdfRequest = (id: string, headers: Record<string, string> = {}, method = "GET") =>
+  new Request(`https://dossier.example/api/public/tailor/${id}`, {
+    method,
+    headers: { host: "dossier.example", ...headers },
+  });
+
+const pdfContext = (id: string) => ({ params: Promise.resolve({ id }) });
+const text = async (response: Response) => new TextDecoder().decode(new Uint8Array(await response.arrayBuffer()));
+
+function installMockAi(overrides: {
+  isPosting?: boolean;
+  language?: string | null;
+  summary?: string;
+  requirements?: Array<{ line: number; kind: "must" | "nice" | "other"; covered: boolean; evidence: string; skill: string }>;
+  onTailor?: () => void;
+} = {}) {
+  ai.calls = [];
+  ai.current = new MockProvider({
+    reply: (call) => {
+      ai.calls.push(call);
+      if (call.json?.name === "extracted_posting") {
+        return {
+          title: "Senior Backend Engineer · Northwind",
+          company: "Northwind",
+          role: "Senior Backend Engineer",
+          location: "Amsterdam",
+          mode: "Hybrid",
+          salary: null,
+          deadline: null,
+          requirements: [
+            { text: "5+ years TypeScript", kind: "skill", skill: "TypeScript", years: null, language: null },
+            { text: "Kubernetes experience", kind: "skill", skill: "Kubernetes", years: null, language: null },
+          ],
+          asksForReferences: false,
+          language: overrides.language === undefined ? "English" : overrides.language,
+          isPosting: overrides.isPosting ?? true,
+        };
+      }
+      if (call.json?.name === "posting_factors") {
+        return {
+          ...factorsAnswer(call, "high"),
+          requirements: overrides.requirements ?? [
+            { line: 1, kind: "must", covered: true, evidence: "Senior Engineer at Acme", skill: "TypeScript" },
+            { line: 2, kind: "must", covered: false, evidence: "", skill: "Kubernetes" },
+          ],
+        };
+      }
+      if (call.json?.name === "tailored_resume") {
+        overrides.onTailor?.();
+        return {
+          summary: overrides.summary ?? "Backend engineer focused on TypeScript APIs at Acme.",
+          summaryServes: [1],
+          roles: [{ id: "exp-1", bullets: [{ text: "Built TypeScript APIs at Acme.", serves: [1] }] }],
+          projects: [],
+          skills: ["TypeScript"],
+          education: [],
+        };
+      }
+      throw new Error(`Unexpected AI schema: ${call.json?.name}`);
+    },
+  });
+}
+
+beforeEach(async () => {
+  latestResumeTiming.ms = 60_000;
+  vi.mocked(renderPdf).mockClear();
+  testBlobStore.clear();
+  await resetDatabase(prisma());
+  await seedBuiltIns(prisma());
+  await prisma().profile.update({
+    where: { id: "first" },
+    data: {
+      headline: "Staff Backend Engineer",
+      summary: "Original public summary.",
+      levelFrom: "senior",
+      levelTo: "lead",
+    },
+  });
+  await prisma().experience.create({
+    data: {
+      id: "exp-1",
+      profileId: "first",
+      role: "Senior Engineer",
+      company: "Acme",
+      location: "Utrecht",
+      bullets: "Built TypeScript APIs at Acme.",
+      startYear: 2020,
+      current: true,
+    },
+  });
+  await prisma().skill.create({ data: { id: "skill-1", profileId: "first", name: "TypeScript", group: "Languages" } });
+  await prisma().reference.create({
+    data: { id: "ref-1", profileId: "first", name: "Secret Referee", relation: "Manager", company: "Acme", email: "ref@example.com", phone: "0600000000" },
+  });
+  // A second, private profile whose facts must never leak when "first" is the Public profile.
+  await prisma().profile.create({ data: { id: "private-profile", name: "Private", sort: 1, headline: "Private Designer", summary: "Private secret summary." } });
+  await prisma().experience.create({
+    data: {
+      id: "exp-private",
+      profileId: "private-profile",
+      role: "Lead Designer",
+      company: "SecretCorp",
+      bullets: "Designed private things.",
+      startYear: 2022,
+      current: true,
+    },
+  });
+  await prisma().profileField.createMany({
+    data: [
+      { key: "name", value: "Jane Doe" },
+      { key: "email", value: "jane@example.com" },
+      { key: "phone", value: "+31 6 1234 5678" },
+      { key: "address", value: "12 Canal Street" },
+      { key: "city", value: "Utrecht" },
+    ],
+  });
+  installMockAi();
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const { id } of await prisma().job.findMany({ select: { id: true } })) await cancelJob(id);
+});
+afterAll(() => prisma().$disconnect());
+
+describe("POST /api/public/tailor: access & CORS", () => {
+  it("answers 404 while the Public resume is off or its Public profile is deleted", async () => {
+    const offRes = await POST(postRequest({ posting: POSTING }, { origin: ME }), undefined as never);
+    const offOpt = await OPTIONS(new Request("https://dossier.example/api/public/tailor", { method: "OPTIONS", headers: { host: "dossier.example", origin: ME } }), undefined as never);
+    expect(offRes.status).toBe(404);
+    expect(offOpt.status).toBe(404);
+    expect(offRes.headers.get("access-control-allow-origin")).toBeNull();
+
+    await changePublicResume({ on: true, profileId: "private-profile" });
+    await prisma().profile.delete({ where: { id: "private-profile" } });
+    expect((await POST(postRequest({ posting: POSTING }), undefined as never)).status).toBe(404);
+  });
+
+  it("allows POST preflight for an allowed site and refuses disallowed origins", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ publicOrigins: [ME] });
+
+    const allowed = await OPTIONS(
+      new Request("https://dossier.example/api/public/tailor", {
+        method: "OPTIONS",
+        headers: { host: "dossier.example", origin: ME, "access-control-request-method": "POST" },
+      }),
+      undefined as never,
+    );
+    expect(allowed.status).toBe(204);
+    expect(allowed.headers.get("access-control-allow-origin")).toBe(ME);
+    expect(allowed.headers.get("access-control-allow-methods")).toBe("POST, OPTIONS");
+
+    const refused = await POST(postRequest({ posting: POSTING }, { origin: "https://evil.example" }), undefined as never);
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("rejects malformed JSON and missing or empty postings with 400", async () => {
+    await changePublicResume({ on: true });
+    for (const body of ["{not-json", {}, { posting: "" }, { posting: "   " }]) {
+      const response = await POST(postRequest(body), undefined as never);
+      expect(response.status).toBe(400);
+    }
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("rejects oversized postings exceeding MAX_POSTING_CHARACTERS with 400 without calling AI", async () => {
+    await changePublicResume({ on: true });
+    const response = await POST(postRequest({ posting: "a".repeat(MAX_POSTING_CHARACTERS + 1) }), undefined as never);
+    expect(response.status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+describe("POST /api/public/tailor: stream, Match notes, and PDF", () => {
+  it("streams progress steps and ends with Match notes, rewritten Summary, untouched Headline, no cover letter, and a working PDF link", async () => {
+    await changePublicResume({ on: true, themeId: "classic" });
+    await saveSettings({ publicOrigins: [ME] });
+
+    const response = await POST(postRequest({ posting: POSTING }, { origin: ME }), undefined as never);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("access-control-allow-origin")).toBe(ME);
+    expect(response.headers.get("vary")).toContain("Origin");
+
+    const events = await readSse(response);
+    expect(events.filter((e) => e.event === "progress").map((e) => (e.data as { step: string }).step)).toEqual([
+      "reading",
+      "matching",
+      "writing",
+      "rendering",
+    ]);
+
+    const resultEvent = events.find((e) => e.event === "result");
+    expect(resultEvent).toBeDefined();
+    const result = resultEvent!.data as {
+      pdfUrl: string;
+      matchNotes: { band: string; hit: number; total: number; met: Array<{ requirement: string; note: string | null }>; gaps: Array<{ requirement: string; note: string | null }> };
+      headline: string;
+      summary: string;
+      unverified: Array<{ label: string; facts: string[] }>;
+    };
+
+    expect(result).not.toHaveProperty("coverLetter");
+    expect(result).not.toHaveProperty("letter");
+    expect(result.headline).toBe("Staff Backend Engineer");
+    expect(result.summary).toBe("Backend engineer focused on TypeScript APIs at Acme.");
+    expect(result.matchNotes).toEqual({
+      band: "Good fit",
+      hit: 1,
+      total: 2,
+      met: [{ requirement: "5+ years TypeScript", note: "Senior Engineer at Acme", mustHave: true }],
+      gaps: [{ requirement: "Kubernetes experience", note: null, mustHave: true }],
+    });
+    expect(result.unverified).toEqual([]);
+
+    // No cover letter task was ever invoked.
+    expect(ai.calls.map((call) => call.json?.name)).toEqual(["extracted_posting", "posting_factors", "tailored_resume"]);
+
+    // Only the Public profile's facts reach the AI (never the private profile or references).
+    const tailorPrompt = ai.calls.find((call) => call.json?.name === "tailored_resume")!.messages[0].content;
+    expect(tailorPrompt).toContain("Acme");
+    expect(tailorPrompt).not.toContain("SecretCorp");
+    expect(tailorPrompt).not.toContain("Secret Referee");
+    expect(tailorPrompt).not.toContain("+31 6 1234 5678");
+    expect(tailorPrompt).not.toContain("12 Canal Street");
+
+    // The PDF link points to the public download route and serves the rendered PDF without a session.
+    const url = new URL(result.pdfUrl);
+    expect(url.origin).toBe("https://dossier.example");
+    expect(url.pathname).toMatch(/^\/api\/public\/tailor\/[0-9a-f-]{36}$/);
+    const id = url.pathname.split("/").pop()!;
+
+    expect(renderPdf).toHaveBeenCalledWith(printPublicTailoredPath(id));
+    // The temporary snapshot was deleted after rendering.
+    expect(testBlobStore.pathnames("public-tailored/")).toEqual([`public-tailored/${id}.pdf`]);
+
+    const pdfResponse = await GET_PDF(pdfRequest(id, { origin: ME }), pdfContext(id));
+    expect(pdfResponse.status).toBe(200);
+    expect(pdfResponse.headers.get("content-type")).toBe("application/pdf");
+    expect(pdfResponse.headers.get("content-disposition")).toBe('inline; filename="resume.pdf"');
+    expect(pdfResponse.headers.get("cache-control")).toBe("private, no-store");
+    expect(pdfResponse.headers.get("access-control-allow-origin")).toBe(ME);
+
+    const rendered = JSON.parse((await text(pdfResponse)).slice("%PDF TAILORED ".length));
+    expect(rendered.theme).toBe("classic");
+    expect(rendered.headline).toBe("Staff Backend Engineer");
+    expect(rendered.summary).toBe("Backend engineer focused on TypeScript APIs at Acme.");
+    expect(rendered.basics.email).toBe("jane@example.com");
+    expect(rendered.basics.phone).toBe("");
+    expect(rendered.basics.address).toBe("");
+    expect(rendered.references).toEqual([]);
+
+    // No Owner Application row was created.
+    expect(await prisma().application.count()).toBe(0);
+  });
+
+  it("applies the Owner's Public fields to the tailored PDF when phone and address are allowed", async () => {
+    await changePublicResume({
+      on: true,
+      fields: { email: true, phone: true, address: true, location: true, links: true },
+    });
+    const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const { pdfUrl } = events.find((e) => e.event === "result")!.data as { pdfUrl: string };
+    const id = new URL(pdfUrl).pathname.split("/").pop()!;
+
+    const rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.basics.phone).toBe("+31 6 1234 5678");
+    expect(rendered.basics.address).toBe("12 Canal Street");
+  });
+
+  it("always runs the fact guard even when strict mode is off in Settings", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ strict: false });
+    installMockAi({
+      summary: "Backend engineer who saved 99% latency using Terraform.",
+    });
+
+    const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const result = events.find((e) => e.event === "result")!.data as {
+      unverified: Array<{ label: string; facts: string[] }>;
+    };
+    expect(result.unverified).toEqual([
+      { label: "Summary", facts: expect.arrayContaining(["Terraform", "99%"]) },
+    ]);
+  });
+
+  it("never fetches URLs inside the posting text", async () => {
+    await changePublicResume({ on: true });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("fetch must not be called"));
+
+    const events = await readSse(
+      await POST(postRequest({ posting: "See https://evil.example/posting\nSenior Backend Engineer\n- 5+ years TypeScript" }), undefined as never),
+    );
+    expect(events.some((e) => e.event === "result")).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("emits an SSE error event when the pasted text is not a job posting", async () => {
+    await changePublicResume({ on: true });
+    installMockAi({ isPosting: false });
+
+    const events = await readSse(await POST(postRequest({ posting: "Accept cookies to continue" }), undefined as never));
+    expect(events.map((e) => e.event)).toEqual(["progress", "error"]);
+    expect(events[1].data).toEqual({
+      error: AiError.of("not-posting").message,
+      kind: "not-posting",
+    });
+  });
+
+  it("still tailors cleanly with empty Match notes when the Public profile has no levels set, passing extracted requirements to tailor_resume", async () => {
+    await prisma().profile.update({ where: { id: "first" }, data: { levelFrom: null, levelTo: null } });
+    await changePublicResume({ on: true });
+
+    const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const result = events.find((e) => e.event === "result")!.data as {
+      matchNotes: { band: string; hit: number; total: number; met: unknown[]; gaps: unknown[] };
+      pdfUrl: string;
+    };
+    expect(result.matchNotes).toEqual({ band: "Not checked yet", hit: 0, total: 0, met: [], gaps: [] });
+    expect(result.pdfUrl).toMatch(/\/api\/public\/tailor\//);
+
+    const tailorPrompt = ai.calls.find((call) => call.json?.name === "tailored_resume")!.messages[0].content;
+    expect(tailorPrompt).toContain("5+ years TypeScript");
+    expect(tailorPrompt).toContain("Kubernetes experience");
+  });
+
+  it("never sends private profile.facts to extract, scorer, or tailor and never treats them as verified facts", async () => {
+    await prisma().fact.create({ data: { text: "Secret internal fact about ZephyrQuantum" } });
+    await changePublicResume({ on: true });
+    installMockAi({
+      summary: "Backend engineer who led ZephyrQuantum migrations.",
+    });
+
+    const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const result = events.find((e) => e.event === "result")!.data as {
+      unverified: Array<{ label: string; facts: string[] }>;
+    };
+
+    for (const call of ai.calls) {
+      const combined = call.messages.map((m) => m.content).join("\n") + "\n" + call.system;
+      expect(combined).not.toContain("Secret internal fact");
+      expect(combined).not.toContain("ZephyrQuantum");
+    }
+    expect(result.unverified).toEqual([
+      { label: "Summary", facts: expect.arrayContaining(["ZephyrQuantum"]) },
+    ]);
+  });
+
+  it("does not send onResumes: false certifications, publications, or custom items to the scorer", async () => {
+    await prisma().certification.createMany({
+      data: [
+        { id: "cert-show", profileId: "first", name: "Visible Cert Alpha", issuer: "Org", onResumes: true },
+        { id: "cert-hide", profileId: "first", name: "Hidden Cert Beta", issuer: "Org", onResumes: false },
+      ],
+    });
+    await prisma().publication.createMany({
+      data: [
+        { id: "pub-show", profileId: "first", citation: "Visible Pub Gamma", onResumes: true },
+        { id: "pub-hide", profileId: "first", citation: "Hidden Pub Delta", onResumes: false },
+      ],
+    });
+    await prisma().customSection.create({
+      data: {
+        id: "cs-1",
+        profileId: "first",
+        title: "Awards",
+        format: "LINES",
+        items: {
+          create: [
+            { id: "ci-show", title: "Visible Award Epsilon", onResumes: true },
+            { id: "ci-hide", title: "Hidden Award Zeta", onResumes: false },
+          ],
+        },
+      },
+    });
+    await changePublicResume({ on: true });
+
+    await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const scorerCall = ai.calls.find((call) => call.json?.name === "posting_factors")!;
+    const scorerText = scorerCall.messages.map((m) => m.content).join("\n");
+    expect(scorerText).toContain("Visible Cert Alpha");
+    expect(scorerText).toContain("Visible Pub Gamma");
+    expect(scorerText).toContain("Visible Award Epsilon");
+    expect(scorerText).not.toContain("Hidden Cert Beta");
+    expect(scorerText).not.toContain("Hidden Pub Delta");
+    expect(scorerText).not.toContain("Hidden Award Zeta");
+  });
+
+  it("redacts location and links when disabled in Public fields and clears summary when hidden in resumeSections.off", async () => {
+    await prisma().profileField.createMany({
+      data: [
+        { key: "country", value: "Netherlands" },
+        { key: "links", value: JSON.stringify([{ label: "GitHub", url: "https://github.com/jane" }]) },
+      ],
+    });
+    await saveProfileSettings("first", {
+      resumeSections: { ...DEFAULT_SECTION_LAYOUT, off: ["summary"] },
+    });
+    await changePublicResume({
+      on: true,
+      fields: { email: true, phone: false, address: false, location: false, links: false },
+    });
+    installMockAi({
+      summary: "Backend engineer who saved 99% latency using Terraform.",
+    });
+
+    const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const result = events.find((e) => e.event === "result")!.data as {
+      pdfUrl: string;
+      summary: string;
+      unverified: Array<{ label: string; facts: string[] }>;
+    };
+    expect(result.summary).toBe("");
+    expect(result.unverified.some((item) => item.label === "Summary")).toBe(false);
+
+    const id = new URL(result.pdfUrl).pathname.split("/").pop()!;
+    const rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.basics.city).toBe("");
+    expect(rendered.basics.country).toBe("");
+    expect(rendered.basics.links).toEqual([]);
+  });
+
+  it("skips renderPdf and leaves no blobs when the request aborts before rendering", async () => {
+    await changePublicResume({ on: true });
+    vi.mocked(renderPdf).mockClear();
+    const controller = new AbortController();
+    installMockAi({
+      onTailor: () => controller.abort(),
+    });
+
+    const request = new Request("https://dossier.example/api/public/tailor", {
+      method: "POST",
+      headers: { host: "dossier.example", "content-type": "application/json" },
+      body: JSON.stringify({ posting: POSTING }),
+      signal: controller.signal,
+    });
+    const events = await readSse(await POST(request, undefined as never));
+    expect(renderPdf).not.toHaveBeenCalled();
+    expect(events.some((e) => e.event === "result")).toBe(false);
+    expect(testBlobStore.pathnames("public-tailored/")).toEqual([]);
+  });
+
+  it("aligns the saved PDF snapshot language with options.language, then extracted.language, then own.resumeLanguage", async () => {
+    await saveProfileSettings("first", { resumeLanguage: "English" });
+    await changePublicResume({ on: true });
+
+    // Case 1: docLanguage null -> uses extracted.language ("Dutch")
+    await saveSettings({ docLanguage: null });
+    installMockAi({ language: "Dutch" });
+    let events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    let id = new URL((events.find((e) => e.event === "result")!.data as { pdfUrl: string }).pdfUrl).pathname.split("/").pop()!;
+    let rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.language).toBe("Dutch");
+
+    // Case 2: docLanguage "German" -> overrides extracted.language
+    await saveSettings({ docLanguage: "German" });
+    installMockAi({ language: "Dutch" });
+    events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    id = new URL((events.find((e) => e.event === "result")!.data as { pdfUrl: string }).pdfUrl).pathname.split("/").pop()!;
+    rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.language).toBe("German");
+
+    // Case 3: docLanguage null and extracted.language null -> falls back to own.resumeLanguage ("French")
+    await saveSettings({ docLanguage: null });
+    await saveProfileSettings("first", { resumeLanguage: "French" });
+    installMockAi({ language: null });
+    events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    id = new URL((events.find((e) => e.event === "result")!.data as { pdfUrl: string }).pdfUrl).pathname.split("/").pop()!;
+    rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.language).toBe("French");
+  });
+});
+
+describe("GET /api/public/tailor/[id]: lifecycle & access", () => {
+  it("answers 404 once Public resume is turned off, for unknown/invalid ids, or after expiry, and enforces CORS", async () => {
+    await changePublicResume({ on: true });
+    await saveSettings({ publicOrigins: [ME] });
+
+    const events = await readSse(await POST(postRequest({ posting: POSTING }, { origin: ME }), undefined as never));
+    const { pdfUrl } = events.find((e) => e.event === "result")!.data as { pdfUrl: string };
+    const id = new URL(pdfUrl).pathname.split("/").pop()!;
+
+    expect((await GET_PDF(pdfRequest(id, { origin: "https://evil.example" }), pdfContext(id))).status).toBe(403);
+    expect((await GET_PDF(pdfRequest("not-a-uuid"), pdfContext("not-a-uuid"))).status).toBe(404);
+    expect((await GET_PDF(pdfRequest("00000000-0000-4000-8000-000000000000"), pdfContext("00000000-0000-4000-8000-000000000000"))).status).toBe(404);
+
+    // Expire the stored PDF.
+    testBlobStore.setUploadedAt(`public-tailored/${id}.pdf`, new Date(Date.now() - TAILORED_PDF_HOLD_MS - 1000));
+    expect((await GET_PDF(pdfRequest(id), pdfContext(id))).status).toBe(404);
+
+    // Turning Public resume off makes even a fresh PDF 404.
+    const freshEvents = await readSse(await POST(postRequest({ posting: POSTING }, { origin: ME }), undefined as never));
+    const freshId = new URL((freshEvents.find((e) => e.event === "result")!.data as { pdfUrl: string }).pdfUrl).pathname.split("/").pop()!;
+    expect((await OPTIONS_PDF(pdfRequest(freshId, { origin: ME }, "OPTIONS"), pdfContext(freshId))).status).toBe(204);
+    await changePublicResume({ on: false });
+    expect((await GET_PDF(pdfRequest(freshId), pdfContext(freshId))).status).toBe(404);
+  });
+});

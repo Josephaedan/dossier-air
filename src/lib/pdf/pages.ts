@@ -18,3 +18,6 @@ export const printBasePath = (fit = 0, profileId?: string) => {
 
 /** The Latest resume's print path (#15): the Public profile in the Visitor theme, with the Public fields applied. */
 export const PRINT_PUBLIC_PATH = "/print/public";
+
+/** A Visitor's Tailored resume print path (#16): rendered from its short-lived Blob snapshot in the Visitor theme. */
+export const printPublicTailoredPath = (id: string) => `/print/public-tailored/${id}`;
