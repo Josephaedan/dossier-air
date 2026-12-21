@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./record";
 
 import { FIRST_PROFILE, fillPosting, lastPrompt, resetData, sql } from "./support";
 

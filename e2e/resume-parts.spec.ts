@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./record";
 import { extractText, getDocumentProxy } from "unpdf";
 
 import { FIRST_PROFILE, resetData, sql } from "./support";

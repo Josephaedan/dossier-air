@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./record";
 
 import { resetData, sql } from "./support";
 

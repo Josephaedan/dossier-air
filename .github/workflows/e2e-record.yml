@@ -1,0 +1,63 @@
+name: E2E recording
+
+# A paced recording of one end-to-end spec, for a pull request's visual evidence
+# (docs/agents/pr-standard.md). Run it by hand on a branch:
+#   gh workflow run e2e-record.yml -R Josephaedan/dossier-air --ref <branch> -f spec=e2e/agent.spec.ts
+# Then download the "e2e-recording" artifact (its videos are under test-results/).
+# Not run on pull requests or pushes, so the normal CI runs don't change.
+
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: Spec file to record, for example e2e/agent.spec.ts
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    name: Paced recording
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dossier
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d dossier"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dossier
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/e2e-setup
+
+      - name: Record the spec
+        run: yarn test:e2e:record "$SPEC"
+        env:
+          SPEC: ${{ inputs.spec }}
+
+      - name: Keep the videos
+        if: always()
+        run: |
+          mkdir -p recording
+          find test-results -name '*.webm' -exec cp --parents {} recording/ \; 2>/dev/null || true
+          ls -R recording || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-recording
+          path: recording/
+          retention-days: 7

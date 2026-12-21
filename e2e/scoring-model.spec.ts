@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./record";
 
 import { FAKE_AI_PORT, resetData, sql } from "./support";
 

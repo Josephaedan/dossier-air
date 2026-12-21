@@ -24,6 +24,29 @@ No production code without a failing test first. If something truly can't be tes
   3. A person can always drag the files into the GitHub editor.
 - Where it is cheap, capture them from the Playwright E2E test itself, so the recording shows the tested flow.
 
+### Making the recording for a PR
+
+CI's videos play too fast to follow: Playwright clicks each step as quickly as the page allows, so progress messages and toasts flash past. For a recording a reviewer can watch, make it locally from the spec that shows the change:
+
+```sh
+yarn build
+yarn test:e2e:record e2e/agent.spec.ts
+```
+
+`yarn test:e2e:record` runs the spec you name (any Playwright arguments work, such as `-g "finds, scores"` to pick one test) with `E2E_RECORD=1`. That one variable, read by `e2eRecordingSettings` in `scripts/e2e-recording.ts`, does three things:
+
+- a half-second pause before each browser action (`launchOptions.slowMo`);
+- a video of every test;
+- a 300 ms hold after each page change or action, and after each `expect` resolves, so toasts and progress messages that appear during a step stay in view. Every spec gets this, because every spec imports `test` and `expect` from `e2e/record.ts` (not `@playwright/test`), and that file does the holding (`holding` in `scripts/e2e-holding.ts`). Outside recording mode the hold is 0 and the wrapper returns the page unchanged.
+
+Without the variable, `yarn test:e2e` and CI run at full speed, as before. The paced run uses Playwright's usual per-test timeout (60 seconds); a spec that runs past it fails, and then the recording isn't usable.
+
+The videos are written to `test-results/<test name>/video.webm`. Watch one before you attach it: each step should stay on screen long enough to read, and the state changes the PR is about should be visible. Then attach it to the PR (see above), and say in the Visual evidence section which spec and test it shows.
+
+If the local run can't finish (on a machine without the local database, for example), run the **E2E recording** workflow instead, on your branch: `gh workflow run e2e-record.yml -R Josephaedan/dossier-air --ref <branch> -f spec=e2e/agent.spec.ts`. Download the `e2e-recording` artifact with `gh run download <run-id> -R Josephaedan/dossier-air -n e2e-recording`; its videos are under `test-results/`.
+
+Paced runs are for watching only: don't use their timings as a pass or fail signal, and don't commit the videos.
+
 Changes with no UI (refactors, tooling, docs) write **"No user-facing change"** under the visual evidence heading, instead of leaving it out.
 
 ## 3. CI enforcement
