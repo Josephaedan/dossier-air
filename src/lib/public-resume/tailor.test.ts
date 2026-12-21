@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/prompt-parts";
 import type { Match } from "@/lib/application-data";
 
 import { buildMatchNotes, formatSseEvent, tailorRequestSchema } from "./tailor";
@@ -16,6 +17,11 @@ describe("tailorRequestSchema", () => {
     expect(tailorRequestSchema.safeParse({ posting: "" }).success).toBe(false);
     expect(tailorRequestSchema.safeParse({ posting: "   \n\t  " }).success).toBe(false);
     expect(tailorRequestSchema.safeParse({ posting: 123 }).success).toBe(false);
+  });
+
+  it("rejects postings longer than MAX_POSTING_CHARACTERS and accepts one at the limit", () => {
+    expect(tailorRequestSchema.safeParse({ posting: "a".repeat(MAX_POSTING_CHARACTERS) }).success).toBe(true);
+    expect(tailorRequestSchema.safeParse({ posting: "a".repeat(MAX_POSTING_CHARACTERS + 1) }).success).toBe(false);
   });
 });
 

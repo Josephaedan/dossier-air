@@ -41,9 +41,13 @@ describe("tailored PDF blob helpers", () => {
     expect(await readTailoredSnapshot(ID)).toBeNull();
   });
 
-  it("ignores invalid ids without throwing", async () => {
+  it("ignores invalid ids on reads/deletes and rejects them on writes without touching storage", async () => {
     expect(await readTailoredSnapshot("../secret")).toBeNull();
     expect(await readTailoredPdf("not-a-uuid")).toBeNull();
+    await deleteTailoredSnapshot("../secret");
+    await expect(saveTailoredSnapshot("../secret", snapshot())).rejects.toThrow(/invalid/i);
+    await expect(holdTailoredPdf("not-a-uuid", new TextEncoder().encode("%PDF-1.7"))).rejects.toThrow(/invalid/i);
+    expect(testBlobStore.pathnames("public-tailored/")).toEqual([]);
   });
 
   it("holds a rendered PDF, serves it until expiry, and cleans up expired entries on the next hold", async () => {

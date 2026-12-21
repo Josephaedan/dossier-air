@@ -41,6 +41,7 @@ async function removeExpired(now: number): Promise<void> {
 
 /** Saves the render snapshot for Chromium to read from `/print/public-tailored/[id]`. */
 export async function saveTailoredSnapshot(id: string, snapshot: TailoredSnapshot): Promise<void> {
+  if (!UUID.test(id)) throw new Error("Invalid tailored resume id.");
   await blobStore().put(snapshotPath(id), JSON.stringify(snapshot), { contentType: "application/json" });
 }
 
@@ -60,6 +61,7 @@ export async function deleteTailoredSnapshot(id: string): Promise<void> {
 
 /** Stores a rendered tailored PDF and sweeps expired blobs under `public-tailored/`. */
 export async function holdTailoredPdf(id: string, pdf: Uint8Array, now = Date.now()): Promise<void> {
+  if (!UUID.test(id)) throw new Error("Invalid tailored resume id.");
   await removeExpired(now);
   await blobStore().put(pdfPath(id), pdf, { contentType: "application/pdf" });
 }

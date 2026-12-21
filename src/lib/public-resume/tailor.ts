@@ -7,9 +7,11 @@ import { z } from "zod";
 import { getAiProvider } from "@/lib/ai";
 import { loadTaskOptions } from "@/lib/ai/task-options";
 import { extractPosting, tailorResume } from "@/lib/ai/tasks";
+import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/prompt-parts";
 import { coverageBand, matchFromRequirements, matchScore, type Match } from "@/lib/application-data";
 import { printPublicTailoredPath } from "@/lib/pdf/pages";
 import { renderPdf } from "@/lib/pdf/render";
+import { resumeCertifications, resumeCustomSections, resumePublications } from "@/lib/profile";
 import { loadProfile } from "@/lib/profile-data";
 import { levelsProblem, loadProfileSettings } from "@/lib/profiles";
 import { chooseForResume } from "@/lib/resume-choice";
@@ -40,7 +42,11 @@ export type TailorProgress = (typeof TAILOR_STEPS)[number];
 
 /** Request body accepted by `POST /api/public/tailor`. */
 export const tailorRequestSchema = z.object({
-  posting: z.string().trim().min(1, "Paste a job posting to tailor your resume."),
+  posting: z
+    .string()
+    .trim()
+    .min(1, "Paste a job posting to tailor your resume.")
+    .max(MAX_POSTING_CHARACTERS, `Keep the job posting under ${MAX_POSTING_CHARACTERS.toLocaleString("en-US")} characters.`),
 });
 
 export type MatchNote = {
@@ -121,9 +127,16 @@ export async function tailorPublicResume({
     loadTaskOptions(),
   ]);
 
-  // Contact details hidden by Public fields and references are never sent or printed.
-  const publicProfile = { ...applyPublicFields(fullProfile, settings.publicFields), references: [] };
-  const forTailoring = withoutSectionsOff(publicProfile, own.resumeSections);
+  // Contact details hidden by Public fields, private facts, and references are never sent or printed.
+  const publicProfile = { ...applyPublicFields(fullProfile, settings.publicFields), facts: [], references: [] };
+  const withoutOff = withoutSectionsOff(publicProfile, own.resumeSections);
+  // Strip items marked onResumes: false too, since the scorer otherwise includes them (#16).
+  const forTailoring = {
+    ...withoutOff,
+    certifications: resumeCertifications(withoutOff.certifications),
+    publications: resumePublications(withoutOff.publications),
+    customSections: resumeCustomSections(withoutOff.customSections),
+  };
   // Fact guard is always on for Visitors, even if the Owner turned strict mode off for private edits.
   const taskOptions = { ...options, strict: true, signal: abortSignal };
 
@@ -134,7 +147,7 @@ export async function tailorPublicResume({
   // 2. Match requirements against the Public profile using the existing scorer.
   onProgress(TAILOR_STEPS[1]);
   const waitingForLevels = await levelsProblem(profileId);
-  let match = matchFromRequirements([]);
+  let match: Match | null = null;
   if (!waitingForLevels) {
     const [score, scoringProfile] = await Promise.all([
       loadPostingScorer(),
@@ -175,20 +188,26 @@ export async function tailorPublicResume({
     },
     taskOptions,
   );
-  const summary = units.find((unit) => unit.id === "summary")?.text ?? publicProfile.basics.summary;
-  const unverified = units.flatMap((unit) => (unit.unverified?.length ? [{ label: unit.label, facts: unit.unverified }] : []));
+  const hideSummary = own.resumeSections.off.includes("summary");
+  const summary = hideSummary ? "" : (units.find((unit) => unit.id === "summary")?.text ?? publicProfile.basics.summary);
+  const unverified = units.flatMap((unit) =>
+    unit.unverified?.length && !(hideSummary && unit.id === "summary")
+      ? [{ label: unit.label, facts: unit.unverified }]
+      : [],
+  );
 
   // 4. Render the PDF in the Visitor theme with Public fields applied, then remove the temp snapshot.
+  abortSignal.throwIfAborted();
   onProgress(TAILOR_STEPS[3]);
   const id = randomUUID();
   await saveTailoredSnapshot(id, {
-    profile: { ...publicProfile, facts: [], references: [] },
+    profile: publicProfile,
     units,
     theme: theme ?? BUILT_IN_THEMES[0],
     paper: settings.paper,
     entrySkills: settings.entrySkills,
     sections: own.resumeSections,
-    language: own.resumeLanguage,
+    language: options.language ?? extracted.language ?? own.resumeLanguage,
   });
   let pdf: Uint8Array;
   try {
@@ -200,7 +219,7 @@ export async function tailorPublicResume({
 
   return {
     pdfUrl: `${origin}/api/public/tailor/${id}`,
-    matchNotes: buildMatchNotes(match),
+    matchNotes: buildMatchNotes(match ?? matchFromRequirements([])),
     headline: publicProfile.basics.headline,
     summary,
     unverified,

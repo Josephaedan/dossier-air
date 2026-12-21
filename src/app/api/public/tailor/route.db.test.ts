@@ -3,13 +3,16 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { AiError } from "@/lib/ai/errors";
 import { MockProvider } from "@/lib/ai/providers/mock";
 import type { ChatCall } from "@/lib/ai/provider";
+import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/prompt-parts";
 import { printPublicTailoredPath } from "@/lib/pdf/pages";
 import { renderPdf } from "@/lib/pdf/render";
 import { cancelJob } from "@/lib/jobs/runner";
+import { saveProfileSettings } from "@/lib/profiles";
 import { loadPublicResumeDocument } from "@/lib/public-resume/document";
 import { latestResumeTiming } from "@/lib/public-resume/render-job";
 import { changePublicResume } from "@/lib/public-resume/settings";
 import { readTailoredSnapshot, TAILORED_PDF_HOLD_MS } from "@/lib/public-resume/tailored-pdf";
+import { DEFAULT_SECTION_LAYOUT } from "@/lib/resume-sections";
 import { saveSettings } from "@/lib/settings-data";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
@@ -45,7 +48,7 @@ vi.mock("@/lib/pdf/render", () => ({
       if (!snapshot) throw new Error(`Missing snapshot for ${id}`);
       const summary = snapshot.units.find((unit) => unit.id === "summary")?.text ?? "";
       return new TextEncoder().encode(
-        `%PDF TAILORED ${JSON.stringify({ theme: snapshot.theme.id, headline: snapshot.profile.basics.headline, summary, basics: snapshot.profile.basics, references: snapshot.profile.references })}`,
+        `%PDF TAILORED ${JSON.stringify({ theme: snapshot.theme.id, headline: snapshot.profile.basics.headline, summary, basics: snapshot.profile.basics, references: snapshot.profile.references, language: snapshot.language })}`,
       );
     }
     const { profile, theme } = await loadPublicResumeDocument();
@@ -90,8 +93,10 @@ const text = async (response: Response) => new TextDecoder().decode(new Uint8Arr
 
 function installMockAi(overrides: {
   isPosting?: boolean;
+  language?: string | null;
   summary?: string;
   requirements?: Array<{ line: number; kind: "must" | "nice" | "other"; covered: boolean; evidence: string; skill: string }>;
+  onTailor?: () => void;
 } = {}) {
   ai.calls = [];
   ai.current = new MockProvider({
@@ -111,7 +116,7 @@ function installMockAi(overrides: {
             { text: "Kubernetes experience", kind: "skill", skill: "Kubernetes", years: null, language: null },
           ],
           asksForReferences: false,
-          language: "English",
+          language: overrides.language === undefined ? "English" : overrides.language,
           isPosting: overrides.isPosting ?? true,
         };
       }
@@ -125,6 +130,7 @@ function installMockAi(overrides: {
         };
       }
       if (call.json?.name === "tailored_resume") {
+        overrides.onTailor?.();
         return {
           summary: overrides.summary ?? "Backend engineer focused on TypeScript APIs at Acme.",
           summaryServes: [1],
@@ -240,6 +246,13 @@ describe("POST /api/public/tailor: access & CORS", () => {
       const response = await POST(postRequest(body), undefined as never);
       expect(response.status).toBe(400);
     }
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("rejects oversized postings exceeding MAX_POSTING_CHARACTERS with 400 without calling AI", async () => {
+    await changePublicResume({ on: true });
+    const response = await POST(postRequest({ posting: "a".repeat(MAX_POSTING_CHARACTERS + 1) }), undefined as never);
+    expect(response.status).toBe(400);
     expect(ai.calls).toHaveLength(0);
   });
 });
@@ -381,7 +394,7 @@ describe("POST /api/public/tailor: stream, Match notes, and PDF", () => {
     });
   });
 
-  it("still tailors cleanly with empty Match notes when the Public profile has no levels set", async () => {
+  it("still tailors cleanly with empty Match notes when the Public profile has no levels set, passing extracted requirements to tailor_resume", async () => {
     await prisma().profile.update({ where: { id: "first" }, data: { levelFrom: null, levelTo: null } });
     await changePublicResume({ on: true });
 
@@ -392,6 +405,156 @@ describe("POST /api/public/tailor: stream, Match notes, and PDF", () => {
     };
     expect(result.matchNotes).toEqual({ band: "Not checked yet", hit: 0, total: 0, met: [], gaps: [] });
     expect(result.pdfUrl).toMatch(/\/api\/public\/tailor\//);
+
+    const tailorPrompt = ai.calls.find((call) => call.json?.name === "tailored_resume")!.messages[0].content;
+    expect(tailorPrompt).toContain("5+ years TypeScript");
+    expect(tailorPrompt).toContain("Kubernetes experience");
+  });
+
+  it("never sends private profile.facts to extract, scorer, or tailor and never treats them as verified facts", async () => {
+    await prisma().fact.create({ data: { text: "Secret internal fact about ZephyrQuantum" } });
+    await changePublicResume({ on: true });
+    installMockAi({
+      summary: "Backend engineer who led ZephyrQuantum migrations.",
+    });
+
+    const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const result = events.find((e) => e.event === "result")!.data as {
+      unverified: Array<{ label: string; facts: string[] }>;
+    };
+
+    for (const call of ai.calls) {
+      const combined = call.messages.map((m) => m.content).join("\n") + "\n" + call.system;
+      expect(combined).not.toContain("Secret internal fact");
+      expect(combined).not.toContain("ZephyrQuantum");
+    }
+    expect(result.unverified).toEqual([
+      { label: "Summary", facts: expect.arrayContaining(["ZephyrQuantum"]) },
+    ]);
+  });
+
+  it("does not send onResumes: false certifications, publications, or custom items to the scorer", async () => {
+    await prisma().certification.createMany({
+      data: [
+        { id: "cert-show", profileId: "first", name: "Visible Cert Alpha", issuer: "Org", onResumes: true },
+        { id: "cert-hide", profileId: "first", name: "Hidden Cert Beta", issuer: "Org", onResumes: false },
+      ],
+    });
+    await prisma().publication.createMany({
+      data: [
+        { id: "pub-show", profileId: "first", citation: "Visible Pub Gamma", onResumes: true },
+        { id: "pub-hide", profileId: "first", citation: "Hidden Pub Delta", onResumes: false },
+      ],
+    });
+    await prisma().customSection.create({
+      data: {
+        id: "cs-1",
+        profileId: "first",
+        title: "Awards",
+        format: "LINES",
+        items: {
+          create: [
+            { id: "ci-show", title: "Visible Award Epsilon", onResumes: true },
+            { id: "ci-hide", title: "Hidden Award Zeta", onResumes: false },
+          ],
+        },
+      },
+    });
+    await changePublicResume({ on: true });
+
+    await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const scorerCall = ai.calls.find((call) => call.json?.name === "posting_factors")!;
+    const scorerText = scorerCall.messages.map((m) => m.content).join("\n");
+    expect(scorerText).toContain("Visible Cert Alpha");
+    expect(scorerText).toContain("Visible Pub Gamma");
+    expect(scorerText).toContain("Visible Award Epsilon");
+    expect(scorerText).not.toContain("Hidden Cert Beta");
+    expect(scorerText).not.toContain("Hidden Pub Delta");
+    expect(scorerText).not.toContain("Hidden Award Zeta");
+  });
+
+  it("redacts location and links when disabled in Public fields and clears summary when hidden in resumeSections.off", async () => {
+    await prisma().profileField.createMany({
+      data: [
+        { key: "country", value: "Netherlands" },
+        { key: "links", value: JSON.stringify([{ label: "GitHub", url: "https://github.com/jane" }]) },
+      ],
+    });
+    await saveProfileSettings("first", {
+      resumeSections: { ...DEFAULT_SECTION_LAYOUT, off: ["summary"] },
+    });
+    await changePublicResume({
+      on: true,
+      fields: { email: true, phone: false, address: false, location: false, links: false },
+    });
+    installMockAi({
+      summary: "Backend engineer who saved 99% latency using Terraform.",
+    });
+
+    const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    const result = events.find((e) => e.event === "result")!.data as {
+      pdfUrl: string;
+      summary: string;
+      unverified: Array<{ label: string; facts: string[] }>;
+    };
+    expect(result.summary).toBe("");
+    expect(result.unverified.some((item) => item.label === "Summary")).toBe(false);
+
+    const id = new URL(result.pdfUrl).pathname.split("/").pop()!;
+    const rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.basics.city).toBe("");
+    expect(rendered.basics.country).toBe("");
+    expect(rendered.basics.links).toEqual([]);
+  });
+
+  it("skips renderPdf and leaves no blobs when the request aborts before rendering", async () => {
+    await changePublicResume({ on: true });
+    vi.mocked(renderPdf).mockClear();
+    const controller = new AbortController();
+    installMockAi({
+      onTailor: () => controller.abort(),
+    });
+
+    const request = new Request("https://dossier.example/api/public/tailor", {
+      method: "POST",
+      headers: { host: "dossier.example", "content-type": "application/json" },
+      body: JSON.stringify({ posting: POSTING }),
+      signal: controller.signal,
+    });
+    const events = await readSse(await POST(request, undefined as never));
+    expect(renderPdf).not.toHaveBeenCalled();
+    expect(events.some((e) => e.event === "result")).toBe(false);
+    expect(testBlobStore.pathnames("public-tailored/")).toEqual([]);
+  });
+
+  it("aligns the saved PDF snapshot language with options.language, then extracted.language, then own.resumeLanguage", async () => {
+    await saveProfileSettings("first", { resumeLanguage: "English" });
+    await changePublicResume({ on: true });
+
+    // Case 1: docLanguage null -> uses extracted.language ("Dutch")
+    await saveSettings({ docLanguage: null });
+    installMockAi({ language: "Dutch" });
+    let events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    let id = new URL((events.find((e) => e.event === "result")!.data as { pdfUrl: string }).pdfUrl).pathname.split("/").pop()!;
+    let rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.language).toBe("Dutch");
+
+    // Case 2: docLanguage "German" -> overrides extracted.language
+    await saveSettings({ docLanguage: "German" });
+    installMockAi({ language: "Dutch" });
+    events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    id = new URL((events.find((e) => e.event === "result")!.data as { pdfUrl: string }).pdfUrl).pathname.split("/").pop()!;
+    rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.language).toBe("German");
+
+    // Case 3: docLanguage null and extracted.language null -> falls back to own.resumeLanguage ("French")
+    await saveSettings({ docLanguage: null });
+    await saveProfileSettings("first", { resumeLanguage: "French" });
+    installMockAi({ language: null });
+    events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
+    id = new URL((events.find((e) => e.event === "result")!.data as { pdfUrl: string }).pdfUrl).pathname.split("/").pop()!;
+    rendered = JSON.parse((await text(await GET_PDF(pdfRequest(id), pdfContext(id)))).slice("%PDF TAILORED ".length));
+    expect(rendered.language).toBe("French");
   });
 });
 
