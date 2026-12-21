@@ -1,7 +1,7 @@
 // What `vercel-build` does, decided from the environment Vercel sets for the
 // build (VERCEL_ENV). Only a production build touches the database: it applies
 // the migrations and seeds the built-in themes, so a deploy is never live with
-// an old schema (ADR-0004, issue #14). Previews and local builds only generate
+// an old schema (issue #14). Previews and local builds only generate
 // the Prisma Client and build Next.js.
 
 export type BuildStep = {

@@ -7,7 +7,7 @@ const migrate = ["prisma", "migrate", "deploy"];
 const seed = ["prisma", "db", "seed"];
 const build = ["next", "build"];
 
-describe("buildPlan (A11: migrations at build)", () => {
+describe("buildPlan", () => {
   it("runs the production steps in order on a production deployment", () => {
     const plan = buildPlan({ VERCEL_ENV: "production", DATABASE_URL: "postgresql://db" });
     expect(plan.map((step) => step.command)).toEqual([generate, migrate, seed, build]);
