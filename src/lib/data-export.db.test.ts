@@ -85,6 +85,24 @@ describe("buildExport (E10-4)", () => {
     expect(JSON.stringify(data)).not.toContain("notificationsDay");
   });
 
+  it("leaves out the Public resume's settings, which an import must never turn on (#15)", async () => {
+    await prisma().setting.createMany({
+      data: [
+        { key: "publicResume", value: "true" },
+        { key: "publicProfileId", value: "first" },
+        { key: "publicFields", value: JSON.stringify({ phone: true }) },
+        { key: "visitorThemeId", value: "slate" },
+        { key: "publicOrigins", value: JSON.stringify(["https://me.example"]) },
+        { key: "visitorBudgetUsd", value: "9" },
+        { key: "latestResumeRenderedAt", value: "2026-09-28T10:00:00.000Z" },
+      ],
+    });
+    const keys = (await buildExport(prisma(), { now })).settings.map((setting) => setting.key);
+    for (const key of ["publicResume", "publicProfileId", "publicFields", "visitorThemeId", "publicOrigins", "visitorBudgetUsd", "latestResumeRenderedAt"]) {
+      expect(keys).not.toContain(key);
+    }
+  });
+
   it("treats the job sources' keys like the API key, and has the postings (E14-9)", async () => {
     await prisma().setting.createMany({
       data: [

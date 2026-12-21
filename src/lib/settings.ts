@@ -11,6 +11,7 @@ import { AGENT_MAX_SLOTS_PER_RUN, MAX_AGENT_SEARCHES } from "@/lib/agent/limits"
 import { guidanceSettingSchema } from "@/lib/ai/guidance";
 import { AI_TIMEOUT_LIMITS } from "@/lib/ai/provider-options";
 import { COVERS, coversFromScore, type Covers } from "@/lib/posting-coverage";
+import { DEFAULT_PUBLIC_FIELDS, publicFieldsSchema } from "@/lib/public-resume/fields";
 
 /** Date styles for documents (SET-6), labelled with an example as in the prototype. */
 export const DATE_FORMATS: readonly { value: DateFormat; label: string }[] = [
@@ -337,6 +338,22 @@ const settingsSchema = z.object({
   connectorEnabledAt: z.iso.datetime().nullable().catch(null),
   /** Other MCP apps' callback addresses, allowed like Claude's (#281). The install's too: an import must never add one. */
   connectorRedirects: stringList.catch([]),
+  // The Public resume (ADR-0009, #15): off until the Owner turns it on, and then every
+  // public address answers; off, they answer as if they didn't exist. They belong to the
+  // install, so exports leave them out (INSTALL_SETTINGS).
+  publicResume: flag(false),
+  /** The Public profile; null, or a profile since deleted, reads as the first one. */
+  publicProfileId: z.string().nullable().catch(null),
+  /** Which contact details Visitors' resumes show. */
+  publicFields: json(publicFieldsSchema).catch(DEFAULT_PUBLIC_FIELDS),
+  /** The one theme Visitors' resumes use (a theme's id). */
+  visitorThemeId: z.string().min(1).catch(DEFAULT_BASE_THEME),
+  /** Sites allowed to call the public addresses from a browser, as origins ("https://me.example"). */
+  publicOrigins: stringList.catch([]),
+  /** The monthly budget for Visitors' AI use, in US dollars; spent in a later issue (#18). */
+  visitorBudgetUsd: z.coerce.number().min(0).max(1000).catch(5),
+  /** When the Latest resume was last rendered and stored; null while there isn't one. */
+  latestResumeRenderedAt: z.iso.datetime().nullable().catch(null),
   // The Owner's time zone (A5): "at night" is worked out in it. Null until
   // Settings is first opened, when it takes the browser's zone (time-zone.ts).
   timeZone: z.string().nullable().catch(null),
