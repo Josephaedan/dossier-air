@@ -41,17 +41,16 @@ function unique(name: string, taken: Set<string>): string {
 }
 
 /** Removes zips nobody downloaded in time; the job sweep calls it too. */
-export async function removeOldZips(now: number): Promise<void> {
+export async function removeOldZips(now: Date): Promise<void> {
   const store = blobStore();
   for (const { pathname, uploadedAt } of await store.list(DOWNLOADS_PREFIX)) {
-    if (now - uploadedAt.getTime() > KEEP_MS) await store.del(pathname);
+    if (now.getTime() - uploadedAt.getTime() > KEEP_MS) await store.del(pathname);
   }
 }
 
 /** Removes every zip waiting to be downloaded (Delete everything, E10-8). */
 export async function deleteAllDownloads(): Promise<void> {
-  const store = blobStore();
-  for (const { pathname } of await store.list(DOWNLOADS_PREFIX)) await store.del(pathname);
+  await blobStore().deleteAll(DOWNLOADS_PREFIX);
 }
 
 /** The documents that are printed: an application's email isn't. */
@@ -79,7 +78,7 @@ export const zipPdfsJob = defineJob({
   }),
   async run(_input, { step, signal }) {
     const now = new Date();
-    await removeOldZips(now.getTime());
+    await removeOldZips(now);
     const [applications, name, settings] = await Promise.all([
       prisma.application.findMany({
         where: { documents: { some: { kind: { in: PRINTED } } } },

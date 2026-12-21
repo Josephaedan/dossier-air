@@ -14,6 +14,11 @@ export type BackupReason = "before-import" | "nightly";
 export const BACKUP_PREFIX = "backups/";
 const BACKUP_NAME = /^dossier-backup-[\w-]+\.json$/;
 
+/** A backup's path in the Blob store, from its name. */
+export const backupPath = (name: string) => `${BACKUP_PREFIX}${name}`;
+/** A backup's name, from its path in the Blob store. */
+const backupName = (pathname: string) => pathname.slice(BACKUP_PREFIX.length);
+
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /** "dossier-backup-nightly-2026-09-28-030000.json", in the server's time zone. */
@@ -27,7 +32,7 @@ function backupFileName(reason: BackupReason, now: Date): string {
 export async function writeBackup(reason: BackupReason, now = new Date()): Promise<string> {
   const data = await buildExport(prisma, { now });
   const name = backupFileName(reason, now);
-  await blobStore().put(`${BACKUP_PREFIX}${name}`, JSON.stringify(data, null, 2), { contentType: "application/json" });
+  await blobStore().put(backupPath(name), JSON.stringify(data, null, 2), { contentType: "application/json" });
   return name;
 }
 
@@ -35,7 +40,7 @@ export async function writeBackup(reason: BackupReason, now = new Date()): Promi
 export async function listBackups(): Promise<{ name: string; modified: Date }[]> {
   const files = await blobStore().list(BACKUP_PREFIX);
   return files
-    .map(({ pathname, uploadedAt }) => ({ name: pathname.slice(BACKUP_PREFIX.length), modified: uploadedAt }))
+    .map(({ pathname, uploadedAt }) => ({ name: backupName(pathname), modified: uploadedAt }))
     .filter(({ name }) => BACKUP_NAME.test(name))
     .sort((a, b) => b.modified.getTime() - a.modified.getTime());
 }
@@ -43,7 +48,7 @@ export async function listBackups(): Promise<{ name: string; modified: Date }[]>
 /** A backup's JSON, or null when there's no backup by that name. */
 export async function readBackup(name: string): Promise<string | null> {
   if (!BACKUP_NAME.test(name)) throw new Error(`${name} isn't a backup this server wrote.`);
-  const bytes = await blobStore().get(`${BACKUP_PREFIX}${name}`);
+  const bytes = await blobStore().get(backupPath(name));
   return bytes ? new TextDecoder().decode(bytes) : null;
 }
 
@@ -63,6 +68,5 @@ export async function restoreBackup(name: string): Promise<{ backup: string }> {
 
 /** Deletes every backup (Delete everything, E10-8). */
 export async function deleteAllBackups(): Promise<void> {
-  const store = blobStore();
-  for (const { pathname } of await store.list(BACKUP_PREFIX)) await store.del(pathname);
+  await blobStore().deleteAll(BACKUP_PREFIX);
 }

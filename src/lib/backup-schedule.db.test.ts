@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { parseExport } from "@/lib/data-import";
@@ -20,12 +20,17 @@ vi.mock("@/lib/log", () => ({ logServerError: vi.fn() }));
 const prisma = () => db.client!;
 const backups = () => testBlobStore.pathnames("backups/");
 
+// A backup's name is written in the server's time zone; the names below are UTC.
+beforeAll(() => {
+  vi.stubEnv("TZ", "UTC");
+});
 beforeEach(async () => {
   testBlobStore.clear();
   await resetDatabase(prisma());
   await prisma().application.create({ data: { company: "Ledgerly" } });
 });
 afterAll(async () => {
+  vi.unstubAllEnvs();
   await prisma().$disconnect();
 });
 

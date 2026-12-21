@@ -14,6 +14,8 @@ export interface BlobStore {
   /** Every file whose pathname starts with `prefix`. */
   list(prefix: string): Promise<StoredFile[]>;
   del(pathname: string): Promise<void>;
+  /** Removes every file whose pathname starts with `prefix`. */
+  deleteAll(prefix: string): Promise<void>;
 }
 
 /** The private Vercel Blob store, read and written with BLOB_READ_WRITE_TOKEN. */
@@ -39,6 +41,10 @@ export const vercelBlobStore: BlobStore = {
   },
   async del(pathname) {
     await del(pathname);
+  },
+  async deleteAll(prefix) {
+    const files = await this.list(prefix);
+    if (files.length > 0) await del(files.map(({ pathname }) => pathname));
   },
 };
 

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { BACKUP_PREFIX, listBackups, writeBackup } from "@/lib/backups";
+import { backupPath, listBackups, writeBackup } from "@/lib/backups";
 import { blobStore } from "@/lib/blob-store";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
@@ -32,7 +32,7 @@ export function backupDue(now: Date, timeZone: string, lastBackup: Date | null):
 export async function pruneBackups(now: Date, days = env.DOSSIER_BACKUP_RETENTION_DAYS): Promise<number> {
   const cutoff = now.getTime() - days * DAY_MS;
   const old = (await listBackups()).filter((backup) => backup.modified.getTime() < cutoff);
-  for (const backup of old) await blobStore().del(`${BACKUP_PREFIX}${backup.name}`);
+  for (const backup of old) await blobStore().del(backupPath(backup.name));
   return old.length;
 }
 

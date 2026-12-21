@@ -15,6 +15,7 @@ import { AI_TIMEOUT_LIMITS, type KeyState } from "@/lib/ai/provider-options";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
 import { employersFromText } from "@/lib/job-search/employers";
 import { deleteAllBackups } from "@/lib/backups";
+import { deleteAllStagedImports } from "@/lib/staged-imports";
 import { env } from "@/lib/env";
 import { JobSearchError, testSource } from "@/lib/job-search";
 import { credentialsFor, jobSearchView, loadJobSearchConfig, portalSetup, requestContext, savePortals } from "@/lib/job-search/config";
@@ -574,7 +575,7 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
   await seedBuiltIns(prisma);
   await firstProfileId();
   await loadInstalledPortals();
-  await Promise.all([deleteAllBackups(), deleteAllDownloads()]);
+  await Promise.all([deleteAllBackups(), deleteAllDownloads(), deleteAllStagedImports()]);
 
   revalidatePath("/", "layout");
   redirect("/");

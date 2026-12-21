@@ -33,6 +33,10 @@ export class MemoryBlobStore implements BlobStore {
     this.files.delete(pathname);
   }
 
+  async deleteAll(prefix: string) {
+    for (const pathname of [...this.files.keys()]) if (pathname.startsWith(prefix)) this.files.delete(pathname);
+  }
+
   /** The files, by pathname, for assertions. */
   pathnames(prefix = ""): string[] {
     return [...this.files.keys()].filter((pathname) => pathname.startsWith(prefix)).sort();

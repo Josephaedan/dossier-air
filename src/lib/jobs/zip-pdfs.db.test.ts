@@ -65,13 +65,13 @@ describe("zipPdfsJob (E10-5)", () => {
     const first = await zipPdfsJob.run({}, context);
     const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
     testBlobStore.setUploadedAt(`downloads/${first.file}`, new Date(Date.now() - 1000));
-    await removeOldZips(later.getTime());
+    await removeOldZips(later);
     expect(testBlobStore.pathnames("downloads/")).toEqual([]);
   });
 
   it("keeps zips made within the hour", async () => {
     const first = await zipPdfsJob.run({}, context);
-    await removeOldZips(Date.now());
+    await removeOldZips(new Date());
     expect(testBlobStore.pathnames("downloads/")).toEqual([`downloads/${first.file}`]);
   });
 });

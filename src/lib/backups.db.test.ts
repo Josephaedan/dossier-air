@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deleteAllBackups, listBackups, readBackup, restoreBackup, writeBackup } from "@/lib/backups";
+import { backupPath, deleteAllBackups, listBackups, readBackup, restoreBackup, writeBackup } from "@/lib/backups";
 import { parseExport } from "@/lib/data-import";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
@@ -50,6 +50,10 @@ describe("backups in private Blob storage (ADR-0008)", () => {
     const companies = (await prisma().application.findMany({ select: { company: true } })).map((a) => a.company);
     expect(companies).toEqual(["Ledgerly"]);
     expect(parseExport(new TextDecoder().decode((await testBlobStore.get(`backups/${name}`))!)).ok).toBe(true);
+  });
+
+  it("names a backup's path in the Blob store, under backups/", () => {
+    expect(backupPath("dossier-backup-nightly-2026-09-28-030000.json")).toBe("backups/dossier-backup-nightly-2026-09-28-030000.json");
   });
 
   it("deletes every backup (Delete everything)", async () => {
