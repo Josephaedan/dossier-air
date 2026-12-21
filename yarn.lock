@@ -3234,6 +3234,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@sparticuz/chromium@npm:158.0.1":
+  version: 158.0.1
+  resolution: "@sparticuz/chromium@npm:158.0.1"
+  dependencies:
+    modern-tar: "npm:^0.8.7"
+  checksum: 10c0/1968ef3617ee0dd0f3740be2e42fc709bad5dec8921348c5d363e702bb5e6b6204ca3d91e99fbf9e4d6ce54f672ac91d7ee01c514ee54cc11b44058c3b61375a
+  languageName: node
+  linkType: hard
+
 "@stablelib/base64@npm:^1.0.0":
   version: 1.0.1
   resolution: "@stablelib/base64@npm:1.0.1"
@@ -5261,6 +5270,7 @@ __metadata:
     "@playwright/test": "npm:1.65.1"
     "@prisma/adapter-pg": "npm:^7.10.1"
     "@prisma/client": "npm:^7.10.1"
+    "@sparticuz/chromium": "npm:158.0.1"
     "@tailwindcss/postcss": "npm:^4"
     "@testing-library/dom": "npm:^10.4.2"
     "@testing-library/jest-dom": "npm:^7.0.1"
@@ -7544,6 +7554,13 @@ __metadata:
   dependencies:
     minipass: "npm:^7.1.2"
   checksum: 10c0/5aad75ab0090b8266069c9aabe582c021ae53eb33c6c691054a13a45db3b4f91a7fb1bd79151e6b4e9e9a86727b522527c0a06ec7d45206b745d54cd3097bcec
+  languageName: node
+  linkType: hard
+
+"modern-tar@npm:^0.8.7":
+  version: 0.8.7
+  resolution: "modern-tar@npm:0.8.7"
+  checksum: 10c0/9650417cebf05c9b570a1e493f50ed0de38dd08b14feb8e671527fc8e2957318416db163bb21fe11837316f7f15655df62feb16bb2dc29b292409ae3bc93d8c1
   languageName: node
   linkType: hard
 

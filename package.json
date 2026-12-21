@@ -32,6 +32,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@sparticuz/chromium": "158.0.1",
     "@vercel/blob": "^3.0.0",
     "fflate": "^0.8.3",
     "jose": "^6.2.17",

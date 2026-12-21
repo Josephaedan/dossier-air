@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A fake Chromium: each page waits until the test lets it print.
 const fake = vi.hoisted(() => {
@@ -11,9 +11,12 @@ const fake = vi.hoisted(() => {
     routes: [] as string[],
     disconnect: undefined as Handler | undefined,
     redirected: false,
+    launchOptions: undefined as unknown,
+    visited: [] as string[],
   };
-  const launch = async () => {
+  const launch = async (options: unknown) => {
     state.launches += 1;
+    state.launchOptions = options;
     return {
       on: (event: string, handler: Handler) => {
         if (event === "disconnected") state.disconnect = handler;
@@ -30,7 +33,10 @@ const fake = vi.hoisted(() => {
           }
         },
         newPage: async () => ({
-          goto: async () => ({ ok: () => true, status: () => 200, request: () => ({ redirectedFrom: () => (state.redirected ? {} : null) }) }),
+          goto: async (url: string) => {
+            state.visited.push(url);
+            return { ok: () => true, status: () => 200, request: () => ({ redirectedFrom: () => (state.redirected ? {} : null) }) };
+          },
           url: () => "http://localhost:3000/login?next=%2Fprint%2Fbase",
           evaluate: async () => {},
           pdf: async () => {
@@ -48,8 +54,11 @@ const fake = vi.hoisted(() => {
   return { state, launch };
 });
 
+const fakeEnv = vi.hoisted(() => ({ DOSSIER_SECRET: "a".repeat(32), DOSSIER_PUBLIC_URL: undefined as string | undefined }));
+
 vi.mock("playwright-core", () => ({ chromium: { launch: fake.launch } }));
-vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32) } }));
+vi.mock("@/lib/env", () => ({ env: fakeEnv }));
+vi.mock("@sparticuz/chromium", () => ({ default: { args: ["--serverless-flag"], executablePath: async () => "/tmp/chromium" } }));
 
 const { MAX_CONCURRENT_RENDERS, renderPdf } = await import("./render");
 
@@ -64,6 +73,16 @@ async function settle() {
 beforeEach(() => {
   fake.state.routes = [];
   fake.state.maxPrinting = 0;
+  fake.state.visited = [];
+  delete process.env.VERCEL;
+  delete process.env.VERCEL_URL;
+  fakeEnv.DOSSIER_PUBLIC_URL = undefined;
+});
+
+afterEach(() => {
+  delete process.env.VERCEL;
+  delete process.env.VERCEL_URL;
+  fakeEnv.DOSSIER_PUBLIC_URL = undefined;
 });
 
 describe("renderPdf", () => {
@@ -104,5 +123,33 @@ describe("renderPdf", () => {
     await settle();
     await rendering;
     expect(fake.state.launches).toBe(launches + 1);
+  });
+
+  it("launches the installed Chromium off Vercel, as before", async () => {
+    const rendering = renderPdf("/print/base");
+    await settle();
+    await rendering;
+    expect(fake.state.launchOptions).toEqual({ args: ["--disable-dev-shm-usage"] });
+  });
+
+  it("on Vercel, launches the serverless Chromium and prints from the deployment's own URL", async () => {
+    process.env.VERCEL = "1";
+    process.env.VERCEL_URL = "dossier-air-abc.vercel.app";
+    fake.state.disconnect?.();
+    const rendering = renderPdf("/print/resume/app1");
+    await settle();
+    expect(await rendering).toEqual(new Uint8Array([37, 80, 68, 70]));
+    expect(fake.state.launchOptions).toEqual({ executablePath: "/tmp/chromium", args: ["--serverless-flag"], headless: true });
+    expect(fake.state.visited).toEqual(["https://dossier-air-abc.vercel.app/print/resume/app1"]);
+  });
+
+  it("on Vercel, prints from DOSSIER_PUBLIC_URL when it's set", async () => {
+    process.env.VERCEL = "1";
+    process.env.VERCEL_URL = "dossier-air-abc.vercel.app";
+    fakeEnv.DOSSIER_PUBLIC_URL = "https://dossier.example.com";
+    const rendering = renderPdf("/print/base");
+    await settle();
+    await rendering;
+    expect(fake.state.visited).toEqual(["https://dossier.example.com/print/base"]);
   });
 });
