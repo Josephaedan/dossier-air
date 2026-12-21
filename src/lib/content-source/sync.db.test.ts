@@ -344,4 +344,168 @@ describe("syncFromPortfolio (#22)", () => {
     expect(gh.files.get("content/experience/acme.md")).toContain("startDate: Jan 2022");
     expect(JSON.parse(gh.files.get("content/technologies/typescript.json")!).subtitle).toBe("Typed JavaScript at scale");
   });
+
+  it("keeps existing technology skill and links when its JSON file becomes malformed", async () => {
+    const gh = createFakeGitHub(SAMPLE_FILES);
+    await syncFromPortfolio(gh.adapter);
+
+    // Corrupt typescript.json temporarily.
+    gh.files.set("content/technologies/typescript.json", "{ broken json");
+    const second = await syncFromPortfolio(gh.adapter);
+
+    expect(second.warnings.some((w) => w.includes("typescript.json"))).toBe(true);
+    expect(second.removed).toBe(0);
+    const ts = await prisma().skill.findFirst({ where: { profileId: TEST_PROFILE_ID, name: "TypeScript" } });
+    expect(ts).not.toBeNull();
+    const exp = await prisma().experience.findFirstOrThrow({
+      where: { profileId: TEST_PROFILE_ID },
+      include: { skills: { include: { skill: true } } },
+    });
+    expect(exp.skills.map((s) => s.skill.name)).toContain("TypeScript");
+  });
+
+  it("preserves pre-existing Dossier skills when an adopting technology file is later removed", async () => {
+    const existing = await prisma().skill.create({
+      data: { profileId: TEST_PROFILE_ID, name: "TypeScript", group: "Old Group", sort: 9 },
+    });
+    const gh = createFakeGitHub(SAMPLE_FILES);
+    await syncFromPortfolio(gh.adapter);
+
+    const entry = await prisma().portfolioEntry.findUniqueOrThrow({
+      where: { profileId_path: { profileId: TEST_PROFILE_ID, path: "content/technologies/typescript.json" } },
+    });
+    expect(entry.entryId).toBe(existing.id);
+
+    gh.files.delete("content/technologies/typescript.json");
+    await syncFromPortfolio(gh.adapter);
+
+    expect(await prisma().skill.findUnique({ where: { id: existing.id } })).not.toBeNull();
+    expect(
+      await prisma().portfolioEntry.findUnique({
+        where: { profileId_path: { profileId: TEST_PROFILE_ID, path: "content/technologies/typescript.json" } },
+      }),
+    ).toBeNull();
+  });
+
+  it("preserves a synced skill still linked to a non-portfolio experience when its file is deleted", async () => {
+    const gh = createFakeGitHub(SAMPLE_FILES);
+    await syncFromPortfolio(gh.adapter);
+
+    const ts = await prisma().skill.findFirstOrThrow({ where: { profileId: TEST_PROFILE_ID, name: "TypeScript" } });
+    await prisma().experience.create({
+      data: {
+        profileId: TEST_PROFILE_ID,
+        role: "Dossier Role",
+        company: "Dossier Inc",
+        skills: { create: [{ skillId: ts.id }] },
+      },
+    });
+
+    gh.files.delete("content/technologies/typescript.json");
+    await syncFromPortfolio(gh.adapter);
+
+    expect(await prisma().skill.findUnique({ where: { id: ts.id } })).not.toBeNull();
+  });
+
+  it("warns and skips duplicate case-insensitive technology names and rename collisions without crashing", async () => {
+    const gh = createFakeGitHub({
+      "content/technologies/ts-a.json": JSON.stringify({ name: "TypeScript", group: "Languages" }),
+      "content/technologies/ts-b.json": JSON.stringify({ name: "typescript", group: "Other" }),
+      "content/technologies/pg.json": JSON.stringify({ name: "PostgreSQL", group: "Data" }),
+    });
+
+    const first = await syncFromPortfolio(gh.adapter);
+    expect(first.warnings.some((w) => w.includes("ts-b.json") || w.includes("ts-a.json"))).toBe(true);
+    expect(await prisma().skill.count({ where: { profileId: TEST_PROFILE_ID } })).toBe(2);
+
+    // Rename pg.json onto existing TypeScript name -> warn & skip without P2002 crash.
+    gh.files.delete("content/technologies/ts-b.json");
+    gh.files.set("content/technologies/pg.json", JSON.stringify({ name: "TypeScript", group: "Data" }));
+
+    const second = await syncFromPortfolio(gh.adapter);
+    expect(second.warnings.some((w) => w.includes("pg.json"))).toBe(true);
+    expect(await prisma().skill.findFirst({ where: { profileId: TEST_PROFILE_ID, name: "PostgreSQL" } })).not.toBeNull();
+  });
+
+  it("does not merge synced achievements into a pre-existing Dossier-only Achievements custom section", async () => {
+    const existingSection = await prisma().customSection.create({
+      data: {
+        profileId: TEST_PROFILE_ID,
+        title: "Achievements",
+        format: "ENTRIES",
+        items: { create: [{ title: "Personal Milestone", sort: 0 }] },
+      },
+    });
+
+    const gh = createFakeGitHub(SAMPLE_FILES);
+    await syncFromPortfolio(gh.adapter);
+
+    const sections = await prisma().customSection.findMany({
+      where: { profileId: TEST_PROFILE_ID, title: "Achievements" },
+      include: { items: true },
+    });
+    expect(sections).toHaveLength(2);
+    const original = sections.find((s) => s.id === existingSection.id)!;
+    const synced = sections.find((s) => s.id !== existingSection.id)!;
+    expect(original.items.map((i) => i.title)).toEqual(["Personal Milestone"]);
+    expect(synced.items.map((i) => i.title)).toEqual(["Open Source Award"]);
+
+    // Subsequent sync reuses the synced Achievements section, not a third one.
+    await syncFromPortfolio(gh.adapter);
+    expect(await prisma().customSection.count({ where: { profileId: TEST_PROFILE_ID, title: "Achievements" } })).toBe(2);
+  });
+
+  it("syncs cleanly from a nested contentPath like apps/web/content", async () => {
+    const nestedFiles = {
+      "apps/web/content/experience/acme.md": SAMPLE_FILES["content/experience/acme.md"],
+      "apps/web/content/archive/experience/old.md": "---\nrole: Old\ncompany: Legacy\n---\n",
+    };
+    const gh = createFakeGitHub(nestedFiles);
+    const adapter = new GitHubContentAdapter({
+      repo: "octocat/portfolio",
+      branch: "main",
+      contentPath: "apps/web/content",
+      token: "ghp_fake_token",
+      apiBaseUrl: "https://api.github.test",
+      fetch: async (input, init) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? "GET";
+        if (method === "GET" && url.pathname.endsWith("/git/trees/main")) {
+          return new Response(
+            JSON.stringify({
+              tree: Object.keys(nestedFiles).map((path) => ({
+                path,
+                type: "blob",
+                sha: createHash("sha1").update(path).digest("hex"),
+              })),
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (method === "GET" && url.pathname.includes("/git/blobs/")) {
+          const sha = url.pathname.split("/git/blobs/")[1];
+          const match = Object.entries(nestedFiles).find(([path]) => createHash("sha1").update(path).digest("hex") === sha);
+          if (!match) return new Response("Not found", { status: 404 });
+          return new Response(
+            JSON.stringify({ content: Buffer.from(match[1], "utf8").toString("base64"), encoding: "base64" }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+    expect(gh.files.size).toBe(2);
+    const result = await syncFromPortfolio(adapter);
+    expect(result.counts.experience).toBe(1);
+    expect(await prisma().experience.count({ where: { profileId: TEST_PROFILE_ID } })).toBe(1);
+  });
+
+  it("throws ContentSourceError when configured publicProfileId no longer exists and respects options.db", async () => {
+    await prisma().setting.create({ data: { key: "publicProfileId", value: "missing-profile-id" } });
+    const gh = createFakeGitHub(SAMPLE_FILES);
+    const { ContentSourceError } = await import("./adapter");
+
+    await expect(syncFromPortfolio(gh.adapter, { db: prisma() })).rejects.toThrow(ContentSourceError);
+    await expect(syncFromPortfolio(gh.adapter, { db: prisma() })).rejects.toThrow(/Public profile/i);
+  });
 });

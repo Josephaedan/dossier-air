@@ -38,11 +38,6 @@ export function normalizeContentPath(input: string): string {
     .replace(/^\/+|\/+$/g, "");
 }
 
-const isUnderContentPath = (filePath: string, contentPath: string): boolean => {
-  if (!contentPath) return true;
-  return filePath.startsWith(`${contentPath}/`);
-};
-
 /** Encodes a Git branch name segment-by-segment so slashes stay intact for GitHub's ref routes. */
 const encodeRef = (branch: string): string => branch.split("/").map(encodeURIComponent).join("/");
 
@@ -54,7 +49,7 @@ export class GitHubContentAdapter implements GitContentAdapter {
   private readonly owner: string;
   private readonly repo: string;
   private readonly branch: string;
-  private readonly contentPath: string;
+  readonly contentPath: string;
   private readonly token: string;
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: typeof globalThis.fetch;
@@ -112,13 +107,16 @@ export class GitHubContentAdapter implements GitContentAdapter {
   }
 
   async readContent(): Promise<ContentFile[]> {
-    const tree = await this.request<{ tree: { path: string; type: string; sha: string }[] }>(
+    const tree = await this.request<{ truncated?: boolean; tree: { path: string; type: string; sha: string }[] }>(
       this.repoPath(`/git/trees/${encodeRef(this.branch)}?recursive=1`),
     );
     if (!tree) return [];
+    if (tree.truncated === true) {
+      throw new ContentSourceError("GitHub truncated the repository tree. Use a narrower content path before syncing.");
+    }
 
     const targets = tree.tree.filter(
-      (entry) => entry.type === "blob" && isUnderContentPath(entry.path, this.contentPath) && contentKindForPath(entry.path) !== null,
+      (entry) => entry.type === "blob" && contentKindForPath(entry.path, this.contentPath) !== null,
     );
 
     const files: ContentFile[] = [];

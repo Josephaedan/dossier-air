@@ -174,4 +174,58 @@ describe("GitHubContentAdapter (#22)", () => {
     expect((thrown as Error).message).toContain("token");
     expect((thrown as Error).message).not.toContain(token);
   });
+
+  it("throws ContentSourceError when GitHub truncates the tree response", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        truncated: true,
+        tree: [{ path: "content/experience/acme.md", type: "blob", sha: "sha-1" }],
+      }),
+    );
+    const adapter = new GitHubContentAdapter({
+      repo: "octocat/portfolio",
+      branch: "main",
+      contentPath: "content",
+      token: "ghp_secret_token",
+      apiBaseUrl: "https://api.github.test",
+      fetch: fetchMock,
+    });
+
+    await expect(adapter.readContent()).rejects.toThrow(ContentSourceError);
+    await expect(adapter.readContent()).rejects.toThrow(/truncated/i);
+  });
+
+  it("rejects nested paths under contentPath and matches extensions case-insensitively", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/git/trees/")) {
+        return jsonResponse({
+          tree: [
+            { path: "content/experience/acme.MD", type: "blob", sha: "sha-1" },
+            { path: "content/archive/experience/old.md", type: "blob", sha: "sha-2" },
+            { path: "content/experience/nested/old.md", type: "blob", sha: "sha-3" },
+            { path: "content/technologies/ts.JSON", type: "blob", sha: "sha-4" },
+          ],
+        });
+      }
+      if (url.endsWith("/git/blobs/sha-1")) {
+        return jsonResponse({ content: Buffer.from("---\nrole: Eng\n---\n", "utf8").toString("base64"), encoding: "base64" });
+      }
+      if (url.endsWith("/git/blobs/sha-4")) {
+        return jsonResponse({ content: Buffer.from(JSON.stringify({ name: "TypeScript" }), "utf8").toString("base64"), encoding: "base64" });
+      }
+      return jsonResponse({ message: `Unexpected ${url}` }, 404);
+    });
+    const adapter = new GitHubContentAdapter({
+      repo: "octocat/portfolio",
+      branch: "main",
+      contentPath: "content",
+      token: "ghp_secret_token",
+      apiBaseUrl: "https://api.github.test",
+      fetch: fetchMock,
+    });
+
+    const files = await adapter.readContent();
+    expect(files.map((f) => f.path)).toEqual(["content/experience/acme.MD", "content/technologies/ts.JSON"]);
+  });
 });

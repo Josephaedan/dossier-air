@@ -53,10 +53,21 @@ describe("content-source free-text dates (#22)", () => {
 
   it("formats updated dates in the style of the original raw string when changed", () => {
     expect(formatDateForWriteBack(2023, 5, false, "2022-01")).toBe("2023-05");
+    expect(formatDateForWriteBack(2023, 3, false, "2022/09")).toBe("2023/03");
+    expect(formatDateForWriteBack(2023, 3, false, "2022/9")).toBe("2023/3");
+    expect(formatDateForWriteBack(2023, 3, false, "2022-04-15")).toBe("2023-03-01");
     expect(formatDateForWriteBack(2023, 5, false, "Jan 2022")).toBe("May 2023");
     expect(formatDateForWriteBack(2023, 5, false, "January 2022")).toBe("May 2023");
     expect(formatDateForWriteBack(2023, 11, false, "January 2022")).toBe("November 2023");
+    expect(formatDateForWriteBack(2023, 11, false, "June 2022")).toBe("November 2023");
+    expect(formatDateForWriteBack(2023, 11, false, "July 2022")).toBe("November 2023");
+    expect(formatDateForWriteBack(2023, 4, false, "2022 Nov")).toBe("2023 Apr");
+    expect(formatDateForWriteBack(2023, 4, false, "2022 November")).toBe("2023 April");
+    expect(formatDateForWriteBack(2023, 4, false, "2022 June")).toBe("2023 April");
     expect(formatDateForWriteBack(2023, 11, false, "01/2022")).toBe("11/2023");
+    expect(formatDateForWriteBack(2023, 3, false, "09/2022")).toBe("03/2023");
+    expect(formatDateForWriteBack(2023, 3, false, "9/2022")).toBe("3/2023");
+    expect(formatDateForWriteBack(2023, 3, false, "09-2022")).toBe("03-2023");
     expect(formatDateForWriteBack(2023, null, false, "2022")).toBe("2023");
     expect(formatDateForWriteBack(null, null, true, "2022-01")).toBe("Present");
     expect(formatDateForWriteBack(2023, 4, false, undefined)).toBe("Apr 2023");

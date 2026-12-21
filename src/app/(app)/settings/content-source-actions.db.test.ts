@@ -164,4 +164,27 @@ describe("Settings → Content source actions (#22)", () => {
     }
     expect(JSON.stringify(data)).not.toContain("ghp_never_export");
   });
+
+  it("returns a generic error message when sync throws an unexpected non-ContentSourceError", async () => {
+    await saveContentSource({
+      source: "git",
+      repo: "octocat/portfolio",
+      branch: "main",
+      contentPath: "content",
+      token: { action: "set", value: "ghp_sync_token" },
+    });
+
+    const syncModule = await import("@/lib/content-source/sync");
+    const spy = vi.spyOn(syncModule, "syncFromPortfolio").mockRejectedValueOnce(new Error("INTERNAL_DB_SECRET_DETAIL"));
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const result = await syncPortfolioNow({});
+      expect(result).toEqual({ ok: false, error: "Couldn't sync from portfolio. Try again." });
+      expect(JSON.stringify(result)).not.toContain("INTERNAL_DB_SECRET_DETAIL");
+    } finally {
+      spy.mockRestore();
+      consoleSpy.mockRestore();
+    }
+  });
 });

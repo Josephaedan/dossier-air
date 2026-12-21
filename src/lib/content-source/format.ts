@@ -22,6 +22,8 @@ export type TechMeta = {
   slug?: string;
   subtitle?: string;
   link?: string;
+  /** True when the file adopted a pre-existing Dossier skill rather than creating one. */
+  adopted?: boolean;
   extra?: Record<string, unknown>;
 };
 
@@ -110,21 +112,44 @@ export type ParsedPortfolio = {
   achievements: ParsedAchievement[];
   technologies: ParsedTechnology[];
   warnings: string[];
+  skippedPaths: string[];
 };
 
 // ─── Path matching ───────────────────────────────────────────────────────────
 
 const MD_KINDS: readonly Exclude<ContentKind, "technologies">[] = ["experience", "projects", "education", "achievements"];
 
-/** Classifies a repository-relative path into its Portfolio content kind, or null if unsupported. */
-export function contentKindForPath(filePath: string): ContentKind | null {
+/**
+ * Classifies a repository-relative path into its Portfolio content kind, or null if unsupported.
+ * Enforces strict `<content-path>/<kind>/<file>` depth (no nested subfolders) and matches
+ * `.md` / `.json` extensions case-insensitively.
+ */
+export function contentKindForPath(filePath: string, contentPath?: string): ContentKind | null {
   const normalized = filePath.replace(/\\/g, "/").replace(/^\/+/, "");
-  const parts = normalized.split("/");
-  if (parts.length < 2) return null;
+  let relative = normalized;
+  if (contentPath !== undefined) {
+    const base = contentPath
+      .replace(/\\/g, "/")
+      .trim()
+      .replace(/^\/+|\/+$/g, "");
+    if (base) {
+      if (!normalized.startsWith(`${base}/`)) return null;
+      relative = normalized.slice(base.length + 1);
+    }
+  }
+  const parts = relative.split("/");
+  if (contentPath !== undefined) {
+    if (parts.length !== 2) return null;
+  } else if (parts.length < 2 || parts.length > 3) {
+    return null;
+  }
   const folder = parts[parts.length - 2];
   const file = parts[parts.length - 1];
-  if (folder === "technologies" && file.endsWith(".json")) return "technologies";
-  if ((MD_KINDS as readonly string[]).includes(folder) && file.endsWith(".md")) return folder as Exclude<ContentKind, "technologies">;
+  if (!file) return null;
+  if (folder === "technologies" && /\.json$/i.test(file)) return "technologies";
+  if ((MD_KINDS as readonly string[]).includes(folder) && /\.md$/i.test(file)) {
+    return folder as Exclude<ContentKind, "technologies">;
+  }
   return null;
 }
 
@@ -213,7 +238,8 @@ export function parseFrontmatter(input: string): { data: Record<string, unknown>
   const lines = header.split("\n");
 
   let activeArrayKey: string | null = null;
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
 
@@ -230,8 +256,19 @@ export function parseFrontmatter(input: string): { data: Record<string, unknown>
     const value = rawValue.trim();
 
     if (value === "") {
-      data[key] = [];
-      activeArrayKey = key;
+      let nextNonEmpty = "";
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const nextTrimmed = lines[j].trim();
+        if (!nextTrimmed || nextTrimmed.startsWith("#")) continue;
+        nextNonEmpty = lines[j];
+        break;
+      }
+      if (/^\s*-\s+/.test(nextNonEmpty)) {
+        data[key] = [];
+        activeArrayKey = key;
+      } else {
+        data[key] = "";
+      }
     } else if (value.startsWith("[") && value.endsWith("]")) {
       data[key] = parseInlineArray(value);
     } else {
@@ -325,7 +362,7 @@ function readDates(data: Record<string, unknown>): {
   const rawDate = str(data.date);
   const start = parseDateText(rawStart || rawDate);
   const end = parseDateText(rawEnd);
-  const current = bool(data.current) || end.current;
+  const current = bool(data.current) || end.current || (!rawStart && !rawEnd && start.current);
   return {
     startYear: start.year,
     startMonth: start.month,
@@ -338,14 +375,14 @@ function readDates(data: Record<string, unknown>): {
   };
 }
 
-const EXPERIENCE_KEYS = new Set(["role", "title", "company", "location", "descriptor", "volunteering", "startDate", "start", "endDate", "end", "current", "technologies", "order", "sort"]);
-const PROJECT_KEYS = new Set(["name", "title", "link", "url", "startDate", "start", "endDate", "end", "current", "technologies", "order", "sort"]);
-const EDUCATION_KEYS = new Set(["degree", "title", "school", "institution", "startDate", "start", "endDate", "end", "current", "order", "sort"]);
-const ACHIEVEMENT_KEYS = new Set(["title", "name", "subtitle", "issuer", "organization", "date", "startDate", "start", "endDate", "end", "current", "link", "url", "order", "sort"]);
-const TECHNOLOGY_KEYS = new Set(["slug", "name", "subtitle", "link", "url", "group", "order", "sort"]);
+const EXPERIENCE_KEYS = new Set(["role", "title", "company", "location", "descriptor", "volunteering", "startDate", "start", "endDate", "end", "current", "technologies"]);
+const PROJECT_KEYS = new Set(["name", "title", "link", "url", "startDate", "start", "endDate", "end", "current", "technologies"]);
+const EDUCATION_KEYS = new Set(["degree", "title", "school", "institution", "startDate", "start", "endDate", "end", "current"]);
+const ACHIEVEMENT_KEYS = new Set(["title", "name", "subtitle", "issuer", "organization", "date", "startDate", "start", "endDate", "end", "current", "link", "url"]);
+const TECHNOLOGY_KEYS = new Set(["slug", "name", "subtitle", "link", "url", "group"]);
 
 /** Parses a batch of Portfolio content files into typed collections + non-fatal warnings. */
-export function parsePortfolioFiles(files: readonly ContentFile[]): ParsedPortfolio {
+export function parsePortfolioFiles(files: readonly ContentFile[], options: { contentPath?: string } = {}): ParsedPortfolio {
   const result: ParsedPortfolio = {
     experience: [],
     projects: [],
@@ -353,10 +390,11 @@ export function parsePortfolioFiles(files: readonly ContentFile[]): ParsedPortfo
     achievements: [],
     technologies: [],
     warnings: [],
+    skippedPaths: [],
   };
 
   for (const file of files) {
-    const kind = contentKindForPath(file.path);
+    const kind = contentKindForPath(file.path, options.contentPath);
     if (!kind) continue;
 
     if (kind === "technologies") {
@@ -365,16 +403,19 @@ export function parsePortfolioFiles(files: readonly ContentFile[]): ParsedPortfo
         json = JSON.parse(file.content);
       } catch {
         result.warnings.push(`Skipped ${file.path}: invalid JSON.`);
+        result.skippedPaths.push(file.path);
         continue;
       }
       if (!json || typeof json !== "object" || Array.isArray(json)) {
         result.warnings.push(`Skipped ${file.path}: expected a JSON object.`);
+        result.skippedPaths.push(file.path);
         continue;
       }
       const data = json as Record<string, unknown>;
       const name = str(data.name);
       if (!name) {
         result.warnings.push(`Skipped ${file.path}: missing technology name.`);
+        result.skippedPaths.push(file.path);
         continue;
       }
       const slug = str(data.slug) || slugFromPath(file.path);
@@ -612,7 +653,7 @@ export function serializeAchievement(
   meta: EntryMeta = {},
 ): string {
   const useSingleDate = Boolean(meta.rawDate) && !meta.rawStart && !meta.rawEnd;
-  const date = useSingleDate ? formatDateForWriteBack(item.startYear, item.startMonth, false, meta.rawDate) : "";
+  const date = useSingleDate ? formatDateForWriteBack(item.startYear, item.startMonth, item.current, meta.rawDate) : "";
   const startDate = !useSingleDate ? formatDateForWriteBack(item.startYear, item.startMonth, false, meta.rawStart) : "";
   const endDate = !useSingleDate
     ? item.current

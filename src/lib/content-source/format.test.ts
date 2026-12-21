@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  contentKindForPath,
   parseFrontmatter,
   parsePortfolioFiles,
   serializeAchievement,
@@ -236,7 +237,7 @@ describe("content-source frontmatter and portfolio format (#22)", () => {
     });
   });
 
-  it("warns on malformed technology JSON without aborting other files", () => {
+  it("warns on malformed technology JSON without aborting other files and records skippedPaths", () => {
     const parsed = parsePortfolioFiles([
       { path: "content/technologies/broken.json", content: "{ not json" },
       { path: "content/technologies/ok.json", content: JSON.stringify({ name: "React" }) },
@@ -245,6 +246,74 @@ describe("content-source frontmatter and portfolio format (#22)", () => {
     expect(parsed.technologies[0].name).toBe("React");
     expect(parsed.warnings).toHaveLength(1);
     expect(parsed.warnings[0]).toContain("broken.json");
+    expect(parsed.skippedPaths).toEqual(["content/technologies/broken.json"]);
+  });
+
+  it("enforces strict <content-path>/<kind>/<file> depth and case-insensitive extensions", () => {
+    expect(contentKindForPath("content/experience/acme.md", "content")).toBe("experience");
+    expect(contentKindForPath("content/experience/acme.MD", "content")).toBe("experience");
+    expect(contentKindForPath("content/technologies/ts.JSON", "content")).toBe("technologies");
+    expect(contentKindForPath("apps/web/content/experience/acme.md", "apps/web/content")).toBe("experience");
+    expect(contentKindForPath("experience/acme.md", "")).toBe("experience");
+
+    expect(contentKindForPath("content/archive/experience/old.md", "content")).toBeNull();
+    expect(contentKindForPath("content/experience/sub/old.md", "content")).toBeNull();
+    expect(contentKindForPath("content/archive/experience/old.md")).toBeNull();
+    expect(contentKindForPath("content/experience/sub/old.md")).toBeNull();
+    expect(contentKindForPath("other/experience/acme.md", "content")).toBeNull();
+    expect(contentKindForPath("content/experience/acme.txt", "content")).toBeNull();
+  });
+
+  it("treats empty frontmatter scalar as empty string unless followed by list items", () => {
+    const md = [
+      "---",
+      "subtitle:",
+      "company: Acme Corp",
+      "technologies:",
+      "  - typescript",
+      "notes:",
+      "---",
+    ].join("\n");
+    const parsed = parseFrontmatter(md);
+    expect(parsed.data).toEqual({
+      subtitle: "",
+      company: "Acme Corp",
+      technologies: ["typescript"],
+      notes: "",
+    });
+  });
+
+  it("preserves order/sort keys and achievement date: Present on round-trip write-back", () => {
+    const parsed = parsePortfolioFiles([
+      {
+        path: "content/experience/acme.md",
+        content: "---\nrole: Eng\ncompany: Acme\norder: 0\n---\n- Work",
+      },
+      {
+        path: "content/projects/proj.md",
+        content: "---\nname: Proj\nsort: 3\n---\n- Built",
+      },
+      {
+        path: "content/education/edu.md",
+        content: "---\ndegree: BSc\nschool: U\norder: 2\n---\nNotes",
+      },
+      {
+        path: "content/achievements/present.md",
+        content: "---\ntitle: Ongoing Honor\ndate: Present\norder: 1\n---\n- Active",
+      },
+      {
+        path: "content/technologies/ts.json",
+        content: JSON.stringify({ name: "TypeScript", order: 0 }),
+      },
+    ]);
+
+    expect(parseFrontmatter(serializeExperience(parsed.experience[0], [], parsed.experience[0].meta)).data.order).toBe(0);
+    expect(parseFrontmatter(serializeProject(parsed.projects[0], [], parsed.projects[0].meta)).data.sort).toBe(3);
+    expect(parseFrontmatter(serializeEducation(parsed.education[0], parsed.education[0].meta)).data.order).toBe(2);
+    const achData = parseFrontmatter(serializeAchievement(parsed.achievements[0], parsed.achievements[0].meta)).data;
+    expect(achData.order).toBe(1);
+    expect(achData.date).toBe("Present");
+    expect(JSON.parse(serializeTechnology(parsed.technologies[0], parsed.technologies[0].meta)).order).toBe(0);
   });
 
   it("serializes all five kinds back with raw dates, technology metadata, and extra keys preserved", () => {

@@ -60,6 +60,8 @@ const FULL_MONTHS = [
   "December",
 ] as const;
 
+const FULL_MONTH_NAMES = new Set<string>(FULL_MONTHS.map((month) => month.toLowerCase()));
+
 const isValidMonth = (month: number) => month >= 1 && month <= 12;
 const isValidYear = (year: number) => year >= 1900 && year <= 2200;
 
@@ -145,15 +147,30 @@ export function formatDateForWriteBack(
 
   if (trimmedRaw) {
     if (/^\d{4}$/.test(trimmedRaw)) return String(year);
-    if (/^\d{4}-\d{2}$/.test(trimmedRaw) && month !== null) return `${year}-${String(month).padStart(2, "0")}`;
-    if (/^\d{4}\/\d{1,2}$/.test(trimmedRaw) && month !== null) return `${year}/${month}`;
-    if (/^\d{1,2}\/\d{4}$/.test(trimmedRaw) && month !== null) return `${String(month).padStart(2, "0")}/${year}`;
-    if (/^\d{1,2}-\d{4}$/.test(trimmedRaw) && month !== null) return `${String(month).padStart(2, "0")}-${year}`;
+    const isoMatch = /^(\d{4})([-/.])(\d{1,2})([-/.]\d{1,2})?$/.exec(trimmedRaw);
+    if (isoMatch && month !== null) {
+      const [, , sep, monthRaw, dayPart] = isoMatch;
+      const mm = monthRaw.length === 2 ? String(month).padStart(2, "0") : String(month);
+      if (dayPart) return `${year}${sep}${mm}${dayPart[0]}01`;
+      return `${year}${sep}${mm}`;
+    }
+    const monthFirstNum = /^(\d{1,2})([-/.])(\d{4})$/.exec(trimmedRaw);
+    if (monthFirstNum && month !== null) {
+      const [, monthRaw, sep] = monthFirstNum;
+      const mm = monthRaw.length === 2 ? String(month).padStart(2, "0") : String(month);
+      return `${mm}${sep}${year}`;
+    }
     const wordMatch = /^([a-z]+)\.?,?\s+\d{4}$/i.exec(trimmedRaw);
     if (wordMatch && month !== null) {
       const word = wordMatch[1].toLowerCase();
-      if (word.length > 4 && word in MONTHS) return `${FULL_MONTHS[month - 1]} ${year}`;
+      if (FULL_MONTH_NAMES.has(word)) return `${FULL_MONTHS[month - 1]} ${year}`;
       if (word in MONTHS) return `${SHORT_MONTHS[month - 1]} ${year}`;
+    }
+    const yearFirstMatch = /^\d{4}\s+([a-z]+)\.?$/i.exec(trimmedRaw);
+    if (yearFirstMatch && month !== null) {
+      const word = yearFirstMatch[1].toLowerCase();
+      if (FULL_MONTH_NAMES.has(word)) return `${year} ${FULL_MONTHS[month - 1]}`;
+      if (word in MONTHS) return `${year} ${SHORT_MONTHS[month - 1]}`;
     }
   }
 

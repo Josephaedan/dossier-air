@@ -3,10 +3,11 @@ import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { PortfolioEntryKind } from "@/generated/prisma/enums";
 import { prisma as defaultPrisma } from "@/lib/prisma";
-import { publicProfileId } from "@/lib/public-resume/profile";
+import { firstProfileId } from "@/lib/profiles";
+import type { SettingsData } from "@/lib/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
-import type { ContentFile, GitContentAdapter } from "./adapter";
+import { ContentSourceError, type ContentFile, type GitContentAdapter } from "./adapter";
 import {
   parsePortfolioFiles,
   serializeAchievement,
@@ -42,6 +43,12 @@ const normalizeKey = (value: string) => value.trim().toLowerCase();
 const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
+async function resolvePublicProfileId(settings: Pick<SettingsData, "publicProfileId">, db: PrismaClient): Promise<string | null> {
+  if (settings.publicProfileId === null) return firstProfileId(db);
+  const found = await db.profile.findUnique({ where: { id: settings.publicProfileId }, select: { id: true } });
+  return found?.id ?? null;
+}
+
 /**
  * Imports Portfolio content from the adapter into the Public profile (#22).
  *
@@ -59,82 +66,150 @@ export async function syncFromPortfolio(
 ): Promise<SyncResult> {
   const db = options.db ?? defaultPrisma;
   const files = await adapter.readContent();
-  const parsed = parsePortfolioFiles(files);
+  const parsed = parsePortfolioFiles(files, { contentPath: adapter.contentPath });
 
   const settings = await loadSettings(db);
-  const profileId = options.profileId ?? (await publicProfileId(settings));
+  const profileId = options.profileId ?? (await resolvePublicProfileId(settings, db));
   if (!profileId) {
-    throw new Error("Choose a Public profile before syncing from portfolio.");
+    throw new ContentSourceError("Choose a Public profile before syncing from portfolio.");
   }
 
   let added = 0;
   let updated = 0;
   let removed = 0;
-  const seenPaths = new Set<string>();
+  const warnings = [...parsed.warnings];
+  const seenPaths = new Set<string>(parsed.skippedPaths);
+  const activeExpIds = new Set<string>();
+  const activeProjIds = new Set<string>();
 
   await db.$transaction(async (tx) => {
     const existingEntries = await tx.portfolioEntry.findMany({ where: { profileId } });
     const byPath = new Map(existingEntries.map((entry) => [entry.path, entry]));
+    const existingTechEntryBySkillId = new Map(
+      existingEntries
+        .filter((entry) => entry.kind === PortfolioEntryKind.TECHNOLOGY)
+        .map((entry) => [entry.entryId, entry]),
+    );
 
     // Maps slug, filename, and lowercase name -> Skill.id for linking.
     const skillLookup = new Map<string, string>();
+    const skillIdByLowerName = new Map<string, string>();
+    const claimedSkillIds = new Set<string>();
     const existingSkills = await tx.skill.findMany({ where: { profileId } });
     for (const skill of existingSkills) {
-      skillLookup.set(normalizeKey(skill.name), skill.id);
+      const lower = normalizeKey(skill.name);
+      skillLookup.set(lower, skill.id);
+      skillIdByLowerName.set(lower, skill.id);
     }
 
     // 1. Technologies -> Skills
     for (const [index, tech] of parsed.technologies.entries()) {
-      seenPaths.add(tech.path);
       const existing = byPath.get(tech.path);
       const sort = tech.sort ?? index;
+      const lowerName = normalizeKey(tech.name);
       let skillId: string;
 
       if (existing && existing.kind === PortfolioEntryKind.TECHNOLOGY) {
         const found = await tx.skill.findUnique({ where: { id: existing.entryId } });
+        const wasAdopted = asObject(existing.meta).adopted === true;
+        const conflictingId = skillIdByLowerName.get(lowerName);
+
         if (found) {
+          if (conflictingId && conflictingId !== found.id) {
+            warnings.push(`Skipped ${tech.path}: skill name "${tech.name}" is already used by another entry.`);
+            seenPaths.add(tech.path);
+            continue;
+          }
+          skillIdByLowerName.delete(normalizeKey(found.name));
           await tx.skill.update({
             where: { id: found.id },
             data: { name: tech.name, group: tech.group, sort },
           });
+          skillIdByLowerName.set(lowerName, found.id);
           skillId = found.id;
           updated += 1;
-        } else {
-          const created = await tx.skill.create({ data: { profileId, name: tech.name, group: tech.group, sort } });
-          skillId = created.id;
-          added += 1;
-        }
-        await tx.portfolioEntry.update({
-          where: { id: existing.id },
-          data: { entryId: skillId, meta: tech.meta as object, sha: tech.sha ?? "" },
-        });
-      } else {
-        const byName = await tx.skill.findUnique({ where: { profileId_name: { profileId, name: tech.name } } });
-        if (byName) {
-          await tx.skill.update({ where: { id: byName.id }, data: { group: tech.group, sort } });
-          skillId = byName.id;
+          const techMeta: TechMeta = { ...tech.meta, ...(wasAdopted ? { adopted: true } : {}) };
+          await tx.portfolioEntry.update({
+            where: { id: existing.id },
+            data: { entryId: skillId, meta: techMeta as object, sha: tech.sha ?? "" },
+          });
+        } else if (conflictingId) {
+          const otherEntry = existingTechEntryBySkillId.get(conflictingId);
+          if (claimedSkillIds.has(conflictingId) || (otherEntry && otherEntry.path !== tech.path)) {
+            warnings.push(`Skipped ${tech.path}: duplicate technology name "${tech.name}".`);
+            seenPaths.add(tech.path);
+            continue;
+          }
+          await tx.skill.update({ where: { id: conflictingId }, data: { group: tech.group, sort } });
+          skillId = conflictingId;
           updated += 1;
+          const techMeta: TechMeta = { ...tech.meta, adopted: true };
+          existingTechEntryBySkillId.set(skillId, existing);
+          await tx.portfolioEntry.update({
+            where: { id: existing.id },
+            data: { entryId: skillId, meta: techMeta as object, sha: tech.sha ?? "" },
+          });
         } else {
           const created = await tx.skill.create({ data: { profileId, name: tech.name, group: tech.group, sort } });
           skillId = created.id;
+          skillIdByLowerName.set(lowerName, skillId);
           added += 1;
+          await tx.portfolioEntry.update({
+            where: { id: existing.id },
+            data: { entryId: skillId, meta: tech.meta as object, sha: tech.sha ?? "" },
+          });
         }
-        await tx.portfolioEntry.upsert({
-          where: { profileId_path: { profileId, path: tech.path } },
-          create: {
-            profileId,
-            kind: PortfolioEntryKind.TECHNOLOGY,
-            path: tech.path,
-            entryId: skillId,
-            meta: tech.meta as object,
-            sha: tech.sha ?? "",
-          },
-          update: { entryId: skillId, meta: tech.meta as object, sha: tech.sha ?? "" },
-        });
+      } else {
+        const byNameId = skillIdByLowerName.get(lowerName);
+        if (byNameId) {
+          const otherEntry = existingTechEntryBySkillId.get(byNameId);
+          if (claimedSkillIds.has(byNameId) || (otherEntry && otherEntry.path !== tech.path)) {
+            warnings.push(`Skipped ${tech.path}: duplicate technology name "${tech.name}".`);
+            if (existing) seenPaths.add(tech.path);
+            continue;
+          }
+          await tx.skill.update({ where: { id: byNameId }, data: { group: tech.group, sort } });
+          skillId = byNameId;
+          updated += 1;
+          const techMeta: TechMeta = { ...tech.meta, adopted: true };
+          const savedEntry = await tx.portfolioEntry.upsert({
+            where: { profileId_path: { profileId, path: tech.path } },
+            create: {
+              profileId,
+              kind: PortfolioEntryKind.TECHNOLOGY,
+              path: tech.path,
+              entryId: skillId,
+              meta: techMeta as object,
+              sha: tech.sha ?? "",
+            },
+            update: { entryId: skillId, meta: techMeta as object, sha: tech.sha ?? "" },
+          });
+          existingTechEntryBySkillId.set(skillId, savedEntry);
+        } else {
+          const created = await tx.skill.create({ data: { profileId, name: tech.name, group: tech.group, sort } });
+          skillId = created.id;
+          skillIdByLowerName.set(lowerName, skillId);
+          added += 1;
+          const savedEntry = await tx.portfolioEntry.upsert({
+            where: { profileId_path: { profileId, path: tech.path } },
+            create: {
+              profileId,
+              kind: PortfolioEntryKind.TECHNOLOGY,
+              path: tech.path,
+              entryId: skillId,
+              meta: tech.meta as object,
+              sha: tech.sha ?? "",
+            },
+            update: { entryId: skillId, meta: tech.meta as object, sha: tech.sha ?? "" },
+          });
+          existingTechEntryBySkillId.set(skillId, savedEntry);
+        }
       }
 
+      seenPaths.add(tech.path);
+      claimedSkillIds.add(skillId);
       skillLookup.set(normalizeKey(tech.slug), skillId);
-      skillLookup.set(normalizeKey(tech.name), skillId);
+      skillLookup.set(lowerName, skillId);
     }
 
     const resolveSkillIds = (refs: readonly string[]): string[] => {
@@ -202,6 +277,7 @@ export async function syncFromPortfolio(
         });
       }
 
+      activeExpIds.add(entryId);
       const skillIds = resolveSkillIds(exp.technologies);
       await tx.experienceSkill.deleteMany({ where: { experienceId: entryId } });
       if (skillIds.length > 0) {
@@ -265,6 +341,7 @@ export async function syncFromPortfolio(
         });
       }
 
+      activeProjIds.add(entryId);
       const skillIds = resolveSkillIds(proj.technologies);
       await tx.projectSkill.deleteMany({ where: { projectId: entryId } });
       if (skillIds.length > 0) {
@@ -326,8 +403,19 @@ export async function syncFromPortfolio(
     }
 
     // 5. Achievements -> CustomSection ("Achievements")
-    if (parsed.achievements.length > 0 || existingEntries.some((entry) => entry.kind === PortfolioEntryKind.ACHIEVEMENT)) {
-      let section = await tx.customSection.findFirst({ where: { profileId, title: ACHIEVEMENTS_SECTION_TITLE } });
+    const existingAchievementEntryIds = existingEntries
+      .filter((entry) => entry.kind === PortfolioEntryKind.ACHIEVEMENT)
+      .map((entry) => entry.entryId);
+    if (parsed.achievements.length > 0 || existingAchievementEntryIds.length > 0) {
+      let section =
+        existingAchievementEntryIds.length > 0
+          ? await tx.customSection.findFirst({
+              where: {
+                profileId,
+                items: { some: { id: { in: existingAchievementEntryIds } } },
+              },
+            })
+          : null;
       if (!section && parsed.achievements.length > 0) {
         section = await tx.customSection.create({
           data: {
@@ -394,7 +482,10 @@ export async function syncFromPortfolio(
     }
 
     // 6. Remove entries whose files were deleted from the repository.
+    // Delete non-technology entries first so stale links on deleted experiences
+    // and projects don't keep an unused portfolio-created skill alive.
     const stale = existingEntries.filter((entry) => !seenPaths.has(entry.path));
+    const staleTechnologies: typeof stale = [];
     for (const entry of stale) {
       if (entry.kind === PortfolioEntryKind.EXPERIENCE) {
         await tx.experience.deleteMany({ where: { id: entry.entryId, profileId } });
@@ -405,7 +496,24 @@ export async function syncFromPortfolio(
       } else if (entry.kind === PortfolioEntryKind.ACHIEVEMENT) {
         await tx.customItem.deleteMany({ where: { id: entry.entryId } });
       } else if (entry.kind === PortfolioEntryKind.TECHNOLOGY) {
-        await tx.skill.deleteMany({ where: { id: entry.entryId, profileId } });
+        staleTechnologies.push(entry);
+        continue;
+      }
+      await tx.portfolioEntry.delete({ where: { id: entry.id } });
+      removed += 1;
+    }
+
+    for (const entry of staleTechnologies) {
+      const wasAdopted = asObject(entry.meta).adopted === true;
+      if (!wasAdopted) {
+        const expLinks = await tx.experienceSkill.findMany({ where: { skillId: entry.entryId }, select: { experienceId: true } });
+        const projLinks = await tx.projectSkill.findMany({ where: { skillId: entry.entryId }, select: { projectId: true } });
+        const hasNonPortfolioLink =
+          expLinks.some((link) => !activeExpIds.has(link.experienceId)) ||
+          projLinks.some((link) => !activeProjIds.has(link.projectId));
+        if (!hasNonPortfolioLink) {
+          await tx.skill.deleteMany({ where: { id: entry.entryId, profileId } });
+        }
       }
       await tx.portfolioEntry.delete({ where: { id: entry.id } });
       removed += 1;
@@ -427,7 +535,7 @@ export async function syncFromPortfolio(
     added,
     updated,
     removed,
-    warnings: parsed.warnings,
+    warnings,
   };
 }
 

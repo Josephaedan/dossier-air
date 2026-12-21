@@ -45,6 +45,8 @@ export class ContentSourceError extends Error {
  * this interface later without changing the sync engine.
  */
 export interface GitContentAdapter {
+  /** Optional content root path used to enforce strict `<content-path>/<kind>/<file>` depth during parsing. */
+  readonly contentPath?: string;
   /** Reads all supported Portfolio content files under the configured content path. */
   readContent(): Promise<ContentFile[]>;
   /** Writes content files in a single commit on `options.branch` (or the configured branch). */

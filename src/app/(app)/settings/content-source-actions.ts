@@ -108,6 +108,6 @@ export const syncPortfolioNow = action(z.object({}), async (_input, { toast }) =
   } catch (error) {
     if (error instanceof ContentSourceError) throw new ActionError(error.message);
     logServerError("Syncing from portfolio", error);
-    throw new ActionError(error instanceof Error ? error.message : "Couldn't sync from portfolio. Try again.");
+    throw new ActionError("Couldn't sync from portfolio. Try again.");
   }
 });
