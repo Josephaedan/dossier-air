@@ -2,14 +2,15 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MockProvider } from "../ai/providers/mock";
 import { type FoundPosting, type SearchQuery } from "@/lib/job-search/search";
-import type { JobContext } from "@/lib/jobs/runner";
+import { startJob, type JobContext } from "@/lib/jobs/runner";
 import { saveSettings, loadSettings } from "@/lib/settings-data";
+import { snapshotJobSearch } from "@/lib/job-search/config";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { agentScanJob } from "./jobs";
 import { runAgentScan, runAgentStep } from "./run";
 import { saveAgentSearch } from "./searches";
-import { reserveRun } from "./runs";
+import { reserveRun, updateRun } from "./runs";
 import { startDueRun } from "./schedule";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
@@ -37,27 +38,40 @@ vi.mock("@/lib/profile-data", async () => {
 
 const fake = vi.hoisted(() => ({
   postings: [] as FoundPosting[],
+  portals: [{ id: "JSEARCH", host: "openwebninja" }] as { id: string; host: string }[],
   searches: 0,
+  /** The portal each search asked, in order, and the host it asked with. */
+  asked: [] as string[],
+  hosts: [] as string[],
   scores: [] as string[],
+  /** How well the mock model finds each posting fits: "high" covers its requirements, so drafts are asked for. */
+  fit: "mid" as "high" | "mid" | "low",
   onScore: (() => {}) as (title: string) => void,
 }));
 vi.mock("@/lib/job-search", () => ({
-  searchPostings: vi.fn(async () => {
+  searchPostings: vi.fn(async (source: string, fields: { host: string }) => {
     fake.searches += 1;
+    fake.asked.push(source);
+    fake.hosts.push(fields.host);
     return { postings: fake.postings, next: "page-2" };
   }),
 }));
-vi.mock("@/lib/job-search/config", () => ({
-  loadJobSearchConfig: vi.fn(async () => ({
+vi.mock("@/lib/job-search/config", () => {
+  const configOf = (snapshot: { portals: { id: string; host: string }[] }) => ({
     saved: true,
     freehire: { url: "https://freehire.me" },
-    portals: [{ id: "JSEARCH", on: true, fields: {}, keys: {}, acceptedAt: null }],
-  })),
-  enabledPortals: (config: { portals: { id: string; on: boolean }[] }) => config.portals.filter((portal) => portal.on).map((portal) => portal.id),
-  agentPortal: () => "JSEARCH",
-  credentialsFor: () => ({ key: "jsearch-key", host: "openwebninja" }),
-  requestContext: () => ({}),
-}));
+    portals: snapshot.portals.map((portal) => ({ id: portal.id, on: true, host: portal.host })),
+  });
+  return {
+    snapshotJobSearch: vi.fn(async () => ({ portals: fake.portals.map((portal) => ({ ...portal })) })),
+    configOf,
+    loadJobSearchConfig: vi.fn(async () => configOf({ portals: fake.portals })),
+    enabledPortals: (config: { portals: { id: string; on: boolean }[] }) => config.portals.filter((portal) => portal.on).map((portal) => portal.id),
+    agentPortal: () => "JSEARCH",
+    credentialsFor: (config: { portals: { id: string; host: string }[] }, id: string) => ({ key: "jsearch-key", host: config.portals.find((portal) => portal.id === id)?.host }),
+    requestContext: () => ({}),
+  };
+});
 vi.mock("@/lib/ai/config", () => ({ isAiConfigured: async () => true }));
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),
@@ -68,7 +82,7 @@ vi.mock("@/lib/ai", async (importOriginal) => ({
         const { title } = scoredPosting(call);
         fake.scores.push(title);
         fake.onScore(title);
-        return factorsAnswer(call, "mid");
+        return factorsAnswer(call, fake.fit);
       },
     }),
 }));
@@ -101,11 +115,11 @@ const context = (abort?: AbortController): JobContext => ({
   signal: (abort ?? new AbortController()).signal,
 });
 
-/** Steps until the run says it has no more to do, as the schedule calls would. */
-async function stepToEnd(at = now) {
+/** Steps until the run says it has no more to do, as the schedule calls (or Run now) would. */
+async function stepToEnd(at = now, manual = false) {
   const results = [];
   for (;;) {
-    const result = await runAgentStep({ manual: false }, context(), at);
+    const result = await runAgentStep({ manual }, context(), at);
     results.push(result);
     if (!result.more) return results;
   }
@@ -113,7 +127,8 @@ async function stepToEnd(at = now) {
 
 beforeEach(async () => {
   await resetDatabase(prisma());
-  Object.assign(fake, { postings: seven, searches: 0, scores: [], onScore: () => {} });
+  Object.assign(fake, { postings: seven, portals: [{ id: "JSEARCH", host: "openwebninja" }], searches: 0, asked: [], hosts: [], scores: [], fit: "mid", onScore: () => {} });
+  vi.mocked(startJob).mockReset();
   await saveSettings({ agentEnabled: true, agentMaxScores: 20 });
   await saveAgentSearch({ name: "My search", query, sort: 0, enabled: true });
   await saveAgentSearch({ name: "Second", query: { ...query, keywords: "Second query" }, sort: 1, enabled: true });
@@ -168,39 +183,112 @@ describe("a run over several schedule calls (#11)", () => {
     expect((await loadSettings()).agentRuns[0].sourceRequestPortals).toEqual(["JSEARCH", "JSEARCH"]);
   });
 
-  it("closes a run that stopped for more than two days as interrupted, and never resumes it", async () => {
+  it("refuses a second run within the day while one is open: later calls take the open run's next step", async () => {
+    await runAgentStep({ manual: false }, context(), now);
+    const later = new Date(now.getTime() + 2 * hour);
+    // A scheduled call later the same day, then Run now: neither admits a second run.
+    await runAgentStep({ manual: false }, context(), later);
+    expect((await loadSettings()).agentRuns).toHaveLength(1);
+    await stepToEnd(later, true);
+    expect((await loadSettings()).agentRuns).toHaveLength(1);
+    expect(fake.searches).toBe(2);
+  });
+
+  it("closes a run that stopped for more than two days as interrupted, and never resumes its searches", async () => {
     const plan = [{ searchId: (await prisma().agentSearch.findFirstOrThrow({ where: { name: "My search" } })).id, portals: ["JSEARCH"] }];
-    await reserveRun(new Date(now.getTime() - 3 * 24 * hour), false, ["JSEARCH"], "UTC", plan);
+    await reserveRun(new Date(now.getTime() - 3 * 24 * hour), false, ["JSEARCH"], "UTC", plan, await snapshotJobSearch());
     await runAgentStep({ manual: false }, context(), now);
     const old = (await loadSettings()).agentRuns.find((run) => run.at.startsWith("2026-10-17"))!;
     expect(old.message).toContain("interrupted");
-    expect(fake.searches).toBeGreaterThan(0);
+    expect(old.searches ?? []).toEqual([]);
+    // The one search this call ran is the new run's first, not the old run's reserved one repeated.
+    expect(fake.searches).toBe(1);
+    expect((await loadSettings()).agentRuns[0].searches).toHaveLength(1);
+  });
+
+  it("sends the scheduled run's message when Run now finishes it (#11)", async () => {
+    const { emit } = await import("@/lib/notifications/notify");
+    await runAgentStep({ manual: false }, context(), now);
+    vi.mocked(emit).mockClear();
+    await stepToEnd(now, true);
+    expect(emit).toHaveBeenCalledExactlyOnceWith("agent.run.finished", expect.anything());
+  });
+
+  it("searches with the settings the run started with: a change mid-run doesn't reach its later steps (#11)", async () => {
+    await runAgentStep({ manual: false }, context(), now);
+    fake.portals = [{ id: "JSEARCH", host: "rapidapi" }];
+    await stepToEnd();
+    expect(fake.hosts).toEqual(["openwebninja", "openwebninja"]);
+  });
+
+  it("a search cut off mid-way asks only the portals that haven't answered (#11)", async () => {
+    fake.portals = [
+      { id: "JSEARCH", host: "openwebninja" },
+      { id: "ADZUNA", host: "adzuna" },
+    ];
+    const search = await prisma().agentSearch.findFirstOrThrow({ where: { name: "My search" } });
+    const waiting = { found: 0, next: null, message: null };
+    const kept = await prisma().postingSearch.create({
+      data: {
+        query,
+        portals: [
+          { id: "JSEARCH", status: "done", ...waiting },
+          { id: "ADZUNA", status: "waiting", ...waiting },
+        ],
+        found: 0,
+        agentSearchId: search.id,
+        agentSearchName: search.name,
+      },
+      select: { id: true },
+    });
+    const plan = [{ searchId: search.id, portals: ["JSEARCH", "ADZUNA"] }];
+    await reserveRun(now, false, ["JSEARCH", "ADZUNA"], "UTC", plan, await snapshotJobSearch());
+    await updateRun(now.toISOString(), (run) => ({ ...run, pendingSearch: { id: kept.id, answered: ["JSEARCH"] } }));
+    await runAgentStep({ manual: false }, context(), now);
+    expect(fake.asked).toEqual(["ADZUNA"]);
+    const [run] = (await loadSettings()).agentRuns;
+    expect(run.searches?.[0]).toMatchObject({ searchName: "My search", postingSearchId: kept.id });
+  });
+
+  it("a finish that crashed while starting drafts doesn't start any of them again on resume (#11)", async () => {
+    fake.fit = "high";
+    await saveSettings({ agentAutoDraft: true, agentMaxDrafts: 2 });
+    vi.mocked(startJob).mockResolvedValueOnce("draft-1").mockRejectedValueOnce(new Error("process ended"));
+    let crashed = false;
+    for (let attempt = 0; attempt < 20 && !crashed; attempt++) {
+      try {
+        if (!(await runAgentStep({ manual: false }, context(), now)).more) break;
+      } catch {
+        crashed = true;
+      }
+    }
+    expect(crashed).toBe(true);
+    const draftsStarted = () => vi.mocked(startJob).mock.calls.filter(([definition]) => definition.type === "agent-draft").map(([, input]) => (input as { candidateId: string }).candidateId);
+    const begun = draftsStarted();
+    expect(begun).toHaveLength(2);
+    // The finish runs again: neither draft is started again, not the one begun nor the one whose start crashed.
+    await stepToEnd();
+    expect(draftsStarted()).toEqual(begun);
   });
 });
 
 describe("the schedule and the job over several calls (#11)", () => {
   it("resumes an open run at the next schedule call, whatever the hour, and queues the next step", async () => {
-    const { startJob } = await import("@/lib/jobs/runner");
     await runAgentStep({ manual: false }, context(), now);
     vi.mocked(startJob).mockClear();
     expect(await startDueRun(new Date("2026-10-20T03:00:00Z"))).toBe("next-job");
     expect(startJob).toHaveBeenCalledWith(expect.objectContaining({ type: "agent-scan" }), { manual: false }, { key: "agent" });
   });
 
-  it("the job asks for its next step after each step that isn't the last", async () => {
-    const { startJob } = await import("@/lib/jobs/runner");
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-10-20T08:05:00Z"));
-    try {
-      vi.mocked(startJob).mockClear();
-      await agentScanJob.run({ manual: false }, context());
-      expect(startJob).toHaveBeenCalledWith(agentScanJob, { manual: false }, { key: "agent" });
-      vi.mocked(startJob).mockClear();
-      // Run to its end: the last step doesn't ask for another.
-      while ((await agentScanJob.run({ manual: false }, context())).more) vi.mocked(startJob).mockClear();
-      expect(startJob).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+  it("a job takes one step per call and queues no next step, so no call runs two (#11)", async () => {
+    vi.mocked(startJob).mockClear();
+    const first = await agentScanJob.run({ manual: false }, context());
+    expect(first.more).toBe(true);
+    expect(startJob).not.toHaveBeenCalled();
+    expect(fake.searches).toBe(1);
+    // The next call, from the schedule or Run now, takes the next step.
+    await agentScanJob.run({ manual: false }, context());
+    expect(fake.searches).toBe(2);
+    expect(startJob).not.toHaveBeenCalled();
   });
 });

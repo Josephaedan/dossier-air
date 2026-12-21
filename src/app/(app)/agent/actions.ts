@@ -7,7 +7,7 @@ import { AgentCandidateStatus } from "@/generated/prisma/enums";
 import { agentDraftJob, approveCandidate, dismissCandidate, draftJobKey, restoreCandidate } from "@/lib/agent/draft";
 import { AGENT_JOB_KEY, agentScanJob } from "@/lib/agent/jobs";
 import { agentSetupProblem, agentSlots } from "@/lib/agent/run";
-import { runLimitProblem } from "@/lib/agent/runs";
+import { isOpenRun, runLimitProblem } from "@/lib/agent/runs";
 import { agentSearchInputSchema, agentSearchSetupProblem } from "@/lib/agent/search";
 import { deleteAgentSearch, listAgentSearches, moveAgentSearch, saveAgentSearch, setAgentSearchEnabled } from "@/lib/agent/searches";
 import { action, ActionError } from "@/lib/action";
@@ -96,7 +96,7 @@ export const runAgentNow = action(z.object({}), async () => {
   const [unfinished] = await findUnfinishedJobs(AGENT_JOB_KEY);
   if (unfinished) return { jobId: unfinished.id, reused: true };
   // A run begun and not finished goes on: its budget was reserved when it began (#11).
-  const open = settings.agentRuns.find((run) => run.message === null && run.plan);
+  const open = settings.agentRuns.find(isOpenRun);
   const limit = open ? null : runLimitProblem(settings.agentRuns, new Date(), { manual: true, slots: await agentSlots(), timeZone: await lastKnownTimeZone() });
   if (limit) throw new ActionError(limit);
   const jobId = await startJob(agentScanJob, { manual: true }, { key: AGENT_JOB_KEY });

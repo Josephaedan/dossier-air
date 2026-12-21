@@ -59,7 +59,7 @@ export type JobSearchConfig = {
 };
 
 type LegacyJobSettings = Pick<SettingsData, "jobSource" | "jsearchKeyEnc" | "jsearchHost" | "adzunaAppId" | "adzunaKeyEnc">;
-type SavedJobSettings = LegacyJobSettings & Pick<SettingsData, "portals" | "portalKeysEnc"> & Partial<Pick<SettingsData, "portalWithdrawalsKept">>;
+export type SavedJobSettings = LegacyJobSettings & Pick<SettingsData, "portals" | "portalKeysEnc"> & Partial<Pick<SettingsData, "portalWithdrawalsKept">>;
 type JobEnv = Pick<
   Env,
   | "DOSSIER_JOBS_SOURCE"
@@ -176,10 +176,35 @@ export function resolveJobSearchConfig(
   };
 }
 
+/**
+ * The job search as it is saved and installed right now, secrets still encrypted (#11). A job
+ * agent run keeps one, taken when it starts, so every step of the run searches the same way.
+ */
+export type JobSearchSnapshot = { saved: SavedJobSettings; installed: InstalledPortal[]; withdrawn: WithdrawnPortal[] };
+
+export async function snapshotJobSearch(): Promise<JobSearchSnapshot> {
+  const [settings, installed, catalog] = await Promise.all([loadSettings(), loadInstalledPortals(), loadCatalog()]);
+  const saved: SavedJobSettings = {
+    jobSource: settings.jobSource,
+    jsearchKeyEnc: settings.jsearchKeyEnc,
+    jsearchHost: settings.jsearchHost,
+    adzunaAppId: settings.adzunaAppId,
+    adzunaKeyEnc: settings.adzunaKeyEnc,
+    portals: settings.portals,
+    portalKeysEnc: settings.portalKeysEnc,
+    portalWithdrawalsKept: settings.portalWithdrawalsKept,
+  };
+  return { saved, installed, withdrawn: catalog.withdrawn };
+}
+
+/** The configuration a snapshot resolves to: the same every time it's read. */
+export function configOf(snapshot: JobSearchSnapshot): JobSearchConfig {
+  return resolveJobSearchConfig(snapshot.saved, env, undefined, snapshot.installed, snapshot.withdrawn);
+}
+
 /** The job search configuration in effect right now. */
 export async function loadJobSearchConfig(): Promise<JobSearchConfig> {
-  const [settings, installed, catalog] = await Promise.all([loadSettings(), loadInstalledPortals(), loadCatalog()]);
-  return resolveJobSearchConfig(settings, env, undefined, installed, catalog.withdrawn);
+  return configOf(await snapshotJobSearch());
 }
 
 /** A withdrawal as a portal's setup has it: paused until the user keeps it, for this withdrawal. */

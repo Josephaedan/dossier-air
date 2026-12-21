@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { AiProvider, Creativity, DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
+import type { JobSearchSnapshot } from "@/lib/job-search/config";
 import { EMPLOYERS_MOST } from "@/lib/job-search/employers";
 import { JOB_SOURCES, JSEARCH_HOSTS } from "@/lib/job-search/search";
 import { setupGuideSchema } from "@/lib/setup-guide";
@@ -132,8 +133,12 @@ const agentRunSchema = z.object({
    * without a plan predates resumable runs and is never resumed.
    */
   plan: z.array(z.object({ searchId: z.string(), portals: z.array(z.string()).max(AGENT_MAX_SLOTS_PER_RUN) })).max(MAX_AGENT_SEARCHES).optional(),
-  /** The posting search of a search step begun but not finished, so its resumed step reuses it (#11). */
-  pendingSearch: z.string().optional(),
+  /** The posting search of a search step begun but not finished, and the portals of it that have answered, so a resumed step asks only the rest (#11). */
+  pendingSearch: z.object({ id: z.string(), answered: z.array(z.string()) }).optional(),
+  /** The job search as it was when the run started (#11): every step searches with it. Its keys stay encrypted, and agentRuns is never exported. */
+  search: z.custom<JobSearchSnapshot>((value) => typeof value === "object" && value !== null).optional(),
+  /** The candidates whose drafts this run has started, so a resumed finish doesn't start them again (#11). */
+  drafts: z.array(z.string()).optional(),
   /** The scoring steps' progress (#11): how far down the ordered postings it has got, and what it has kept. */
   scoring: z
     .object({
