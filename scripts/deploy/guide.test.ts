@@ -22,7 +22,8 @@ describe("the deployment guide", () => {
   });
 
   it.each(envVariables)("has a table row for %s", (name) => {
-    expect(guide).toContain(`| \`${name}\` |`);
+    // A row starts the line: a mention inside a sentence does not document the variable.
+    expect(guide).toMatch(new RegExp(`^\\| \`${name}\` \\|`, "m"));
   });
 
   it("uses Neon's own name for the unpooled string, not a hedge", () => {
