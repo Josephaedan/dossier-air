@@ -6,7 +6,7 @@ describe("next.config's file tracing for serverless Chromium", () => {
   it("ships the Chromium build only with the functions that print PDFs", () => {
     const includes = nextConfig.outputFileTracingIncludes ?? {};
     const shippedWith = Object.keys(includes).filter((route) => includes[route].some((file) => file.includes("@sparticuz/chromium")));
-    expect(shippedWith.sort()).toEqual(["/api/pdf", "/api/public/tailor", "/applications/**", "/settings"]);
+    expect(shippedWith.sort()).toEqual(["/api/content-source/sync", "/api/pdf", "/api/public/tailor", "/applications/**", "/settings"]);
   });
 
   it("leaves it out of the held-PDF downloads, which only read the Blob store", () => {

@@ -311,6 +311,22 @@ describe("content-source frontmatter and portfolio format (#22)", () => {
         path: "content/experience/stray-list.md",
         content: "---\n- orphan item\nrole: Eng\ncompany: Acme\n---\n- Bullet",
       },
+      {
+        path: "content/experience/non-string-role.md",
+        content: "---\nrole: 123\ncompany: true\n---\n- Bullet",
+      },
+      {
+        path: "content/projects/array-name.md",
+        content: "---\nname: [a, b]\n---\n- Bullet",
+      },
+      {
+        path: "content/education/non-string-edu.md",
+        content: "---\ndegree: 42\nschool: false\n---\nNotes",
+      },
+      {
+        path: "content/achievements/numeric-title.md",
+        content: "---\ntitle: 99\n---\n- Bullet",
+      },
       // Valid files that must still parse cleanly
       {
         path: "content/experience/valid.md",
@@ -344,6 +360,10 @@ describe("content-source frontmatter and portfolio format (#22)", () => {
       "content/technologies/no-name.json",
       "content/technologies/numeric-name.json",
       "content/experience/stray-list.md",
+      "content/experience/non-string-role.md",
+      "content/projects/array-name.md",
+      "content/education/non-string-edu.md",
+      "content/achievements/numeric-title.md",
     ];
     expect(parsed.skippedPaths).toEqual(expectedSkipped);
     expect(parsed.skippedFiles.map((f) => f.path)).toEqual(expectedSkipped);

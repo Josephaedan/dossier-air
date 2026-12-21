@@ -136,6 +136,39 @@ describe("POST /api/content-source/sync (#23)", () => {
     expect(unreadable.status).toBe(409);
     expect(unreadable.headers.get("cache-control")).toBe("no-store");
     expect((await unreadable.json()).error).toMatch(/token/i);
+
+    await configureGitSource({ contentSourceRepo: "not-a-repo" });
+    const badSlug = await POST(syncRequest(`Bearer ${SYNC_SECRET}`));
+    expect(badSlug.status).toBe(409);
+    expect(badSlug.headers.get("cache-control")).toBe("no-store");
+    expect((await badSlug.json()).error).toMatch(/owner\/repo/i);
+
+    await configureGitSource({ publicProfileId: "deleted-profile-id" });
+    stubFakeGitHub(new Map([["content/technologies/ts.json", JSON.stringify({ name: "TypeScript" })]]));
+    const missingProfile = await POST(syncRequest(`Bearer ${SYNC_SECRET}`));
+    expect(missingProfile.status).toBe(409);
+    expect(missingProfile.headers.get("cache-control")).toBe("no-store");
+    expect((await missingProfile.json()).error).toMatch(/Public profile/i);
+  });
+
+  it("returns 500 when renderLatestResume fails after syncing changes so the workflow fails loudly", async () => {
+    await configureGitSource({ publicResume: true });
+    renderLatestResumeMock.mockRejectedValueOnce(new Error("Chromium failed"));
+    stubFakeGitHub(new Map([["content/technologies/ts.json", JSON.stringify({ name: "TypeScript" })]]));
+
+    const response = await POST(syncRequest(`Bearer ${SYNC_SECRET}`));
+    expect(response.status).toBe(500);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = await response.json();
+    expect(body).toMatchObject({
+      ok: false,
+      error: "Synced profile changes, but failed to re-render the Latest resume.",
+      added: 1,
+      changed: true,
+      latestResumeRendered: false,
+    });
+    expect(logServerErrorMock).toHaveBeenCalledTimes(1);
+    expect(await prisma().skill.count({ where: { profileId: TEST_PROFILE_ID, name: "TypeScript" } })).toBe(1);
   });
 
   it("syncs changes, removes deleted entries, skips unparseable files by name, and re-renders Latest resume only on change", async () => {

@@ -375,6 +375,7 @@ export function serializeBullets(bullets: string): string {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim());
+const requiredStr = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 const bool = (value: unknown): boolean => value === true || value === "true";
 const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const strArray = (value: unknown): string[] => {
@@ -457,7 +458,7 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
         continue;
       }
       const data = json as Record<string, unknown>;
-      const name = typeof data.name === "string" ? data.name.trim() : "";
+      const name = requiredStr(data.name);
       if (!name) {
         skip(file.path, "missing technology name");
         continue;
@@ -496,8 +497,8 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
     const sort = num(data.order ?? data.sort);
 
     if (kind === "experience") {
-      const role = str(data.role ?? data.title);
-      const company = str(data.company);
+      const role = requiredStr(data.role ?? data.title);
+      const company = requiredStr(data.company);
       if (!role && !company) {
         skip(file.path, "missing required role or company");
         continue;
@@ -526,7 +527,7 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
         },
       });
     } else if (kind === "projects") {
-      const name = str(data.name ?? data.title);
+      const name = requiredStr(data.name ?? data.title);
       if (!name) {
         skip(file.path, "missing required project name");
         continue;
@@ -552,8 +553,8 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
         },
       });
     } else if (kind === "education") {
-      const degree = str(data.degree ?? data.title);
-      const school = str(data.school ?? data.institution);
+      const degree = requiredStr(data.degree ?? data.title);
+      const school = requiredStr(data.school ?? data.institution);
       if (!degree && !school) {
         skip(file.path, "missing required degree or school");
         continue;
@@ -578,7 +579,7 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
         },
       });
     } else if (kind === "achievements") {
-      const title = str(data.title ?? data.name);
+      const title = requiredStr(data.title ?? data.name);
       if (!title) {
         skip(file.path, "missing required achievement title");
         continue;

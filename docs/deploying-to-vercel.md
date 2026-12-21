@@ -89,7 +89,7 @@ Vercel's Hobby plan runs its schedules once a day. The frequent work (the job ag
 
 | Variable | What it is |
 | --- | --- |
-| `CONTENT_SYNC_SECRET` | 32+ random characters, from step 2. A GitHub Actions workflow in your content repository sends it as `Authorization: Bearer <secret>` to `POST /api/content-source/sync` on pushes to the default branch. Unset, the sync endpoint refuses every call. |
+| `CONTENT_SYNC_SECRET` | 32+ random characters (make one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). A GitHub Actions workflow in your content repository sends it as `Authorization: Bearer <secret>` to `POST /api/content-source/sync` on pushes to the default branch. Unset, the sync endpoint refuses every call. |
 
 ### Public address
 

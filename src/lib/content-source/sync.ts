@@ -2,14 +2,17 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { PortfolioEntryKind } from "@/generated/prisma/enums";
+import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { prisma as defaultPrisma } from "@/lib/prisma";
 import { firstProfileId } from "@/lib/profiles";
 import { renderLatestResume } from "@/lib/public-resume/latest";
+import { CONTENT_SOURCE_TOKEN, decryptSecret, SecretUnreadable } from "@/lib/secrets";
 import type { SettingsData } from "@/lib/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
 import { ContentSourceError, type ContentFile, type GitContentAdapter } from "./adapter";
+import { GitHubContentAdapter } from "./github";
 import {
   parsePortfolioFiles,
   serializeAchievement,
@@ -43,6 +46,62 @@ export type SyncResult = {
 };
 
 const ACHIEVEMENTS_SECTION_TITLE = "Achievements";
+
+export const LATEST_RESUME_RENDER_WARNING = "Synced profile changes, but failed to re-render the Latest resume.";
+
+/** Raised when the configured Public profile is missing or has been deleted (mapped to 409 by the sync route). */
+export class MissingPublicProfileError extends ContentSourceError {
+  constructor() {
+    super("Choose a Public profile before syncing from portfolio.");
+    this.name = "MissingPublicProfileError";
+  }
+}
+
+/**
+ * Loads the configured GitHub Content source adapter and decrypts its token.
+ * Shared by the Settings action and the automatic sync route so validation
+ * and malformed-repo handling stay in one place.
+ */
+export async function loadGitHubContentAdapter(
+  db: PrismaClient = defaultPrisma,
+): Promise<{ ok: true; adapter: GitHubContentAdapter } | { ok: false; error: string }> {
+  const settings = await loadSettings(db);
+  if (settings.contentSource !== "git") {
+    return { ok: false, error: "Switch the Content source to Git repository first." };
+  }
+  if (!settings.contentSourceRepo) {
+    return { ok: false, error: "Enter a repository (owner/repo) and save it first." };
+  }
+  if (!settings.contentSourceTokenEnc) {
+    return { ok: false, error: "Add a GitHub token scoped to this repository first." };
+  }
+
+  let token: string;
+  try {
+    token = decryptSecret(CONTENT_SOURCE_TOKEN, settings.contentSourceTokenEnc);
+  } catch (error) {
+    if (error instanceof SecretUnreadable) {
+      return { ok: false, error: "The saved repository token can't be read. Enter it again." };
+    }
+    throw error;
+  }
+
+  try {
+    const adapter = new GitHubContentAdapter({
+      repo: settings.contentSourceRepo,
+      branch: settings.contentSourceBranch ?? "main",
+      contentPath: settings.contentSourcePath ?? "content",
+      token,
+      apiBaseUrl: env.DOSSIER_GITHUB_TEST_BASE_URL,
+    });
+    return { ok: true, adapter };
+  } catch (error) {
+    if (error instanceof ContentSourceError) {
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+}
 
 const normalizeKey = (value: string) => value.trim().toLowerCase();
 
@@ -86,10 +145,14 @@ async function resolvePublicProfileId(settings: Pick<SettingsData, "publicProfil
  *   in `PortfolioEntry.meta` for lossless round-trip write-back.
  * - Never touches Headline, Summary, Basics, Languages, Certifications,
  *   Publications, References, Facts, or other CustomSections.
+ * - Re-renders the Latest resume synchronously after real changes while the
+ *   Public resume is on (instead of waiting on `watchProfileWrites()`'s 5 s
+ *   background queue) so callers like the GitHub Actions workflow get real
+ *   confirmation that the stored PDF matches the newly synced profile.
  */
 export async function syncFromPortfolio(
   adapter: GitContentAdapter,
-  options: { profileId?: string; db?: PrismaClient; renderLatest?: boolean } = {},
+  options: { profileId?: string; db?: PrismaClient } = {},
 ): Promise<SyncResult> {
   const db = options.db ?? defaultPrisma;
   const files = await adapter.readContent();
@@ -99,7 +162,7 @@ export async function syncFromPortfolio(
   const publicProfileId = await resolvePublicProfileId(settings, db);
   const profileId = options.profileId ?? publicProfileId;
   if (!profileId) {
-    throw new ContentSourceError("Choose a Public profile before syncing from portfolio.");
+    throw new MissingPublicProfileError();
   }
 
   let added = 0;
@@ -204,9 +267,8 @@ export async function syncFromPortfolio(
         if (byNameId) {
           const otherEntry = existingTechEntryBySkillId.get(byNameId);
           if (claimedSkillIds.has(byNameId) || (otherEntry && otherEntry.path !== tech.path)) {
-            warnings.push(`Skipped ${tech.path}: duplicate technology name "${tech.name}".`);
-            skippedFiles.push({ path: tech.path, reason: `duplicate technology name "${tech.name}"` });
-            if (existing) seenPaths.add(tech.path);
+            recordSkip(tech.path, `duplicate technology name "${tech.name}"`);
+            if (!existing) seenPaths.delete(tech.path);
             continue;
           }
           await tx.skill.update({ where: { id: byNameId }, data: { group: tech.group, sort } });
@@ -640,13 +702,13 @@ export async function syncFromPortfolio(
 
   const changed = added + updated + removed > 0;
   let latestResumeRendered = false;
-  if (changed && settings.publicResume && options.renderLatest !== false && profileId === publicProfileId) {
+  if (changed && settings.publicResume && profileId === publicProfileId) {
     try {
       await renderLatestResume();
       latestResumeRendered = true;
     } catch (error) {
       logServerError("Rendering latest resume after portfolio sync", error);
-      warnings.push("Synced profile changes, but failed to re-render the Latest resume.");
+      warnings.push(LATEST_RESUME_RENDER_WARNING);
     }
   }
 
