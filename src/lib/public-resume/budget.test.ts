@@ -23,7 +23,6 @@ describe("Visitor budget math (#18)", () => {
     // claude-sonnet: $3 / 1M input, $15 / 1M output
     expect(
       estimateUsageCostMicroUsd({
-        provider: "AI_GATEWAY",
         model: "anthropic/claude-sonnet-4-5",
         input: 1_000_000,
         output: 1_000_000,
@@ -33,7 +32,6 @@ describe("Visitor budget math (#18)", () => {
     // gpt-4o-mini must match before gpt-4o ($0.15 in, $0.60 out)
     expect(
       estimateUsageCostMicroUsd({
-        provider: "OPENAI",
         model: "openai/gpt-4o-mini-2024-07-18",
         input: 1_000_000,
         output: 1_000_000,
@@ -43,7 +41,6 @@ describe("Visitor budget math (#18)", () => {
     // gpt-4o ($2.50 in, $10 out)
     expect(
       estimateUsageCostMicroUsd({
-        provider: "OPENAI",
         model: "gpt-4o",
         input: 1_000_000,
         output: 1_000_000,
@@ -53,7 +50,6 @@ describe("Visitor budget math (#18)", () => {
     // gemini-2.5-flash ($0.30 in, $2.50 out)
     expect(
       estimateUsageCostMicroUsd({
-        provider: "AI_GATEWAY",
         model: "google/gemini-2.5-flash",
         input: 100_000,
         output: 20_000,
@@ -63,7 +59,6 @@ describe("Visitor budget math (#18)", () => {
     // Case-insensitive match for claude-haiku ($0.80 in, $4 out)
     expect(
       estimateUsageCostMicroUsd({
-        provider: "ANTHROPIC",
         model: "Claude-Haiku-3-5",
         input: 1_000_000,
         output: 0,
@@ -73,7 +68,6 @@ describe("Visitor budget math (#18)", () => {
     // mistral-small ($0.20 in, $0.60 out)
     expect(
       estimateUsageCostMicroUsd({
-        provider: "MISTRAL",
         model: "mistral-small-latest",
         input: 500_000,
         output: 500_000,
@@ -84,7 +78,6 @@ describe("Visitor budget math (#18)", () => {
   it("uses a conservative fallback rate ($3/$15 per 1M) for unknown models", () => {
     expect(
       estimateUsageCostMicroUsd({
-        provider: "OPENAI",
         model: "acme/future-model-x",
         input: 1_000_000,
         output: 1_000_000,
@@ -95,7 +88,6 @@ describe("Visitor budget math (#18)", () => {
   it("charges a floor of $0.02 (20,000 microdollars) when both input and output tokens are null", () => {
     expect(
       estimateUsageCostMicroUsd({
-        provider: "ANTHROPIC",
         model: "claude-haiku-3-5",
         input: null,
         output: null,
@@ -107,7 +99,6 @@ describe("Visitor budget math (#18)", () => {
     // claude-sonnet: $3 / 1M input
     expect(
       estimateUsageCostMicroUsd({
-        provider: "JEV",
         model: "claude-sonnet-4-5",
         input: 100_000,
         output: null,
@@ -119,7 +110,6 @@ describe("Visitor budget math (#18)", () => {
     // gpt-4o-mini: $0.15 / 1M input => 1 token = 0.15 microdollars -> rounds to 1
     expect(
       estimateUsageCostMicroUsd({
-        provider: "OPENAI",
         model: "gpt-4o-mini",
         input: 1,
         output: 0,
@@ -127,7 +117,6 @@ describe("Visitor budget math (#18)", () => {
     ).toBe(1);
     expect(
       estimateUsageCostMicroUsd({
-        provider: "OPENAI",
         model: "gpt-4o-mini",
         input: 0,
         output: 0,

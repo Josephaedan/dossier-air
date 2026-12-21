@@ -21,8 +21,8 @@ import { loadTheme } from "@/lib/theme-data";
 /** What the section shows after a change. */
 async function view() {
   const settings = await loadSettings();
-  const { month, spentUsd, resetsAt } = await loadVisitorBudgetStatus(settings.visitorBudgetUsd);
-  return { on: settings.publicResume, renderedAt: settings.latestResumeRenderedAt, spend: { month, spentUsd, resetsAt } };
+  const { spentUsd, resetsAt } = await loadVisitorBudgetStatus(settings.visitorBudgetUsd);
+  return { on: settings.publicResume, budgetUsd: settings.visitorBudgetUsd, renderedAt: settings.latestResumeRenderedAt, spend: { spentUsd, resetsAt } };
 }
 
 /** Runs a render, turning a failure into a message for the Owner; what went wrong is logged. */

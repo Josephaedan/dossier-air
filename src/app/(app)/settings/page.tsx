@@ -149,10 +149,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               themes: (await loadThemes()).map(({ id, name }) => ({ id, name })),
               origins: settings.publicOrigins,
               budgetUsd: settings.visitorBudgetUsd,
-              spend: await (async () => {
-                const { month, spentUsd, resetsAt } = await loadVisitorBudgetStatus(settings.visitorBudgetUsd);
-                return { month, spentUsd, resetsAt };
-              })(),
+              spend: await visitorSpend(settings.visitorBudgetUsd),
               renderedAt: settings.latestResumeRenderedAt,
             }}
             address={`${env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())}/api/public/resume`}
@@ -268,4 +265,10 @@ async function aboutFacts(): Promise<AboutFacts> {
 async function jobSearchViewWithUpdates() {
   const config = await loadJobSearchConfig();
   return jobSearchView(config, await portalUpdates(config));
+}
+
+/** This UTC month's Visitor spend and reset time for Settings → Public resume (#18). */
+async function visitorSpend(budgetUsd: number) {
+  const { spentUsd, resetsAt } = await loadVisitorBudgetStatus(budgetUsd);
+  return { spentUsd, resetsAt };
 }

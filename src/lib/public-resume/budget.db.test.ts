@@ -76,7 +76,6 @@ describe("Visitor budget storage (#18)", () => {
       month: "2026-12",
       spentUsd: 4.5,
       budgetUsd: 5,
-      remainingUsd: 0.5,
       paused: false,
       resetsAt: "2027-01-01T00:00:00.000Z",
     });
@@ -91,7 +90,6 @@ describe("Visitor budget storage (#18)", () => {
       month: "2026-12",
       spentUsd: 5.1,
       budgetUsd: 5,
-      remainingUsd: 0,
       paused: true,
       resetsAt: "2027-01-01T00:00:00.000Z",
     });
@@ -102,7 +100,6 @@ describe("Visitor budget storage (#18)", () => {
       month: "2027-01",
       spentUsd: 0,
       budgetUsd: 5,
-      remainingUsd: 5,
       paused: false,
       resetsAt: "2027-02-01T00:00:00.000Z",
     });
@@ -113,7 +110,6 @@ describe("Visitor budget storage (#18)", () => {
       month: "2026-12",
       spentUsd: 0,
       budgetUsd: 0,
-      remainingUsd: 0,
       paused: true,
       resetsAt: "2027-01-01T00:00:00.000Z",
     });

@@ -2,6 +2,8 @@
 // Costs are tracked in integer microdollars (1 USD = 1,000,000 microdollars)
 // so SQL SUM stays exact with zero floating-point drift.
 
+import type { UsageEntry } from "@/lib/usage";
+
 export const MICRO_USD_PER_USD = 1_000_000;
 
 /** Charged when a provider reports neither input nor output token counts ($0.02). */
@@ -46,12 +48,7 @@ function rateFor(model: string): { input: number; output: number } {
 }
 
 /** Estimates a single answered AI request's cost in integer microdollars. */
-export function estimateUsageCostMicroUsd(entry: {
-  provider: string;
-  model: string;
-  input: number | null;
-  output: number | null;
-}): number {
+export function estimateUsageCostMicroUsd(entry: Pick<UsageEntry, "model" | "input" | "output">): number {
   if (entry.input === null && entry.output === null) return UNKNOWN_USAGE_FLOOR_MICRO_USD;
   const rate = rateFor(entry.model);
   const inputTokens = Math.max(0, entry.input ?? 0);

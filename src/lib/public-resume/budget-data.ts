@@ -10,7 +10,6 @@ export type VisitorBudgetStatus = {
   month: string;
   spentUsd: number;
   budgetUsd: number;
-  remainingUsd: number;
   paused: boolean;
   resetsAt: string;
 };
@@ -33,7 +32,7 @@ export async function recordVisitorUsage(
         model,
         inputTokens: input,
         outputTokens: output,
-        costMicroUsd: estimateUsageCostMicroUsd({ provider, model, input, output }),
+        costMicroUsd: estimateUsageCostMicroUsd({ model, input, output }),
       },
     });
   } catch (error) {
@@ -57,7 +56,6 @@ export async function loadVisitorBudgetStatus(
     month,
     spentUsd: spentMicroUsd / MICRO_USD_PER_USD,
     budgetUsd,
-    remainingUsd: Math.max(0, (budgetMicroUsd - spentMicroUsd) / MICRO_USD_PER_USD),
     paused: spentMicroUsd >= budgetMicroUsd,
     resetsAt: nextMonthReset(now).toISOString(),
   };

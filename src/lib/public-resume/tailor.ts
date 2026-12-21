@@ -22,6 +22,7 @@ import { loadPostingScorer, loadScoringProfile } from "@/lib/scoring";
 import { loadSettings } from "@/lib/settings-data";
 import { loadTheme } from "@/lib/theme-data";
 import { BUILT_IN_THEMES } from "@/lib/themes";
+import type { UsageSink } from "@/lib/usage";
 
 import { recordVisitorUsage } from "./budget-data";
 import { applyPublicFields } from "./fields";
@@ -127,7 +128,7 @@ export async function tailorPublicResume({
   const profileId = await publicProfileId(settings);
   if (!profileId) throw new Error("The Public profile no longer exists.");
   const usageWrites: Promise<void>[] = [];
-  const onUsage = (entry: Parameters<typeof recordVisitorUsage>[0]) => {
+  const onUsage: UsageSink = (entry) => {
     usageWrites.push(recordVisitorUsage(entry, now));
   };
 
@@ -140,118 +141,118 @@ export async function tailorPublicResume({
       loadTaskOptions(),
     ]);
 
-  // Contact details hidden by Public fields, private facts, and references are never sent or printed.
-  const publicProfile = { ...applyPublicFields(fullProfile, settings.publicFields), facts: [], references: [] };
-  const withoutOff = withoutSectionsOff(publicProfile, own.resumeSections);
-  // Strip items marked onResumes: false too, since the scorer otherwise includes them (#16).
-  const forTailoring = {
-    ...withoutOff,
-    certifications: resumeCertifications(withoutOff.certifications),
-    publications: resumePublications(withoutOff.publications),
-    customSections: resumeCustomSections(withoutOff.customSections),
-  };
-  // Fact guard is always on for Visitors, even if the Owner turned strict mode off for private edits.
-  const taskOptions = { ...options, strict: true, signal: abortSignal };
+    // Contact details hidden by Public fields, private facts, and references are never sent or printed.
+    const publicProfile = { ...applyPublicFields(fullProfile, settings.publicFields), facts: [], references: [] };
+    const withoutOff = withoutSectionsOff(publicProfile, own.resumeSections);
+    // Strip items marked onResumes: false too, since the scorer otherwise includes them (#16).
+    const forTailoring = {
+      ...withoutOff,
+      certifications: resumeCertifications(withoutOff.certifications),
+      publications: resumePublications(withoutOff.publications),
+      customSections: resumeCustomSections(withoutOff.customSections),
+    };
+    // Fact guard is always on for Visitors, even if the Owner turned strict mode off for private edits.
+    const taskOptions = { ...options, strict: true, signal: abortSignal };
 
-  // 1. Read the posting strictly as text — URLs are never fetched.
-  onProgress(TAILOR_STEPS[0]);
-  const { data: extracted, promptVersion: extractedWith } = await extractPosting(provider, { posting }, taskOptions);
+    // 1. Read the posting strictly as text — URLs are never fetched.
+    onProgress(TAILOR_STEPS[0]);
+    const { data: extracted, promptVersion: extractedWith } = await extractPosting(provider, { posting }, taskOptions);
 
-  // 2. Match requirements against the Public profile using the existing scorer.
-  onProgress(TAILOR_STEPS[1]);
-  const waitingForLevels = await levelsProblem(profileId);
-  let match: Match | null = null;
-  let matchedWith: string | null = null;
-  if (!waitingForLevels) {
-    const [score, scoringProfile] = await Promise.all([
-      loadPostingScorer(onUsage),
-      loadScoringProfile(profileId, forTailoring),
-    ]);
-    const remote = /\b(remote|home ?office)\b/i.test(extracted.mode ?? "") ? true : null;
-    const { data: fit, scoredWith } = await score(
-      {
-        title: extracted.title ?? extracted.role ?? "",
-        company: extracted.company ?? "",
-        place: extracted.location ?? "",
-        remote,
-        salary: extracted.salary ?? "",
-        description: posting,
-      },
-      scoringProfile,
-      abortSignal,
+    // 2. Match requirements against the Public profile using the existing scorer.
+    onProgress(TAILOR_STEPS[1]);
+    const waitingForLevels = await levelsProblem(profileId);
+    let match: Match | null = null;
+    let matchedWith: string | null = null;
+    if (!waitingForLevels) {
+      const [score, scoringProfile] = await Promise.all([
+        loadPostingScorer(onUsage),
+        loadScoringProfile(profileId, forTailoring),
+      ]);
+      const remote = /\b(remote|home ?office)\b/i.test(extracted.mode ?? "") ? true : null;
+      const { data: fit, scoredWith } = await score(
+        {
+          title: extracted.title ?? extracted.role ?? "",
+          company: extracted.company ?? "",
+          place: extracted.location ?? "",
+          remote,
+          salary: extracted.salary ?? "",
+          description: posting,
+        },
+        scoringProfile,
+        abortSignal,
+      );
+      match = matchFromRequirements(fit.breakdown?.requirements ?? []);
+      matchedWith = scoredWith;
+    }
+
+    // 3. Tailor the resume (never writes a cover letter; Headline stays untouched).
+    onProgress(TAILOR_STEPS[2]);
+    const choice = chooseForResume(
+      forTailoring,
+      { extracted, match, posting },
+      { projects: own.projectsOnResume, items: own.sectionItemsOnResume },
     );
-    match = matchFromRequirements(fit.breakdown?.requirements ?? []);
-    matchedWith = scoredWith;
-  }
+    const { data: units } = await tailorResume(
+      provider,
+      {
+        profile: choice.profile,
+        extracted,
+        match,
+        facts: [],
+        posting,
+        keepSkillOrder: own.skillOrder === "manual",
+      },
+      taskOptions,
+    );
+    const hideSummary = own.resumeSections.off.includes("summary");
+    const summary = hideSummary ? "" : (units.find((unit) => unit.id === "summary")?.text ?? publicProfile.basics.summary);
+    const unverified = units.flatMap((unit) =>
+      unit.unverified?.length && !(hideSummary && unit.id === "summary")
+        ? [{ label: unit.label, facts: unit.unverified }]
+        : [],
+    );
 
-  // 3. Tailor the resume (never writes a cover letter; Headline stays untouched).
-  onProgress(TAILOR_STEPS[2]);
-  const choice = chooseForResume(
-    forTailoring,
-    { extracted, match, posting },
-    { projects: own.projectsOnResume, items: own.sectionItemsOnResume },
-  );
-  const { data: units } = await tailorResume(
-    provider,
-    {
-      profile: choice.profile,
-      extracted,
-      match,
-      facts: [],
-      posting,
-      keepSkillOrder: own.skillOrder === "manual",
-    },
-    taskOptions,
-  );
-  const hideSummary = own.resumeSections.off.includes("summary");
-  const summary = hideSummary ? "" : (units.find((unit) => unit.id === "summary")?.text ?? publicProfile.basics.summary);
-  const unverified = units.flatMap((unit) =>
-    unit.unverified?.length && !(hideSummary && unit.id === "summary")
-      ? [{ label: unit.label, facts: unit.unverified }]
-      : [],
-  );
-
-  // 4. Render the PDF in the Visitor theme with Public fields applied, then remove the temp snapshot.
-  abortSignal.throwIfAborted();
-  onProgress(TAILOR_STEPS[3]);
-  const id = randomUUID();
-  await saveTailoredSnapshot(id, {
-    profile: publicProfile,
-    units,
-    theme: theme ?? BUILT_IN_THEMES[0],
-    paper: settings.paper,
-    entrySkills: settings.entrySkills,
-    sections: own.resumeSections,
-    language: options.language ?? extracted.language ?? own.resumeLanguage,
-  });
-  let pdf: Uint8Array;
-  try {
-    pdf = await renderPdf(printPublicTailoredPath(id));
-  } finally {
-    await deleteTailoredSnapshot(id);
-  }
-  await holdTailoredPdf(id, pdf);
-
-  // 5. Record a Lead with posting details and match only — never Visitor data (#20, ADR-0010).
-  try {
-    await recordLead({
-      postingText: posting,
-      extracted,
-      extractedWith,
-      match,
-      matchedWith,
+    // 4. Render the PDF in the Visitor theme with Public fields applied, then remove the temp snapshot.
+    abortSignal.throwIfAborted();
+    onProgress(TAILOR_STEPS[3]);
+    const id = randomUUID();
+    await saveTailoredSnapshot(id, {
+      profile: publicProfile,
+      units,
+      theme: theme ?? BUILT_IN_THEMES[0],
+      paper: settings.paper,
+      entrySkills: settings.entrySkills,
+      sections: own.resumeSections,
+      language: options.language ?? extracted.language ?? own.resumeLanguage,
     });
-  } catch (error) {
-    logServerError("Saving Lead for tailored resume", error);
-  }
+    let pdf: Uint8Array;
+    try {
+      pdf = await renderPdf(printPublicTailoredPath(id));
+    } finally {
+      await deleteTailoredSnapshot(id);
+    }
+    await holdTailoredPdf(id, pdf);
 
-  return {
-    pdfUrl: `${origin}/api/public/tailor/${id}`,
-    matchNotes: buildMatchNotes(match ?? matchFromRequirements([])),
-    headline: publicProfile.basics.headline,
-    summary,
-    unverified,
-  };
+    // 5. Record a Lead with posting details and match only — never Visitor data (#20, ADR-0010).
+    try {
+      await recordLead({
+        postingText: posting,
+        extracted,
+        extractedWith,
+        match,
+        matchedWith,
+      });
+    } catch (error) {
+      logServerError("Saving Lead for tailored resume", error);
+    }
+
+    return {
+      pdfUrl: `${origin}/api/public/tailor/${id}`,
+      matchNotes: buildMatchNotes(match ?? matchFromRequirements([])),
+      headline: publicProfile.basics.headline,
+      summary,
+      unverified,
+    };
   } finally {
     await Promise.all(usageWrites);
   }

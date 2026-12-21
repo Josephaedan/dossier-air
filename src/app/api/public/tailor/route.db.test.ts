@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 
 import { AiError } from "@/lib/ai/errors";
 import { MockProvider } from "@/lib/ai/providers/mock";
-import type { ChatCall } from "@/lib/ai/provider";
+import type { AIProvider, ChatCall } from "@/lib/ai/provider";
 import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/prompt-parts";
 import { printPublicTailoredPath } from "@/lib/pdf/pages";
 import { renderPdf } from "@/lib/pdf/render";
@@ -29,7 +29,7 @@ import { GET as GET_PDF, OPTIONS as OPTIONS_PDF } from "./[id]/route";
 import { OPTIONS, POST } from "./route";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
-const ai = vi.hoisted(() => ({ current: undefined as unknown, calls: [] as ChatCall[], onUsage: undefined as UsageSink | undefined }));
+const ai = vi.hoisted(() => ({ current: undefined as unknown, calls: [] as ChatCall[] }));
 const botid = vi.hoisted(() => ({
   checkBotId: vi.fn(async () => ({ isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false })),
 }));
@@ -49,18 +49,17 @@ vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32) } }));
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),
   getAiProvider: async (onUsage?: UsageSink) => {
-    ai.onUsage = onUsage;
-    const base = ai.current as import("@/lib/ai/provider").AIProvider;
+    const base = ai.current as AIProvider;
     return {
       kind: base.kind,
       model: base.model,
       test: base.test.bind(base),
       listModels: base.listModels.bind(base),
-      complete: (async (request: Parameters<import("@/lib/ai/provider").AIProvider["complete"]>[0]) => {
+      complete: (async (request: Parameters<AIProvider["complete"]>[0]) => {
         const result = await base.complete(request);
         onUsage?.({ task: request.task, provider: "OPENAI", model: "gpt-4o", input: 100_000, output: 10_000 });
         return result;
-      }) as import("@/lib/ai/provider").AIProvider["complete"],
+      }) as AIProvider["complete"],
     };
   },
 }));
@@ -992,8 +991,8 @@ describe("POST /api/public/tailor: monthly Visitor budget (#18)", () => {
     const events = await readSse(await POST(postRequest({ posting: POSTING }), undefined as never));
     expect(events.some((e) => e.event === "result")).toBe(true);
 
-    const rows = await prisma().visitorUsage.findMany({ orderBy: { createdAt: "asc" } });
-    expect(rows.map((r) => r.task)).toEqual(["extract-posting", "score-posting", "tailor-resume"]);
+    const rows = await prisma().visitorUsage.findMany();
+    expect(rows.map((r) => r.task).sort()).toEqual(["extract-posting", "score-posting", "tailor-resume"]);
     expect(rows.every((r) => r.month === budgetMonth() && r.costMicroUsd > 0)).toBe(true);
     expect(await prisma().aiUsage.count()).toBe(0);
   });

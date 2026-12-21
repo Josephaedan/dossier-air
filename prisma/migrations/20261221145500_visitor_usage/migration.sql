@@ -15,6 +15,3 @@ CREATE TABLE "VisitorUsage" (
 
 -- CreateIndex
 CREATE INDEX "VisitorUsage_month_idx" ON "VisitorUsage"("month");
-
--- CreateIndex
-CREATE INDEX "VisitorUsage_createdAt_idx" ON "VisitorUsage"("createdAt");

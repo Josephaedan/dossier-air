@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   /** The separate scoring provider's config (public issue 170), or null while it's off. */
   override: null as null | Record<string, unknown>,
   created: [] as unknown[],
+  usageSinks: [] as unknown[],
 }));
 vi.mock("@/lib/settings-data", () => ({
   loadSettings: async () => ({ ...state.settings, scoringProvider: state.override ? "OPENAI" : null }),
@@ -36,12 +37,14 @@ vi.mock("@/lib/ai/config", () => ({
 vi.mock("@/lib/ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai")>()),
   // The main provider, which scoring uses while it has none of its own.
-  getAiProvider: async () => {
+  getAiProvider: async (onUsage?: unknown) => {
     state.created.push("main");
+    state.usageSinks.push(onUsage);
     return state.provider;
   },
-  createProvider: (config: unknown) => {
+  createProvider: (config: unknown, onUsage?: unknown) => {
     state.created.push(config);
+    state.usageSinks.push(onUsage);
     return state.provider;
   },
 }));
@@ -59,9 +62,14 @@ const answers: FactorAnswers = {
   thin: false,
 };
 vi.mock("./jev", () => ({ scoreWithJev: vi.fn(async () => ({ answers, scoredWith: "score-posting-jev@2 (jev-1.15.0)" })) }));
+vi.mock("./decisions", () => ({
+  scoreWithDecisions: vi.fn(async () => ({ answers, scoredWith: "score-posting-decisions@1 (gpt-6-luna)" })),
+  askDecisions: vi.fn(async () => ({ model: "gpt-6-luna", answers: {} })),
+}));
 vi.mock("./typesafe", async (importOriginal) => ({ ...(await importOriginal<typeof import("./typesafe")>()), askJev: vi.fn(async () => ({ model: "jev-1.15.0", answers: {} })) }));
 
 const { scoreWithJev } = await import("./jev");
+const { scoreWithDecisions } = await import("./decisions");
 const { recordUsage } = await import("@/lib/usage-data");
 
 const profile = { data: demoProfile(), levels: { from: "senior" as const, to: "lead" as const }, workplace: DEFAULT_WORKPLACE };
@@ -75,7 +83,10 @@ beforeEach(() => {
   state.saves = [];
   state.override = null;
   state.created = [];
+  state.usageSinks = [];
   vi.mocked(scoreWithJev).mockClear();
+  vi.mocked(scoreWithDecisions).mockClear();
+  vi.mocked(recordUsage).mockClear();
 });
 
 describe("a scoring model that can't be reached (E37-2, public issue 184)", () => {
@@ -292,5 +303,35 @@ describe("OpenRouter as a scoring model (E25-4)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("custom onUsage sink forwarding (#18)", () => {
+  it("forwards custom onUsage to the separate scoring AI provider instead of recordUsage", async () => {
+    const onUsage = vi.fn();
+    state.config = { scorer: "AI", saved: true, keys: {}, openrouterModel: "openai/gpt-6-luna" };
+    state.override = { provider: "OPENAI", baseUrl: "https://score.example/v1", model: "gpt-4o-mini", apiKey: "sk-score", apiKeyProblem: null, timeoutMs: 60_000 };
+    await loadPostingScorer(onUsage);
+    expect(state.created).toEqual([state.override]);
+    expect(state.usageSinks).toEqual([onUsage]);
+    expect(state.usageSinks[0]).not.toBe(recordUsage);
+  });
+
+  it("forwards custom onUsage to JEV instead of recordUsage", async () => {
+    const onUsage = vi.fn();
+    state.config = { scorer: "JEV", saved: true, keys: { JEV: { key: "ts", keyState: "set" } }, openrouterModel: "openai/gpt-6-luna" };
+    const score = await loadPostingScorer(onUsage);
+    await score(posting, profile, signal);
+    expect(scoreWithJev).toHaveBeenCalledWith(posting, profile, { key: "ts", signal, onUsage });
+    expect(recordUsage).not.toHaveBeenCalled();
+  });
+
+  it("forwards custom onUsage to DECISIONS instead of recordUsage", async () => {
+    const onUsage = vi.fn();
+    state.config = { scorer: "DECISIONS", saved: true, keys: { DECISIONS: { key: "sk-dec", keyState: "set" } }, openrouterModel: "openai/gpt-6-luna" };
+    const score = await loadPostingScorer(onUsage);
+    await score(posting, profile, signal);
+    expect(scoreWithDecisions).toHaveBeenCalledWith(posting, profile, { key: "sk-dec", signal, onUsage });
+    expect(recordUsage).not.toHaveBeenCalled();
   });
 });

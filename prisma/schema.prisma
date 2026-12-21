@@ -1494,7 +1494,6 @@ model VisitorUsage {
   createdAt    DateTime @default(now())
 
   @@index([month])
-  @@index([createdAt])
 }
 
 /// Where notifications go (E26-2): an email address over SMTP, a webhook or an ntfy topic.
