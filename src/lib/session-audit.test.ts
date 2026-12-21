@@ -22,8 +22,10 @@ const OPEN_ROUTES = new Set([
   "src/app/api/oauth/protected-resource/route.ts",
   "src/app/api/oauth/register/route.ts",
   "src/app/api/oauth/token/route.ts",
-  // The Public resume's addresses (#15) are called by Visitors, who never sign
-  // in: publicApi() answers 404 while it's off and checks the allowed sites.
+  // The Public resume's addresses (#15, #27) are called by Visitors and
+  // Portfolios, who never sign in: publicApi() answers 404 while it's off and
+  // checks the allowed sites.
+  "src/app/api/public/profile/route.ts",
   "src/app/api/public/resume/route.ts",
   "src/app/api/public/tailor/route.ts",
   "src/app/api/public/tailor/[id]/route.ts",
