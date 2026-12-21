@@ -25,10 +25,10 @@ test("switches Content source between Dossier Air and Git repository and stores 
   await page.goto("/settings?section=public");
   await expect(page.getByRole("heading", { name: "Content source" })).toBeVisible();
   await expect(page.getByRole("radio", { name: /Dossier Air/i })).toBeChecked();
-  await expect(page.getByLabel("Repository")).toHaveCount(0);
+  await expect(page.getByLabel("Repository", { exact: true })).toHaveCount(0);
 
   await page.getByRole("radio", { name: /Git repository/i }).click();
-  await page.getByLabel("Repository").fill("octocat/portfolio");
+  await page.getByLabel("Repository", { exact: true }).fill("octocat/portfolio");
   await page.getByLabel("Branch").fill("main");
   await page.getByLabel("Content path").fill("content");
   await page.getByLabel("Repository token").fill("github_pat_e2e_secret");
@@ -52,12 +52,12 @@ test("switches Content source between Dossier Air and Git repository and stores 
   // Reloading keeps the saved state without leaking the token.
   await page.reload();
   await expect(page.getByRole("radio", { name: /Git repository/i })).toBeChecked();
-  await expect(page.getByLabel("Repository")).toHaveValue("octocat/portfolio");
+  await expect(page.getByLabel("Repository", { exact: true })).toHaveValue("octocat/portfolio");
   await expect(page.getByText("Token saved")).toBeVisible();
   expect(await page.content()).not.toContain("github_pat_e2e_secret");
 
   // Clearing the token and returning to Dossier Air resets cleanly.
   await page.getByRole("radio", { name: /Dossier Air/i }).click();
   await page.getByRole("button", { name: "Save content source" }).click();
-  await expect(page.getByLabel("Repository")).toHaveCount(0);
+  await expect(page.getByLabel("Repository", { exact: true })).toHaveCount(0);
 });
