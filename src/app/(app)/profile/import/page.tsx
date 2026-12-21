@@ -15,14 +15,14 @@ export default async function ProfileImportPage({ searchParams }: PageProps<"/pr
   const { job, profile: asked } = await searchParams;
   // Into the profile asked for, or the one last opened (E24-2).
   const profileId = await openProfileId(typeof asked === "string" ? asked : null);
-  const [aiReady, ai, settings, profiles, levels, gmail] = await Promise.all([isAiConfigured(), loadAiConfig(), loadSettings(), listProfiles(), loadProfileLevels(profileId), googleView()]);
+  const [aiReady, ai, settings, profiles, levels, google] = await Promise.all([isAiConfigured(), loadAiConfig(), loadSettings(), listProfiles(), loadProfileLevels(profileId), googleView()]);
   return (
     <ProfileImport
       profileId={profileId}
       profileName={profiles.length > 1 ? profiles.find((entry) => entry.id === profileId)?.name : undefined}
       needsLevels={!levels}
       aiReady={aiReady}
-      googleConnected={gmail.status === "connected"}
+      googleConnected={google.status === "connected"}
       provider={ai.provider}
       initialJobId={typeof job === "string" ? job : null}
       keptFor={jobRetentionLabel(settings.jobRetentionHours)}

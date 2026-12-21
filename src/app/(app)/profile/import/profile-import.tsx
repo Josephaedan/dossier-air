@@ -104,9 +104,10 @@ export function ProfileImport({
     area.current?.querySelector<HTMLElement>("h2[tabindex], input[type=file]")?.focus();
   }, [phase]);
 
+  // The page this import is on: where Google sends the Owner back to, and where a reading is followed from.
+  const here = inGuide ? "/welcome?step=profile" : `/profile/import?profile=${profileId}`;
   const follow = (id: string | null) => {
     setJobId(id);
-    const here = inGuide ? "/welcome?step=profile" : `/profile/import?profile=${profileId}`;
     router.replace(id ? `${here}&job=${id}` : here);
   };
 
@@ -119,6 +120,8 @@ export function ProfileImport({
   async function read() {
     const pasted = link.trim();
     if (!file && !pasted) return toast("Choose your resume file first.");
+    // One source only: a file and a link together would leave one of them silently unread.
+    if (file && pasted) return toast("Choose either your resume file or a Google Docs link, not both.");
     setUploading(true);
     setDocsAsk(null);
     try {
@@ -132,7 +135,8 @@ export function ProfileImport({
           });
       const body = (await response.json().catch(() => null)) as { jobId?: string; error?: string; allow?: string } | null;
       if (!response.ok || !body?.jobId) {
-        if (body?.allow) return setDocsAsk({ message: body.error ?? messages.unexpected, href: body.allow });
+        // The permission comes back to the page this import is on (D1).
+        if (body?.allow) return setDocsAsk({ message: body.error ?? messages.unexpected, href: `/api/google/connect?scopes=${body.allow}&return=${encodeURIComponent(here)}` });
         return toast(body?.error ?? messages.unexpected);
       }
       follow(body.jobId);

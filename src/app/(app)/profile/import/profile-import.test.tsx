@@ -122,13 +122,36 @@ describe("ProfileImport (E4-10)", () => {
   it("links to allowing Google Docs when the server asks for that permission (D1)", async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      Response.json({ error: "Dossier Air needs permission to read Google Docs. Allow it, then paste the link again.", allow: "/api/google/connect?scopes=docs&return=/profile/import" }, { status: 409 }),
+      Response.json({ error: "Dossier Air needs permission to read Google Docs. Allow it, then paste the link again.", allow: "docs" }, { status: 409 }),
     );
     render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady googleConnected provider="AI_GATEWAY" initialJobId={null} />);
     await user.type(screen.getByLabelText("Or a Google Docs link"), "https://docs.google.com/document/d/1AbC_def-GHI2345jklMNOP6789qrstUVWX/edit");
     await user.click(screen.getByRole("button", { name: "Read my resume →" }));
-    expect(screen.getByRole("link", { name: "Allow reading Google Docs" })).toHaveAttribute("href", "/api/google/connect?scopes=docs&return=/profile/import");
+    expect(screen.getByRole("link", { name: "Allow reading Google Docs" })).toHaveAttribute(
+      "href",
+      "/api/google/connect?scopes=docs&return=%2Fprofile%2Fimport%3Fprofile%3Dp1",
+    );
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("brings the Owner back to the setup guide when the import runs there (D1)", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ error: "Allow it.", allow: "docs" }, { status: 409 }));
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady googleConnected inGuide provider="AI_GATEWAY" initialJobId={null} />);
+    await user.type(screen.getByLabelText("Or a Google Docs link"), "https://docs.google.com/document/d/1AbC_def-GHI2345jklMNOP6789qrstUVWX/edit");
+    await user.click(screen.getByRole("button", { name: "Read my resume →" }));
+    expect(screen.getByRole("link", { name: "Allow reading Google Docs" })).toHaveAttribute("href", "/api/google/connect?scopes=docs&return=%2Fwelcome%3Fstep%3Dprofile");
+  });
+
+  it("refuses a file and a link given together, and reads neither (D1)", async () => {
+    const user = userEvent.setup();
+    const fetch = vi.spyOn(globalThis, "fetch");
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady googleConnected provider="AI_GATEWAY" initialJobId={null} />);
+    await user.upload(screen.getByLabelText("Your resume, as PDF, Word (.docx) or Markdown (.md)"), new File(["%PDF-"], "resume.pdf", { type: "application/pdf" }));
+    await user.type(screen.getByLabelText("Or a Google Docs link"), "https://docs.google.com/document/d/1AbC_def-GHI2345jklMNOP6789qrstUVWX/edit");
+    await user.click(screen.getByRole("button", { name: "Read my resume →" }));
+    expect(toast).toHaveBeenCalledWith("Choose either your resume file or a Google Docs link, not both.");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("shows why a file can't be read", async () => {

@@ -67,3 +67,12 @@ test("refuses a Doc Google won't show, and a link that isn't a Doc", async ({ pa
   await page.getByRole("button", { name: "Read my resume →" }).click();
   await expect(page.getByText("That isn't a Google Docs link.", { exact: false })).toBeVisible();
 });
+
+test("refuses a file and a link given together", async ({ page }) => {
+  await page.goto("/profile/import");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Your resume, as PDF, Word (.docx) or Markdown (.md)").setInputFiles({ name: "resume.md", mimeType: "text/markdown", buffer: Buffer.from("# John Doe") });
+  await page.getByLabel("Or a Google Docs link").fill(DOC_LINK);
+  await page.getByRole("button", { name: "Read my resume →" }).click();
+  await expect(page.getByText("Choose either your resume file or a Google Docs link, not both.")).toBeVisible();
+});
