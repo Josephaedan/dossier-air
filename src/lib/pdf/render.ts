@@ -2,7 +2,9 @@ import "server-only";
 
 import { chromium, type Browser } from "playwright-core";
 
+import { env } from "@/lib/env";
 
+import { browserLaunchOptions, onVercel } from "./browser-launch";
 import { PRINT_TOKEN_HEADER, signPrintToken } from "./print-token";
 
 // PDFs are printed by headless Chromium from the app's own print pages, so
@@ -32,18 +34,25 @@ type Pool = {
 const globalForPdf = globalThis as unknown as { pdfPool?: Pool };
 const pool: Pool = (globalForPdf.pdfPool ??= { browser: null, active: 0, queue: [], idleTimer: null });
 
-/** Where the app itself is listening, for Chromium to open print pages. */
+/**
+ * Where the app itself is listening, for Chromium to open print pages. On
+ * Vercel the functions can't reach localhost, so it's the deployment's public
+ * address; elsewhere the app is on this machine.
+ *
+ * Deployment Protection blocks VERCEL_URL, so a print page answers with the
+ * sign-in page there: DOSSIER_PUBLIC_URL is recommended on Vercel.
+ */
 function appOrigin(): string {
-  return `http://localhost:${process.env.PORT ?? 3000}`;
+  if (!onVercel()) return `http://localhost:${process.env.PORT ?? 3000}`;
+  if (env.DOSSIER_PUBLIC_URL) return env.DOSSIER_PUBLIC_URL;
+  if (env.VERCEL_URL) return `https://${env.VERCEL_URL}`;
+  throw new Error("PDFs can't be rendered: set DOSSIER_PUBLIC_URL to the address Dossier Air is reached at.");
 }
 
 function browser(): Promise<Browser> {
   if (!pool.browser) {
-    const launching = chromium
-      .launch({
-        // Docker gives /dev/shm only 64 MB.
-        args: ["--disable-dev-shm-usage"],
-      })
+    const launching = browserLaunchOptions()
+      .then((options) => chromium.launch(options))
       .then((launched) => {
         // A crashed or closed browser is replaced on the next render.
         launched.on("disconnected", () => {

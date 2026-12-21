@@ -1,23 +1,46 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { testBlobStore } from "@/test/blob";
 
 import { HOLD_MS, heldPdf, holdPdf, pdfDownload } from "./downloads";
 
 const pdf = new Uint8Array([37, 80, 68, 70]);
 
+beforeEach(() => {
+  testBlobStore.clear();
+});
+
 describe("held PDFs", () => {
-  it("keeps a rendered PDF for its download, more than once, until it expires", () => {
-    const now = Date.now();
-    const id = holdPdf(pdf, "Jane – Resume.pdf", now);
-    expect(heldPdf(id, now + 1_000)).toEqual({ pdf, fileName: "Jane – Resume.pdf" });
-    expect(heldPdf(id, now + 2_000)).not.toBeNull();
-    expect(heldPdf(id, now + HOLD_MS)).toBeNull();
+  it("keeps a rendered PDF for its download, more than once, until it expires", async () => {
+    const id = await holdPdf(pdf, "Jane – Resume.pdf");
+    expect(await heldPdf(id)).toEqual({ pdf, fileName: "Jane – Resume.pdf" });
+    expect(await heldPdf(id)).not.toBeNull();
+    expect(await heldPdf(id, Date.now() + HOLD_MS)).toBeNull();
   });
 
-  it("drops the oldest when too many wait at once", () => {
-    const now = Date.now();
-    const ids = Array.from({ length: 21 }, (_, index) => holdPdf(pdf, `${index}.pdf`, now));
-    expect(heldPdf(ids[0], now)).toBeNull();
-    expect(heldPdf(ids[20], now)).toMatchObject({ fileName: "20.pdf" });
+  it("keeps the PDF in the private Blob store, so any instance of the app can serve it", async () => {
+    await holdPdf(pdf, "Jane – Resume.pdf");
+    expect(testBlobStore.pathnames("held-pdfs/")).toHaveLength(1);
+  });
+
+  it("stores a file name with spaces and dashes in a pathname that needs no escaping, since the Blob API and its URLs don't round-trip %-escapes", async () => {
+    await holdPdf(pdf, "Jane – Resume (Acme).pdf");
+    const [pathname] = testBlobStore.pathnames("held-pdfs/");
+    expect(pathname).toMatch(/^held-pdfs\/[0-9a-f-]{36}\/[A-Za-z0-9_-]+$/);
+  });
+
+  it("removes the held PDFs that have expired when another one is held", async () => {
+    const old = await holdPdf(pdf, "old.pdf");
+    testBlobStore.setUploadedAt(testBlobStore.pathnames(`held-pdfs/${old}/`)[0], new Date(Date.now() - HOLD_MS - 1_000));
+    const fresh = await holdPdf(pdf, "new.pdf");
+    expect(testBlobStore.pathnames("held-pdfs/")).toEqual(testBlobStore.pathnames(`held-pdfs/${fresh}/`));
+    expect(testBlobStore.pathnames("held-pdfs/")).toHaveLength(1);
+  });
+
+  it("answers nothing for an id that isn't one, rather than listing every held PDF", async () => {
+    await holdPdf(pdf, "Jane – Resume.pdf");
+    expect(await heldPdf("")).toBeNull();
+    expect(await heldPdf("../downloads/x")).toBeNull();
   });
 
   it("answers with the PDF as a named download", async () => {
