@@ -9,8 +9,7 @@ import { putBlob, resetBlobs, resetData, routeBrowserBlobUploads } from "./suppo
 
 // Issue #12: backups are kept in private Blob storage. Settings → Data and backups lists them, downloads one,
 // restores one, and takes a file too big for a request body through the Blob store first.
-// E2E_SHOTS=<folder> saves the screenshots for a PR; E2E_VIDEO=1 records this flow.
-const shot = (name: string) => (process.env.E2E_SHOTS ? `${process.env.E2E_SHOTS}/${name}` : undefined);
+// The screenshots are attached to the test's report (testInfo.attach), where CI keeps them.
 const NIGHTLY = "dossier-backup-nightly-2026-12-20-030000.json";
 
 test.beforeAll(async () => {
@@ -18,7 +17,7 @@ test.beforeAll(async () => {
   await resetBlobs();
 });
 
-test("lists a backup, downloads it, and restores it", async ({ page }) => {
+test("lists a backup, downloads it, and restores it", async ({ page }, testInfo) => {
   const exported = await (await page.request.get("/api/export")).text();
   await putBlob(backupPath(NIGHTLY), exported, new Date("2026-12-20T03:00:00Z"));
 
@@ -26,7 +25,7 @@ test("lists a backup, downloads it, and restores it", async ({ page }) => {
   const list = page.getByRole("list", { name: "Backups" });
   await expect(list).toContainText(NIGHTLY);
   await list.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: shot("backups-list.png") });
+  await testInfo.attach("backups-list.png", { body: await page.screenshot(), contentType: "image/png" });
 
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: `Download ${NIGHTLY}` }).click()]);
   expect(download.suggestedFilename()).toBe(NIGHTLY);
@@ -34,7 +33,7 @@ test("lists a backup, downloads it, and restores it", async ({ page }) => {
   await page.getByRole("button", { name: `Restore ${NIGHTLY}` }).click();
   const dialog = page.getByRole("alertdialog", { name: "Restore this backup?" });
   await expect(dialog).toContainText("Your data is replaced by this backup, from 20 December 2026");
-  await page.screenshot({ path: shot("backups-restore-confirm.png") });
+  await testInfo.attach("backups-restore-confirm.png", { body: await page.screenshot(), contentType: "image/png" });
   await dialog.getByRole("button", { name: "Restore and replace" }).click();
 
   await expect(page.getByText(/^Restored\. Your previous data is backed up as dossier-backup-before-import-/)).toBeVisible({ timeout: 30_000 });
@@ -54,6 +53,6 @@ test("takes a file bigger than a request body through the Blob store, then previ
   await page.locator("input[type=file]").setInputFiles(bigFile);
   const dialog = page.getByRole("alertdialog", { name: "Replace everything with this export?" });
   await expect(dialog).toBeVisible({ timeout: 60_000 });
-  await page.screenshot({ path: shot("large-import-preview.png") });
+  await testInfo.attach("large-import-preview.png", { body: await page.screenshot(), contentType: "image/png" });
   await dialog.getByRole("button", { name: "Cancel" }).click();
 });
