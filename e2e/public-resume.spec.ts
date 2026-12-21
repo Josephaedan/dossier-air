@@ -79,7 +79,8 @@ test("turns the Public resume on, serves the Latest resume to a Visitor, re-rend
   const from = (origin: string) => visitor.get("/api/public/resume", { headers: { origin } });
   expect((await from("https://me.example")).status()).toBe(403);
   await page.getByLabel("Site address").fill("https://me.example");
-  await page.getByRole("button", { name: "Add" }).click();
+  // Exact: the Profile changed webhooks section on the same page has an "Add webhook" button (#28).
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("list", { name: "Allowed sites" })).toContainText("https://me.example");
   const allowed = await from("https://me.example");
   expect(allowed.status()).toBe(200);
