@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadSettings, saveSettings } from "@/lib/settings-data";
-import { parseExport } from "@/lib/data-import";
+import { importExport, parseExport } from "@/lib/data-import";
 import { EMPTY_QUERY } from "@/lib/job-search/search";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
@@ -85,6 +85,28 @@ describe("nightly backups (E10-7)", () => {
     expect(parsed.data.agentCandidateSearches).toHaveLength(2);
   });
 
+  it("round-trips a backup from Blob storage: the agent's searches and the 'Deleted search' label come back", async () => {
+    const search = await prisma().agentSearch.create({ data: { name: "Design", query: { ...EMPTY_QUERY, keywords: "Designer", country: "nl" }, enabled: false } });
+    const candidate = await prisma().agentCandidate.create({ data: { source: "JSEARCH", externalId: "backup", dedupeKey: "backup", title: "Designer" } });
+    await prisma().agentCandidateSearch.createMany({ data: [
+      { candidateId: candidate.id, searchId: search.id, searchName: "Original name" },
+      { candidateId: candidate.id, searchId: null, searchName: "Deleted search" },
+    ] });
+    expect(await runNightlyBackup(new Date(2026, 8, 28, 3))).toBe("written");
+    const [pathname] = backups();
+    const parsed = parseExport(new TextDecoder().decode((await testBlobStore.get(pathname))!));
+    if (!parsed.ok) throw new Error(parsed.error);
+
+    await prisma().agentCandidate.deleteMany();
+    await prisma().agentSearch.deleteMany();
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().agentSearch.findUnique({ where: { id: search.id } })).toMatchObject({ name: "Design", enabled: false });
+    expect(await prisma().agentCandidateSearch.findMany({ orderBy: { searchName: "asc" } })).toEqual([
+      expect.objectContaining({ candidateId: candidate.id, searchId: null, searchName: "Deleted search" }),
+      expect.objectContaining({ candidateId: candidate.id, searchId: search.id, searchName: "Original name" }),
+    ]);
+  });
+
   it("does the night's backup once, however often the endpoint is called", async () => {
     await saveSettings({ nightlyBackup: true, timeZone: "Europe/Amsterdam" });
     const called = async (iso: string) => {
@@ -125,6 +147,14 @@ describe("nightly backups (E10-7)", () => {
     testBlobStore.setUploadedAt(old, monthAgo);
     expect(await pruneBackups(new Date())).toBe(1);
     expect(await backups()).toEqual(["backups/dossier-backup-nightly-2026-09-28-030000.json"]);
+  });
+
+  it("leaves staged imports alone: the daily sweep removes them, whatever the backup does", async () => {
+    await testBlobStore.put("imports/stale.json", "{}", { contentType: "application/json" });
+    const night = new Date(2026, 8, 28, 3);
+    testBlobStore.setUploadedAt("imports/stale.json", new Date(night.getTime() - 2 * 24 * 60 * 60 * 1000));
+    await runNightlyBackup(night);
+    expect(testBlobStore.pathnames("imports/")).toEqual(["imports/stale.json"]);
   });
 
   it("keep a failure for the settings row, and clear it after a success", async () => {

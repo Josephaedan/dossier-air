@@ -7,7 +7,6 @@ import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
-import { STAGED_IMPORT_PREFIX } from "@/lib/import-staging";
 import { dailyDue } from "@/lib/schedule/night";
 
 // Nightly backups (E10-7, SET-10): while "Nightly backups" is on, one export
@@ -36,16 +35,8 @@ export async function pruneBackups(now: Date, days = env.DOSSIER_BACKUP_RETENTIO
   return old.length;
 }
 
-/** Removes imports staged for upload and never imported (A9), a day after they were staged. */
-export async function pruneStagedImports(now: Date): Promise<number> {
-  const store = blobStore();
-  const stale = (await store.list(STAGED_IMPORT_PREFIX)).filter((file) => now.getTime() - file.uploadedAt.getTime() > DAY_MS);
-  for (const file of stale) await store.del(file.pathname);
-  return stale.length;
-}
-
 /**
- * One night's run: a backup if they're on, then tidying up. A failure is
+ * One night's run: a backup if they're on, then the old ones are removed. A failure is
  * kept in Settings, so the row can show it, and cleared by the next success.
  */
 export async function runNightlyBackup(now = new Date()): Promise<"written" | "off"> {
@@ -53,7 +44,6 @@ export async function runNightlyBackup(now = new Date()): Promise<"written" | "o
   try {
     await writeBackup("nightly", now);
     await pruneBackups(now);
-    await pruneStagedImports(now);
     await saveSettings({ backupProblem: null, lastNightlyBackup: now.toISOString() });
     return "written";
   } catch (error) {

@@ -64,4 +64,26 @@ describe("sweepFinishedJobs", () => {
     await sweepFinishedJobs(now);
     expect(testBlobStore.pathnames("downloads/")).toEqual(["downloads/new.zip"]);
   });
+
+  it("removes imports staged more than a day ago, whether or not nightly backups are on (A9)", async () => {
+    for (const nightlyBackup of [true, false]) {
+      await saveSettings({ nightlyBackup });
+      await testBlobStore.put("imports/stale.json", "{}", { contentType: "application/json" });
+      await testBlobStore.put("imports/fresh.json", "{}", { contentType: "application/json" });
+      testBlobStore.setUploadedAt("imports/stale.json", hoursAgo(25));
+      testBlobStore.setUploadedAt("imports/fresh.json", hoursAgo(2));
+      await sweepFinishedJobs(now);
+      expect(testBlobStore.pathnames("imports/")).toEqual(["imports/fresh.json"]);
+      await testBlobStore.deleteAll("imports/");
+    }
+  });
+
+  it("removes stale imports even when writing a backup fails (they're not the backup's business)", async () => {
+    await saveSettings({ nightlyBackup: true });
+    await testBlobStore.put("imports/stale.json", "{}", { contentType: "application/json" });
+    testBlobStore.setUploadedAt("imports/stale.json", hoursAgo(25));
+    testBlobStore.failNextWrite(new Error("The Blob store is full."));
+    await sweepFinishedJobs(now);
+    expect(testBlobStore.pathnames("imports/")).toEqual([]);
+  });
 });

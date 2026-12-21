@@ -2,6 +2,7 @@ import "server-only";
 
 import { JobStatus } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
+import { pruneStagedImports } from "@/lib/staged-imports";
 import { loadSettings } from "@/lib/settings-data";
 
 import { removeOldZips } from "./zip-pdfs";
@@ -11,10 +12,12 @@ import { removeOldZips } from "./zip-pdfs";
 // still waiting to be used. What it holds (a posting, a resume's text,
 // drafts) is either in an application by then or was never used, so it's
 // deleted once it's older than "Keep task data for" in Settings → Data and backups.
-// The schedule endpoint runs the sweep (ADR-0003).
+// The schedule endpoint runs the sweep (ADR-0003), every day whether or not
+// nightly backups are on: it also removes imports staged for upload and never
+// used (A9) a day after they were staged.
 
 const HOUR_MS = 60 * 60 * 1000;
-/** Deletes finished jobs older than the retention, zips nobody downloaded and expired postings pasted for Claude (#221); returns how many jobs went. */
+/** Deletes finished jobs older than the retention, zips nobody downloaded, staged imports a day old and expired postings pasted for Claude (#221); returns how many jobs went. */
 export async function sweepFinishedJobs(now = new Date(), hours?: number): Promise<number> {
   const keep = hours ?? (await loadSettings()).jobRetentionHours;
   const cutoff = new Date(now.getTime() - keep * HOUR_MS);
@@ -25,6 +28,7 @@ export async function sweepFinishedJobs(now = new Date(), hours?: number): Promi
     },
   });
   await removeOldZips(now);
+  await pruneStagedImports(now);
   await prisma.claudePaste.deleteMany({ where: { expiresAt: { lte: now } } });
   return count;
 }
