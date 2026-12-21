@@ -9,7 +9,15 @@ describe("next.config's file tracing for serverless Chromium", () => {
   it("ships the Chromium build only with the functions that print PDFs", () => {
     const includes = nextConfig.outputFileTracingIncludes ?? {};
     const shippedWith = Object.keys(includes).filter((route) => includes[route].some((file) => file.includes("@sparticuz/chromium")));
-    expect(shippedWith.sort()).toEqual(["/api/content-source/sync", "/api/pdf", "/api/public/tailor", "/applications/**", "/settings"]);
+    expect(shippedWith.sort()).toEqual(["/api/content-source/sync", "/api/pdf", "/api/public/resume", "/api/public/tailor", "/applications/**", "/settings"]);
+  });
+
+  it("ships it with the Latest resume and its thumbnail, whose 503 queues a render in the same function", () => {
+    // queueLatestResume({ visitor: true }) runs the job in after(), so the render happens inside these functions.
+    const includes = nextConfig.outputFileTracingIncludes ?? {};
+    const reaches = (route: string) => Object.keys(includes).some((key) => route.includes(key) && includes[key].some((file) => file.includes("@sparticuz/chromium")));
+    expect(reaches("/api/public/resume")).toBe(true);
+    expect(reaches("/api/public/resume/preview")).toBe(true);
   });
 
   it("leaves it out of the held-PDF downloads, which only read the Blob store", () => {
