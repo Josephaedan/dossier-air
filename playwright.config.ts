@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { APP_PORT, appEnv, FAKE_AI_PORT, FAKE_BLOB_PORT, FAKE_GOOGLE_PORT, FAKE_JOBS_PORT, STORAGE_STATE } from "./e2e/support";
+import { e2eRecordingUse } from "./scripts/e2e-recording";
 
 // End-to-end tests (E11-2): a production build (`yarn build` first) with its
 // own database, a fake AI server and fake job sources, in headless Chromium.
@@ -21,6 +22,8 @@ export default defineConfig({
     // E2E_VIDEO=1 (pull request CI) records every spec, for the PR's visual evidence.
     video: process.env.E2E_VIDEO ? "on" : "retain-on-failure",
     viewport: { width: 1400, height: 900 },
+    // E2E_RECORD=1 (yarn test:e2e:record) paces the run and records every spec.
+    ...e2eRecordingUse(process.env),
   },
   projects: [
     { name: "setup", testMatch: /setup\.ts$/ },

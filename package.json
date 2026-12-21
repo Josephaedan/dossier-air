@@ -16,6 +16,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:record": "tsx scripts/e2e-record.ts",
     "hash-password": "tsx scripts/hash-password.ts",
     "backfill-old-export": "tsx --require ./scripts/server-only-stub.mjs scripts/backfill-old-export.ts",
     "generate": "prisma generate",

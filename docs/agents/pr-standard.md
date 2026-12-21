@@ -24,6 +24,21 @@ No production code without a failing test first. If something truly can't be tes
   3. A person can always drag the files into the GitHub editor.
 - Where it is cheap, capture them from the Playwright E2E test itself, so the recording shows the tested flow.
 
+### Making the recording for a PR
+
+CI's videos play too fast to follow: Playwright clicks each step as quickly as the page allows, so progress messages and toasts flash past. For a recording a reviewer can watch, make it locally from the spec that shows the change:
+
+```sh
+yarn build
+yarn test:e2e:record e2e/agent.spec.ts
+```
+
+`yarn test:e2e:record` runs the spec you name (any Playwright arguments work, such as `-g "finds, scores"` to pick one test) with `E2E_RECORD=1`: a 500 ms pause after each browser action (`launchOptions.slowMo`, in `playwright.config.ts` via `scripts/e2e-recording.ts`) and a video of every test. Without the variable, `yarn test:e2e` and CI run at full speed, as before.
+
+The videos are written to `test-results/<test name>/video.webm`. Watch one before you attach it: each step should stay on screen long enough to read, and the state changes the PR is about should be visible. Then attach it to the PR (see above), and say in the Visual evidence section which spec and test it shows.
+
+Paced runs are for watching only: don't use their timings as a pass or fail signal, and don't commit the videos.
+
 Changes with no UI (refactors, tooling, docs) write **"No user-facing change"** under the visual evidence heading, instead of leaving it out.
 
 ## 3. CI enforcement
