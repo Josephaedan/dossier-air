@@ -59,8 +59,41 @@ model Profile {
   agentSearches   AgentSearch[]
   startups        Startup[]
   postingScores   PostingScore[]
+  portfolioEntries PortfolioEntry[]
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
+}
+
+enum PortfolioEntryKind {
+  EXPERIENCE
+  PROJECT
+  EDUCATION
+  ACHIEVEMENT
+  TECHNOLOGY
+}
+
+/// Maps each Portfolio content file imported into the Public profile back to
+/// its repository path and keeps round-trip metadata Dossier Air doesn't edit
+/// itself (original free-text dates, technology subtitle/link, extra keys; #22).
+model PortfolioEntry {
+  id        String             @id @default(cuid())
+  profileId String
+  profile   Profile            @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  kind      PortfolioEntryKind
+  /// Repository-relative POSIX path, unique within the profile so re-syncing updates in place.
+  path      String
+  /// Id of the Experience, Project, Education, CustomItem or Skill row.
+  entryId   String
+  /// Original free-text dates, technology subtitle/link/slug, and extra frontmatter/JSON keys.
+  meta      Json               @default("{}")
+  /// Blob SHA from the last sync.
+  sha       String             @default("")
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@unique([profileId, path])
+  @@unique([profileId, kind, entryId])
+  @@index([profileId])
 }
 
 /// The basics every profile shares (name, contact details, address, photo…),

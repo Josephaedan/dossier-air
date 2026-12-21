@@ -120,6 +120,12 @@ describe("stored settings", () => {
       publicOrigins: [],
       visitorBudgetUsd: 5,
       latestResumeRenderedAt: null,
+      contentSource: "dossier",
+      contentSourceRepo: null,
+      contentSourceBranch: null,
+      contentSourcePath: null,
+      contentSourceTokenEnc: null,
+      contentSourceLastSyncedAt: null,
     });
   });
 

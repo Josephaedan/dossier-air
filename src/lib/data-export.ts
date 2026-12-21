@@ -33,7 +33,7 @@ export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8
 /** The setting that holds the encrypted API key, which only this server can read. */
 const API_KEY_SETTING = "apiKeyEnc";
 /** The settings that hold encrypted keys, which only this server can read: never exported as they are. */
-export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "jsearchKeyEnc", "adzunaKeyEnc", "portalKeysEnc", "scoringApiKeyEnc", ...SCORER_KEY_SETTINGS];
+export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "jsearchKeyEnc", "adzunaKeyEnc", "portalKeysEnc", "scoringApiKeyEnc", "contentSourceTokenEnc", ...SCORER_KEY_SETTINGS];
 /** The settings that belong to this install rather than its data (the Google client, the browser's time zone and the like): never exported, and kept by an import. */
 export const INSTALL_SETTINGS: readonly string[] = [
   // Whether this install's setup guide was opened, and where it was left (E21).
@@ -68,6 +68,13 @@ export const INSTALL_SETTINGS: readonly string[] = [
   "publicOrigins",
   "visitorBudgetUsd",
   "latestResumeRenderedAt",
+  // An import must never connect a Git repository or overwrite its scoped token (#22).
+  "contentSource",
+  "contentSourceRepo",
+  "contentSourceBranch",
+  "contentSourcePath",
+  "contentSourceTokenEnc",
+  "contentSourceLastSyncedAt",
 ];
 
 const date = z.iso.datetime().transform((value) => new Date(value));
