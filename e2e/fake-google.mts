@@ -14,6 +14,14 @@ const CLIENT_ID = "e2e-google-client.apps.googleusercontent.com";
 const CLIENT_SECRET = "e2e-google-secret";
 const ACCESS_TOKEN = "e2e-access-token";
 const ACCOUNT = "jane.doe@gmail.example";
+const DRIVE = "https://www.googleapis.com/auth/drive.readonly";
+/** The Google Docs the fake Drive holds (D1): a resume the Owner can read, and one they can't. */
+const DOCS: Record<string, { text: string; private?: boolean }> = {
+  "e2e-resume-doc-1": {
+    text: "John Doe\nDesign Lead in Utrecht · robin@example.com\n\nExperience\n\nDesign Lead, Acme Payments, Utrecht, March 2021 – present\nPayouts for online marketplaces, 60 people\nLed the redesign of the payout flow\n\nSkills: Figma\nLanguages: Dutch (native)",
+  },
+  "e2e-private-doc-1": { text: "", private: true },
+};
 
 type Mail = { id: string; threadId: string; labels: string[]; headers: Record<string, string>; text: string; date: number; historyId: number };
 
@@ -147,6 +155,17 @@ createServer(async (request, response) => {
   }
 
   if (request.headers.authorization !== `Bearer ${ACCESS_TOKEN}`) return send(response, 401, { error: { message: "Invalid credentials" } });
+
+  // Drive (D1): a Google Doc's text, once the Drive permission was given.
+  const exported = /^\/www\/drive\/v3\/files\/([^/]+)\/export$/.exec(path);
+  if (exported) {
+    if (!granted.split(" ").includes(DRIVE)) return send(response, 403, { error: { code: 403, message: "Insufficient Permission", errors: [{ reason: "insufficientPermissions" }] } });
+    const doc = DOCS[decodeURIComponent(exported[1])];
+    if (!doc) return send(response, 404, { error: { code: 404, message: "File not found" } });
+    if (doc.private) return send(response, 403, { error: { code: 403, message: "The user does not have sufficient permissions for this file.", errors: [{ reason: "insufficientFilePermissions" }] } });
+    response.writeHead(200, { "content-type": "text/plain" });
+    return response.end(doc.text);
+  }
 
   // Gmail.
   const gmail = "/gmail/gmail/v1/users/me";

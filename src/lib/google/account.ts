@@ -116,7 +116,7 @@ async function accessToken(group: ScopeGroup, signal?: AbortSignal): Promise<str
   const account = await loadGoogleAccount();
   if (!account) throw new GoogleError("not-connected", "Connect your Google account in Settings → Google first.");
   if (!hasScopes(account.scopes, group)) {
-    throw new GoogleError("scope", "Dossier Air doesn't have that permission yet. Allow it in Settings → Google.");
+    throw new GoogleError("missing-scope", "Dossier Air doesn't have that permission yet. Allow it in Settings → Google.");
   }
   if (account.refreshTokenEnc === REFUSED) throw new GoogleError("revoked", SIGN_IN_AGAIN);
   const cached = tokens.get(ACCOUNT_ID);
@@ -175,7 +175,8 @@ const pause = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * Calls a Google API with the account's token and returns its JSON. Errors
+ * Calls a Google API with the account's token and returns its JSON (or its
+ * text, with `as: "text"`). Errors
  * become GoogleErrors; tokens never reach a message or the log. With `retry`,
  * for the inbox check, which nobody waits for: when Google asks for a pause
  * or has a problem of its own, it's asked again a few times, after a while.
@@ -184,7 +185,7 @@ const pause = (ms: number, signal?: AbortSignal) =>
 export async function googleFetch<T = unknown>(
   group: ScopeGroup,
   url: string | URL,
-  options: { method?: string; body?: unknown; signal?: AbortSignal; retry?: boolean } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal; retry?: boolean; as?: "text" } = {},
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -199,7 +200,7 @@ export async function googleFetch<T = unknown>(
 async function googleFetchOnce<T>(
   group: ScopeGroup,
   url: string | URL,
-  { method = "GET", body, signal }: { method?: string; body?: unknown; signal?: AbortSignal },
+  { method = "GET", body, signal, as }: { method?: string; body?: unknown; signal?: AbortSignal; as?: "text" },
 ): Promise<T> {
   const token = await accessToken(group, signal);
   const timeout = AbortSignal.timeout(30_000);
@@ -233,6 +234,7 @@ async function googleFetchOnce<T>(
   if (!response.ok) throw new GoogleError("unavailable", "Google had a problem with that. Try again in a moment.", `${path}: HTTP ${response.status}`, response.status);
   if (response.status === 204) return undefined as T;
   const length = Number(response.headers.get("content-length") ?? 0);
-  if (length > MAX_BYTES) throw new GoogleError("unavailable", "Google's answer was too big.", `${path}: ${length} bytes`);
+  if (length > MAX_BYTES) throw new GoogleError("too-big", "Google's answer was too big.", `${path}: ${length} bytes`);
+  if (as === "text") return (await response.text()) as T;
   return (await response.json()) as T;
 }

@@ -51,6 +51,13 @@ describe("the consent page", () => {
     expect(hasScopes(granted, "read")).toBe(false);
   });
 
+  it("asks for reading Google Docs apart from Gmail and Calendar (D1)", () => {
+    const gmailAndCalendar = `openid ${SCOPES.send.join(" ")} ${SCOPES.read.join(" ")} ${SCOPES.calendar.join(" ")}`;
+    expect(hasScopes(gmailAndCalendar, "docs")).toBe(false);
+    expect(hasScopes(`${gmailAndCalendar} ${SCOPES.docs.join(" ")}`, "docs")).toBe(true);
+    expect(SCOPES.docs).toEqual(["https://www.googleapis.com/auth/drive.readonly"]);
+  });
+
   it("reads the address from the ID token", () => {
     const token = `h.${Buffer.from(JSON.stringify({ email: "jane@gmail.com" })).toString("base64url")}.s`;
     expect(emailFromIdToken(token)).toBe("jane@gmail.com");

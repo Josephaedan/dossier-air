@@ -9,6 +9,7 @@ import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
 import type { AiProvider } from "@/generated/prisma/enums";
 import { useJob } from "@/hooks/use-job";
 import { providerOption } from "@/lib/ai/provider-options";
@@ -28,7 +29,7 @@ import { LevelsPicker, type LevelChoice } from "../levels-field";
 
 
 /**
- * Import a profile from a resume file (E4-10): choose a PDF, Word or Markdown file, wait
+ * Import a profile from a resume file (E4-10) or a Google Doc (D1): choose a PDF, Word or Markdown file, or paste a Google Docs link, wait
  * while the AI sorts its text, then look at everything it found and merge it
  * into the profile or replace the profile with it. Nothing goes into the
  * profile before; the reading is deleted once it's used or set aside.
@@ -38,6 +39,7 @@ export function ProfileImport({
   profileName,
   needsLevels = false,
   aiReady,
+  googleConnected = false,
   provider,
   initialJobId,
   keptFor,
@@ -53,6 +55,8 @@ export function ProfileImport({
   initialJobId: string | null;
   /** How long an unused reading is kept (Settings → Data and backups), e.g. "24 hours". */
   keptFor: string;
+  /** Whether Google is connected, so a Google Doc can be read (D1). */
+  googleConnected?: boolean;
   /** Inside the setup guide (E21-6): no page header, and on to the guide's last step once it's in. */
   inGuide?: boolean;
 }) {
@@ -60,6 +64,9 @@ export function ProfileImport({
   const [jobId, setJobId] = useState(initialJobId);
   const [revision, setRevision] = useState(0);
   const [file, setFile] = useState<File | null>(null);
+  const [link, setLink] = useState("");
+  // A reading that needs the Owner to allow reading Google Docs first (D1): what to say, and where to allow it.
+  const [docsAsk, setDocsAsk] = useState<{ message: string; href: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [applying, setApplying] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
@@ -97,9 +104,10 @@ export function ProfileImport({
     area.current?.querySelector<HTMLElement>("h2[tabindex], input[type=file]")?.focus();
   }, [phase]);
 
+  // The page this import is on: where Google sends the Owner back to, and where a reading is followed from.
+  const here = inGuide ? "/welcome?step=profile" : `/profile/import?profile=${profileId}`;
   const follow = (id: string | null) => {
     setJobId(id);
-    const here = inGuide ? "/welcome?step=profile" : `/profile/import?profile=${profileId}`;
     router.replace(id ? `${here}&job=${id}` : here);
   };
 
@@ -110,16 +118,27 @@ export function ProfileImport({
   };
 
   async function read() {
-    if (!file) return toast("Choose your resume file first.");
+    const pasted = link.trim();
+    if (!file && !pasted) return toast("Choose your resume file first.");
+    // One source only: a file and a link together would leave one of them silently unread.
+    if (file && pasted) return toast("Choose either your resume file or a Google Docs link, not both.");
     setUploading(true);
+    setDocsAsk(null);
     try {
-      const response = await fetch("/api/profile/import", {
-        method: "POST",
-        body: file,
-        headers: { "content-type": file.type || "application/octet-stream" },
-      });
-      const body = (await response.json().catch(() => null)) as { jobId?: string; error?: string } | null;
-      if (!response.ok || !body?.jobId) return toast(body?.error ?? messages.unexpected);
+      // A pasted link is read through Google; otherwise the file is sent as it is.
+      const response = pasted
+        ? await fetch("/api/profile/import/google-doc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ link: pasted }) })
+        : await fetch("/api/profile/import", {
+            method: "POST",
+            body: file,
+            headers: { "content-type": file!.type || "application/octet-stream" },
+          });
+      const body = (await response.json().catch(() => null)) as { jobId?: string; error?: string; allow?: string } | null;
+      if (!response.ok || !body?.jobId) {
+        // The permission comes back to the page this import is on (D1).
+        if (body?.allow) return setDocsAsk({ message: body.error ?? messages.unexpected, href: `/api/google/connect?scopes=${body.allow}&return=${encodeURIComponent(here)}` });
+        return toast(body?.error ?? messages.unexpected);
+      }
       follow(body.jobId);
     } catch {
       toast(messages.offline);
@@ -181,7 +200,29 @@ export function ProfileImport({
                 className="text-sm file:mr-3 file:rounded-control file:border file:border-line-control file:bg-input file:px-3 file:py-2 file:text-sm file:text-ink hover:file:border-line-strong"
               />
             </div>
-            <Button aria-disabled={!aiReady || !file || uploading || undefined} onClick={() => void (aiReady && !uploading ? read() : undefined)}>
+            <div className="flex w-full flex-col gap-2">
+              <Input
+                label="Or a Google Docs link"
+                type="url"
+                placeholder="https://docs.google.com/document/d/…"
+                value={link}
+                onChange={(event) => setLink(event.target.value)}
+                hint={
+                  googleConnected
+                    ? "The Doc is read through your Google account. Nothing else is fetched."
+                    : "Google isn't connected. To use a Doc, download it as a PDF (File → Download → PDF) and upload that above instead."
+                }
+              />
+              {docsAsk && (
+                <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
+                  {docsAsk.message}{" "}
+                  <a href={docsAsk.href} className="font-medium text-warning underline underline-offset-2">
+                    Allow reading Google Docs
+                  </a>
+                </p>
+              )}
+            </div>
+            <Button aria-disabled={!aiReady || (!file && !link.trim()) || uploading || undefined} onClick={() => void (aiReady && !uploading ? read() : undefined)}>
               {uploading ? "Sending…" : "Read my resume →"}
             </Button>
           </Card>
