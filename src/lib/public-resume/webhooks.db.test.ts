@@ -35,7 +35,7 @@ vi.mock("@/lib/env", () => ({
   },
 }));
 vi.mock("@/lib/pdf/render", () => ({
-  renderPdf: vi.fn(async () => new TextEncoder().encode("%PDF mock")),
+  renderPdfWithPreview: vi.fn(async () => ({ pdf: new TextEncoder().encode("%PDF mock"), preview: new TextEncoder().encode("PNG mock") })),
 }));
 
 type CapturedCall = { url: string; headers: Headers; body: string };
