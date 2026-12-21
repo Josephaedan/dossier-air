@@ -1474,6 +1474,28 @@ model AiUsage {
   @@index([createdAt])
 }
 
+/// One answered AI request made for a Visitor (tailoring, extracting, scoring),
+/// kept apart from the Owner's AiUsage so the monthly Visitor budget never
+/// blocks the Owner's own job search (#18, ADR-0009).
+model VisitorUsage {
+  id           String   @id @default(cuid())
+  /// UTC calendar month, e.g. "2026-12".
+  month        String
+  /// What asked, e.g. "extract-posting" (USAGE_TASKS in src/lib/usage.ts).
+  task         String
+  /// The provider then in use, e.g. "ANTHROPIC", or "JEV".
+  provider     String
+  model        String
+  /// Null when the server didn't say.
+  inputTokens  Int?
+  outputTokens Int?
+  /// Estimated cost in microdollars (1 USD = 1,000,000 microdollars).
+  costMicroUsd Int
+  createdAt    DateTime @default(now())
+
+  @@index([month])
+}
+
 /// Where notifications go (E26-2): an email address over SMTP, a webhook or an ntfy topic.
 enum NotificationChannelType {
   EMAIL

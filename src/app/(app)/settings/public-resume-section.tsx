@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { copyText } from "@/lib/copy-text";
 import { VISITOR_POSTING_NOTICE } from "@/lib/leads";
+import { formatUsd } from "@/lib/public-resume/budget";
 import { PUBLIC_FIELDS, type PublicFields } from "@/lib/public-resume/fields";
 
 import { addPublicOrigin, removePublicOrigin, renderLatestResumeNow, savePublicResume } from "./public-resume-actions";
@@ -29,9 +30,45 @@ export type PublicResumeView = {
   themes: { id: string; name: string }[];
   origins: string[];
   budgetUsd: number;
+  /** This UTC month's Visitor spend against the budget. */
+  spend: { spentUsd: number; resetsAt: string };
   /** When the Latest resume was last rendered, as an ISO time; null while there isn't one. */
   renderedAt: string | null;
 };
+
+const formatResetDate = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(iso));
+
+function VisitorBudgetMeter({ budgetUsd, spend }: { budgetUsd: number; spend: { spentUsd: number; resetsAt: string } }) {
+  const resetLabel = formatResetDate(spend.resetsAt);
+  const paused = spend.spentUsd >= budgetUsd;
+  const percent = budgetUsd > 0 ? Math.min(100, Math.round((spend.spentUsd / budgetUsd) * 100)) : 100;
+  return (
+    <div className="flex max-w-md flex-col gap-2">
+      <p className="text-meta text-muted">
+        {formatUsd(spend.spentUsd)} of {formatUsd(budgetUsd)} spent this month · resets {resetLabel}
+      </p>
+      <div
+        role="progressbar"
+        aria-label="Monthly Visitor budget used"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="h-1.5 w-full overflow-hidden rounded-full bg-track"
+      >
+        <div
+          className={`h-full rounded-full transition-[width] ${paused ? "bg-warning" : "bg-primary"}`}
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+      {paused && (
+        <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
+          Paused until {resetLabel}. Visitors can still download the Latest resume until the budget resets or you raise it.
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * Settings → Public resume (#15, ADR-0009): lets Visitors get the Latest
@@ -56,7 +93,8 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
       if (change.budgetUsd !== undefined) setBudget(String(before.budgetUsd));
       return;
     }
-    setView((current) => ({ ...current, renderedAt: result.data.renderedAt }));
+    setView((current) => ({ ...current, renderedAt: result.data.renderedAt, budgetUsd: result.data.budgetUsd, spend: result.data.spend }));
+    if (change.budgetUsd !== undefined) setBudget(String(result.data.budgetUsd));
   };
 
   const saveBudget = () => {
@@ -79,7 +117,7 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
 
   const renderAgain = async () => {
     const result = toastResult(await track(renderLatestResumeNow({})));
-    if (result.ok) setView({ ...view, renderedAt: result.data.renderedAt });
+    if (result.ok) setView({ ...view, renderedAt: result.data.renderedAt, budgetUsd: result.data.budgetUsd, spend: result.data.spend });
   };
 
   const copy = async () => toast((await copyText(address)) ? "Address copied." : "Couldn't copy it. Select the address and copy it instead.");
@@ -211,6 +249,7 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
               onChange={(event) => setBudget(event.target.value)}
               onBlur={saveBudget}
             />
+            <VisitorBudgetMeter budgetUsd={view.budgetUsd} spend={view.spend} />
           </Card>
 
           <Card className="flex flex-col gap-3">

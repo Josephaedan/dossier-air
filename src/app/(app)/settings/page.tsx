@@ -50,6 +50,7 @@ import { CONTENT_SOURCE_TOKEN, secretState } from "@/lib/secrets";
 import { settingsSectionFromParam } from "./sections";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
+import { loadVisitorBudgetStatus } from "@/lib/public-resume/budget-data";
 import { publicProfileId } from "@/lib/public-resume/profile";
 import { listPortfolioWebhooks } from "@/lib/public-resume/webhooks";
 import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
@@ -150,6 +151,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               themes: (await loadThemes()).map(({ id, name }) => ({ id, name })),
               origins: settings.publicOrigins,
               budgetUsd: settings.visitorBudgetUsd,
+              spend: await visitorSpend(settings.visitorBudgetUsd),
               renderedAt: settings.latestResumeRenderedAt,
             }}
             address={`${env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())}/api/public/resume`}
@@ -266,4 +268,10 @@ async function aboutFacts(): Promise<AboutFacts> {
 async function jobSearchViewWithUpdates() {
   const config = await loadJobSearchConfig();
   return jobSearchView(config, await portalUpdates(config));
+}
+
+/** This UTC month's Visitor spend and reset time for Settings → Public resume (#18). */
+async function visitorSpend(budgetUsd: number) {
+  const { spentUsd, resetsAt } = await loadVisitorBudgetStatus(budgetUsd);
+  return { spentUsd, resetsAt };
 }

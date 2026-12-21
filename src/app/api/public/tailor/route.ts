@@ -7,6 +7,7 @@ import { messages } from "@/lib/messages";
 import { prisma } from "@/lib/prisma";
 import { publicApi } from "@/lib/public-resume/api";
 import { verifyVisitorBot } from "@/lib/public-resume/bot-check";
+import { loadVisitorBudgetStatus } from "@/lib/public-resume/budget-data";
 import {
   extractPostingFromFile,
   normalizedMime,
@@ -20,19 +21,21 @@ import {
   tailorPublicResume,
   tailorRequestSchema,
 } from "@/lib/public-resume/tailor";
+import { loadSettings } from "@/lib/settings-data";
 
-// Public Tailored resume endpoint (#16, #17, #19, ADR-0009, ADR-0010): accepts
-// pasted posting text (JSON or multipart `posting`) or an uploaded PDF, Word
-// (.docx), or text file (multipart `file`). Checks Vercel BotID, posting size,
-// and hashed per-address rate limits before streaming progress events
-// (reading, matching, writing, rendering) as SSE, ending with Match notes
-// (requirements met and gaps) and a link to the PDF. Never writes a cover
-// letter and never fetches posting URLs.
+// Public Tailored resume endpoint (#16, #17, #18, #19, ADR-0009, ADR-0010):
+// accepts pasted posting text (JSON or multipart `posting`) or an uploaded PDF,
+// Word (.docx), or text file (multipart `file`). Checks Vercel BotID, posting
+// size, the monthly Visitor budget, and hashed per-address rate limits before
+// streaming progress events (reading, matching, writing, rendering) as SSE,
+// ending with Match notes (requirements met and gaps) and a link to the PDF.
+// Never writes a cover letter and never fetches posting URLs.
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 const INVALID_JSON_MESSAGE = 'Send the job posting as JSON: { "posting": "..." }.';
 const MISSING_POSTING_MESSAGE = "Upload a PDF, Word (.docx), or plain text file, or paste a job posting.";
+const PAUSED_MESSAGE = "Tailoring is paused while this month's Visitor budget resets. You can still download the Latest resume.";
 
 type PostingInput = { ok: true; posting: string } | { ok: false; response: Response };
 
@@ -130,7 +133,26 @@ const handle = publicApi(
         : await readJsonPosting(request);
     if (!input.ok) return input.response;
 
-    // 3. Per-address hashed rate limit (3/hour, 10/day) before any AI call.
+    // 3. Monthly Visitor budget: a paused install answers before counting the
+    // Visitor's rate limit.
+    const now = new Date();
+    const origin = publicOrigin(request);
+    const settings = await loadSettings();
+    const budget = await loadVisitorBudgetStatus(settings.visitorBudgetUsd, now);
+    if (budget.paused) {
+      return Response.json(
+        {
+          paused: true,
+          kind: "paused",
+          error: PAUSED_MESSAGE,
+          latestResumeUrl: `${origin}/api/public/resume`,
+          resetsAt: budget.resetsAt,
+        },
+        { status: 503, headers: { "cache-control": "no-store" } },
+      );
+    }
+
+    // 4. Per-address hashed rate limit (3/hour, 10/day) before any AI call.
     const limit = await consumeTailorRateLimit(prisma, clientIp(request.headers));
     if (!limit.allowed) {
       return Response.json(
@@ -149,9 +171,8 @@ const handle = publicApi(
       );
     }
 
-    // 4. SSE tailoring stream.
+    // 5. SSE tailoring stream.
     const { posting } = input;
-    const origin = publicOrigin(request);
     const encoder = new TextEncoder();
 
     const stream = new ReadableStream<Uint8Array>({
@@ -170,6 +191,7 @@ const handle = publicApi(
             posting,
             origin,
             signal: request.signal,
+            now,
             onProgress: (progress) => send("progress", progress),
           });
           send("result", result);

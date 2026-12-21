@@ -7,6 +7,7 @@ import { isAiConfigured, loadAiConfigFor } from "@/lib/ai/config";
 import { loadSettings } from "@/lib/settings-data";
 import { loadTaskOptions } from "@/lib/ai/task-options";
 import { scorePosting } from "@/lib/ai/tasks";
+import type { UsageSink } from "@/lib/usage";
 import { recordUsage } from "@/lib/usage-data";
 
 import { scorerKey, type ScoringConfig } from "./config";
@@ -29,7 +30,7 @@ export type ScoringModel = {
   /** Why it can't score right now, in words, or null. */
   problem: (config: ScoringConfig) => Promise<string | null>;
   /** Set up once for any number of postings; fails as an AiError when it isn't set up. */
-  load: (config: ScoringConfig) => Promise<AnswerPosting>;
+  load: (config: ScoringConfig, onUsage?: UsageSink) => Promise<AnswerPosting>;
   /** One short question, for Test connection; fails as an AiError. */
   test: (config: ScoringConfig, timeoutMs: number) => Promise<{ model: string }>;
 };
@@ -40,10 +41,10 @@ const AI_PROVIDER_MISSING = "Choose an AI provider in Settings → AI provider f
 const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 const OPENROUTER_TIMEOUT_MS = 120_000;
 
-/** A provider for scoring with an OpenRouter model, its tokens counted on its own Usage row (E25-4). */
-function openRouterScorer(key: string, model: string, timeoutMs = OPENROUTER_TIMEOUT_MS) {
+/** A provider for scoring with an OpenRouter model, its tokens counted via `onUsage` on its own Usage row (E25-4). */
+function openRouterScorer(key: string, model: string, timeoutMs = OPENROUTER_TIMEOUT_MS, onUsage: UsageSink = recordUsage) {
   return new OpenAICompatibleProvider("OPENAI", OPENROUTER_URL, key, model, timeoutMs, (entry) =>
-    recordUsage({ ...entry, task: entry.task === "score-posting" ? "score-posting-openrouter" : entry.task, provider: "OPENROUTER" }),
+    onUsage({ ...entry, task: entry.task === "score-posting" ? "score-posting-openrouter" : entry.task, provider: "OPENROUTER" }),
   );
 }
 
@@ -65,11 +66,14 @@ export const SCORING_MODELS: Record<Scorer, ScoringModel> = {
       const needsKey = config.provider === AiProvider.ANTHROPIC || config.provider === AiProvider.MISTRAL;
       return needsKey && !config.apiKey ? "Enter the scoring provider's API key in Settings → AI provider first." : null;
     },
-    async load() {
+    async load(_config, onUsage: UsageSink = recordUsage) {
       // With a provider of its own (E37-6), scoring needs no main one; without, it's the main provider, as everything else uses it.
       const own = Boolean((await loadSettings()).scoringProvider);
       if (!own && !(await isAiConfigured())) throw AiError.config(AI_PROVIDER_MISSING);
-      const [provider, options] = await Promise.all([own ? loadAiConfigFor("scoring").then(createProvider) : getAiProvider(), loadTaskOptions()]);
+      const [provider, options] = await Promise.all([
+        own ? loadAiConfigFor("scoring").then((config) => createProvider(config, onUsage)) : getAiProvider(onUsage),
+        loadTaskOptions(),
+      ]);
       return async (posting, profile, signal) => {
         const { data, promptVersion } = await scorePosting(provider, { posting, lines: postingLines(posting.description), profile }, { ...options, signal });
         return { answers: data, scoredWith: promptVersion };
@@ -83,9 +87,9 @@ export const SCORING_MODELS: Record<Scorer, ScoringModel> = {
   },
   JEV: {
     problem: async (config) => scorerKey(config, "JEV").problem,
-    async load(config) {
+    async load(config, onUsage: UsageSink = recordUsage) {
       const key = requireKey(config, "JEV");
-      return (posting, profile, signal) => scoreWithJev(posting, profile, { key, signal, onUsage: recordUsage });
+      return (posting, profile, signal) => scoreWithJev(posting, profile, { key, signal, onUsage });
     },
     async test(config, timeoutMs) {
       const { model } = await askJev(
@@ -97,9 +101,9 @@ export const SCORING_MODELS: Record<Scorer, ScoringModel> = {
   },
   DECISIONS: {
     problem: async (config) => scorerKey(config, "DECISIONS").problem,
-    async load(config) {
+    async load(config, onUsage: UsageSink = recordUsage) {
       const key = requireKey(config, "DECISIONS");
-      return (posting, profile, signal) => scoreWithDecisions(posting, profile, { key, signal, onUsage: recordUsage });
+      return (posting, profile, signal) => scoreWithDecisions(posting, profile, { key, signal, onUsage });
     },
     async test(config, timeoutMs) {
       const { model } = await askDecisions(
@@ -111,8 +115,8 @@ export const SCORING_MODELS: Record<Scorer, ScoringModel> = {
   },
   OPENROUTER: {
     problem: async (config) => scorerKey(config, "OPENROUTER").problem,
-    async load(config) {
-      const provider = openRouterScorer(requireKey(config, "OPENROUTER"), config.openrouterModel);
+    async load(config, onUsage: UsageSink = recordUsage) {
+      const provider = openRouterScorer(requireKey(config, "OPENROUTER"), config.openrouterModel, OPENROUTER_TIMEOUT_MS, onUsage);
       const options = await loadTaskOptions();
       return async (posting, profile, signal) => {
         const { data, promptVersion } = await scorePosting(provider, { posting, lines: postingLines(posting.description), profile }, { ...options, signal });
