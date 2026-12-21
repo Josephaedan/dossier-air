@@ -37,6 +37,8 @@ yarn test:e2e:record e2e/agent.spec.ts
 
 The videos are written to `test-results/<test name>/video.webm`. Watch one before you attach it: each step should stay on screen long enough to read, and the state changes the PR is about should be visible. Then attach it to the PR (see above), and say in the Visual evidence section which spec and test it shows.
 
+If the local run can't finish (on a machine without the local database, for example), run the **E2E recording** workflow instead, on your branch: `gh workflow run e2e-record.yml -R Josephaedan/dossier-air --ref <branch> -f spec=e2e/agent.spec.ts`. Download the `e2e-recording` artifact with `gh run download <run-id> -R Josephaedan/dossier-air -n e2e-recording`; its videos are under `test-results/`.
+
 Paced runs are for watching only: don't use their timings as a pass or fail signal, and don't commit the videos.
 
 Changes with no UI (refactors, tooling, docs) write **"No user-facing change"** under the visual evidence heading, instead of leaving it out.
