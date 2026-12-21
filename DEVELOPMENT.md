@@ -172,6 +172,14 @@ export const GET = route<RouteContext<"/api/pdf/[id]">>(async (request, { params
 
 Both get the session from `getSession()` in `src/lib/auth/session.ts` (see [Sign-in](#sign-in)).
 
+### PDFs
+
+`renderPdf(path)` (`src/lib/pdf/render.ts`) prints one of the app's own print pages with Chromium, using a print token (`print-token.ts`). Locally and in Docker it launches the browser Playwright installed. On Vercel it launches `@sparticuz/chromium` instead (`browser-launch.ts`, where `onVercel()` is the one check), and prints from `DOSSIER_PUBLIC_URL`, or else `VERCEL_URL`, which Deployment Protection blocks, so set `DOSSIER_PUBLIC_URL` there. With neither set, rendering fails with a message saying so.
+
+Chromium's binaries reach a function only through `outputFileTracingIncludes` in `next.config.ts`, and only the functions that print: `/api/pdf`, the application page (which e-mails PDFs) and Settings (Download all PDFs). `/api/pdf/[id]` is excluded. Add a route to those keys when it starts rendering.
+
+`POST /api/pdf` renders a document and holds the PDF for five minutes in the private Blob store, under `held-pdfs/`, answering with the link to fetch it from (`/api/pdf/[id]`). Nothing is kept in memory, since the fetch can reach another instance. Expired PDFs are removed the next time one is held (`downloads.ts`).
+
 ## Sign-in
 
 Dossier Air has one user and no accounts: you sign in with the password that `DOSSIER_PASSWORD` is a hash of. The session is an encrypted token (JWE, keyed from `DOSSIER_SECRET`) in an HttpOnly, SameSite=Lax cookie, so nothing is stored on the server. It lasts until the browser closes, but at most 24 hours; with "Keep me signed in", 30 days.
