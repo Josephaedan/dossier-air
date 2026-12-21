@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 
 import { buildPlan } from "./deploy/build-plan";
+import { stepFailureMessage } from "./deploy/step-failure";
 
 function main(): void {
   let plan;
@@ -20,7 +21,7 @@ function main(): void {
     console.log(`\n== ${step.label}`);
     const result = spawnSync("yarn", step.command, { stdio: "inherit", shell: true, env: process.env });
     if (result.status !== 0) {
-      console.error(`${step.label} failed${result.status === null ? "" : ` with exit code ${result.status}`}.`);
+      console.error(stepFailureMessage(step.label, result));
       process.exitCode = result.status ?? 1;
       return;
     }
