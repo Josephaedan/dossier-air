@@ -7,6 +7,10 @@ name: E2E recording
 # Not run on pull requests or pushes, so the normal CI runs don't change.
 
 on:
+  # TEMPORARY (remove before merge): workflow_dispatch only runs from the default branch, so
+  # this branch's push runs the default spec for the PR's recording.
+  push:
+    branches: [e2e-paced-recordings-47]
   workflow_dispatch:
     inputs:
       spec:
@@ -19,7 +23,7 @@ permissions:
 
 jobs:
   record:
-    name: Paced recording of ${{ inputs.spec }}
+    name: Paced recording
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -62,10 +66,10 @@ jobs:
       - run: yarn generate
       - run: yarn playwright install --with-deps --only-shell chromium
       - run: yarn build
-      - name: Record ${{ inputs.spec }}
+      - name: Record the spec
         run: yarn test:e2e:record "$SPEC"
         env:
-          SPEC: ${{ inputs.spec }}
+          SPEC: ${{ inputs.spec || 'e2e/agent.spec.ts' }}
 
       - name: Keep the videos
         if: always()
