@@ -42,7 +42,24 @@ export type JobDefinition<I, R> = {
    * provider: a search across portals (E22-4) shouldn't wait for a letter.
    */
   beside?: boolean;
+  /**
+   * Where a job that can't run in just any function is run instead (#62: the
+   * render needs Chromium, which only some Vercel functions ship). Called
+   * wherever the job is started, resumed or retried, instead of running it
+   * there: it returns true once the job has been handed on (whoever got it
+   * runs it with `scheduleJobHere`), false to run it here after all. A job it can't
+   * hand on is failed with the error's message if that's a `JobHandOffError`.
+   */
+  handOff?: (id: string) => Promise<boolean>;
 };
+
+/** A job that couldn't be handed on; its message is stored on the job, so it must be safe to show. */
+export class JobHandOffError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "JobHandOffError";
+  }
+}
 
 /** What a page learns about a job. */
 export type JobView<R = unknown> = {
@@ -57,6 +74,7 @@ export type JobView<R = unknown> = {
 const JOB_MESSAGES = {
   failed: "Something went wrong while working on this. Try again.",
   stalled: "Stopped without finishing. Try again.",
+  neverStarted: "Never started: the function that queued it stopped first. Try again.",
   cancelled: "Cancelled.",
 } as const;
 
@@ -97,7 +115,7 @@ const VIEW_FIELDS = { id: true, type: true, status: true, step: true, error: tru
  * Marks the running jobs matching `where` that have made no progress past the limit as failed, so
  * their page offers Retry. A job whose function was killed never writes its own end.
  */
-async function failStalledJobs(where: Prisma.JobWhereInput, db: Pick<typeof prisma, "job"> = prisma): Promise<void> {
+export async function failStalledJobs(where: Prisma.JobWhereInput, db: Pick<typeof prisma, "job"> = prisma): Promise<void> {
   await db.job.updateMany({
     where: { ...where, status: JobStatus.RUNNING, updatedAt: { lt: new Date(Date.now() - STALLED_AFTER_MS) } },
     data: { status: JobStatus.FAILED, error: JOB_MESSAGES.stalled, finishedAt: new Date() },
@@ -148,9 +166,21 @@ export async function startJob<I, R>(
   return job.id;
 }
 
-/** Runs the job after the response that started it, here; its row says whether it's still wanted. */
+/** Runs the job after the response that started it, here; its row says whether it's still wanted. On Vercel a job with a `handOff` is handed on instead. */
 export function scheduleJob(id: string): void {
-  const work = () => runJob(id).catch((error: unknown) => logServerError(`job ${id}`, error));
+  afterResponse(id, {});
+}
+
+/**
+ * Runs a job that was handed on (`handOff`), here, after the response that accepted it. It only
+ * runs if the row is still queued, so a repeated call does nothing.
+ */
+export function scheduleJobHere(id: string): void {
+  afterResponse(id, { here: true });
+}
+
+function afterResponse(id: string, options: { here?: boolean }): void {
+  const work = () => runJob(id, options).catch((error: unknown) => logServerError(`job ${id}`, error));
   try {
     after(work);
   } catch {
@@ -227,10 +257,42 @@ async function claim(id: string, type: string): Promise<boolean> {
   });
 }
 
+/**
+ * Ends a job that is still queued as failed: one that couldn't be handed on, or whose
+ * caller stopped before it could. Without this it would stay queued for good.
+ */
+async function failQueuedJob(id: string, error: string): Promise<void> {
+  await prisma.job.updateMany({ where: { id, status: JobStatus.QUEUED }, data: { status: JobStatus.FAILED, error, finishedAt: new Date() } });
+}
+
+/**
+ * Fails the queued jobs matching `where` that nothing has picked up for longer than a function
+ * may run: their caller stopped before it could hand them on, and a queued job that is never run
+ * would make everything that waits for it wait for good.
+ */
+export async function failStrandedJobs(where: Prisma.JobWhereInput, db: Pick<typeof prisma, "job"> = prisma): Promise<void> {
+  await db.job.updateMany({
+    where: { ...where, status: JobStatus.QUEUED, updatedAt: { lt: new Date(Date.now() - STALLED_AFTER_MS) } },
+    data: { status: JobStatus.FAILED, error: JOB_MESSAGES.neverStarted, finishedAt: new Date() },
+  });
+}
+
 /** Runs a queued job once there's room for it; stops as soon as the row says it's no longer queued. */
-async function runJob(id: string): Promise<void> {
+async function runJob(id: string, { here = false }: { here?: boolean } = {}): Promise<void> {
   // Job types register when their module loads; make sure they all have.
   await import("./definitions");
+  const first = await prisma.job.findUnique({ where: { id }, select: { type: true, status: true } });
+  if (first?.status !== JobStatus.QUEUED) return;
+  const handOff = here ? undefined : state.definitions.get(first.type)?.handOff;
+  if (handOff) {
+    try {
+      if (await handOff(id)) return;
+    } catch (error) {
+      if (error instanceof JobHandOffError) logServerWarning(`job ${id}`, error.message);
+      else logServerError(`job ${id}`, error);
+      return failQueuedJob(id, error instanceof JobHandOffError ? error.message : JOB_MESSAGES.failed);
+    }
+  }
   for (;;) {
     const job = await prisma.job.findUnique({ where: { id }, select: { type: true, status: true } });
     if (job?.status !== JobStatus.QUEUED) return;

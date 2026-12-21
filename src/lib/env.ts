@@ -160,6 +160,14 @@ const schema = z.object({
   // pages). Not set anywhere else.
   VERCEL: optional(z.string()),
   VERCEL_URL: optional(z.string()),
+  // Also set by Vercel (#62): "production", "preview" or "development"; the
+  // project's production domain without a protocol (set on previews too); and,
+  // when Protection Bypass for Automation is on, the secret that lets a
+  // request through Deployment Protection. The Latest resume's render is
+  // handed to the deployment's Chromium function through these. Never echo the secret.
+  VERCEL_ENV: optional(z.string()),
+  VERCEL_PROJECT_PRODUCTION_URL: optional(z.string()),
+  VERCEL_AUTOMATION_BYPASS_SECRET: optional(z.string()),
   // For the end-to-end tests only: sends every job source's requests to
   // <url>/<source> instead, where a fake source answers (e2e/fake-jobs.mts).
   DOSSIER_JOBS_TEST_BASE_URL: optional(

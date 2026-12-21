@@ -9,6 +9,7 @@ import { renderPdfWithPreview } from "@/lib/pdf/render";
 import { loadSettings } from "@/lib/settings-data";
 
 import { removeLatestResume, storeLatestResume } from "./latest";
+import { handOffLatestResume } from "./handoff";
 import { publicProfileId } from "./profile";
 
 /** The jobs that render the Latest resume share this key, so they're found together. */
@@ -40,6 +41,8 @@ export const renderLatestResumeJob = defineJob({
   type: "render-latest-resume",
   // It asks no AI provider, so it doesn't take a slot from the AI jobs.
   beside: true,
+  // On Vercel, run in the function that ships Chromium, not whichever one queued it (#62).
+  handOff: handOffLatestResume,
   input: z.object({}),
   result: z.object({ rendered: z.boolean() }),
   async run(_input, { id, step, signal }) {
