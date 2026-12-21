@@ -24,7 +24,7 @@ The endpoint always applies your **Public fields** before serializing the respon
 | Email address | `basics.email` | Omitted |
 | Phone number | `basics.phone` | Omitted |
 | Street address | `basics.location.address` | Omitted |
-| City and country | `basics.location.city`, `basics.location.countryCode` (or `x-dossier-air.country` when unmapped) | Omitted |
+| City and country | `basics.location.city`, `basics.location.countryCode` (or `x-dossier-air.country` when unmapped), `work[].location`, `x-dossier-air.volunteer[].location` | Omitted |
 | Links | `basics.url` (first link labelled `Website` or `Portfolio`) and `basics.profiles` | Omitted |
 
 The following are **never** exposed, regardless of Public fields:
@@ -34,6 +34,8 @@ The following are **never** exposed, regardless of Public fields:
 - References (other people's contact details)
 - "Facts about me" (AI-only notes)
 - Certifications, publications, or custom section items with **Show on resumes** turned off
+- Sections turned off on the Public profile's resume (`summary`, `experience`, `volunteering`, `projects`, `education`, `certifications`, `publications`, `skills`, `languages`, and `custom:<id>`)
+- Linked entry skills when `entrySkills` is off (per-resume override or **Settings → Documents**), or skills omitted by the resume's `skillsOf` selection
 
 Empty optional fields and empty sections are omitted.
 
@@ -47,7 +49,7 @@ Empty optional fields and empty sections are omitted.
 | `basics.email`, `phone` | `basics.email`, `basics.phone` (Public fields) |
 | `basics.address`, `city`, `country` | `basics.location.address`, `city`, `countryCode` (ISO 3166-1 alpha-2, Public fields) |
 | `basics.links` | `basics.url` (first `Website`/`Portfolio` link), `basics.profiles[]` (Public fields) |
-| `experience` (`volunteering: false`) | `work[]` (`company` → `name`, `role` → `position`, `location`, `descriptor` → `summary`, `bullets` → `highlights`) |
+| `experience` (`volunteering: false`) | `work[]` (`company` → `name`, `role` → `position`, `location` when Public fields allow it, `descriptor` → `summary`, `bullets` → `highlights`) |
 | `experience` (`volunteering: true`) | `volunteer[]` (`company` → `organization`, `role` → `position`, `descriptor` → `summary`, `bullets` → `highlights`) |
 | `projects` | `projects[]` (`name`, `link` → `url`, `bullets` → `highlights`, linked skills → `keywords`) |
 | `education` | `education[]` (`school` → `institution`, `degree` → `studyType`, dates) |
@@ -56,7 +58,7 @@ Empty optional fields and empty sections are omitted.
 | `skills` | `skills[]` grouped by `group` (ungrouped skills use `"Skills"`), with `keywords[]` |
 | `languages` | `languages[]` (`language`, readable `fluency`) |
 
-Dates are formatted as ISO 8601 (`YYYY` or `YYYY-MM`). Ongoing entries omit `endDate`. Markdown bold/italic markers in bullets and citations are stripped to plain text.
+Dates are formatted as ISO 8601 (`YYYY` or `YYYY-MM`). Ongoing entries omit `endDate`. Markdown bold/italic markers in bullets, publications, and custom section `LINES` item titles are stripped to plain text. Linked skill names on `work`, `volunteer`, and `projects` are sorted deterministically unless explicitly ordered via `skillsOf`.
 
 ## `x-dossier-air` extension
 
@@ -103,7 +105,7 @@ Fields that JSON Resume v1.0.0 does not define go in a single optional top-level
 | `version` | Extension format version (`1`). |
 | `country` | Raw country text when it could not be mapped to a two-letter `countryCode`. Still omitted when the `location` Public field is off. |
 | `work[]` | Technology/skill links for `work[index]` (array index into the top-level `work` list). |
-| `volunteer[]` | Optional `location` and technology/skill links (`skills`) for `volunteer[index]`. |
+| `volunteer[]` | Optional `location` (when the `location` Public field is on) and technology/skill links (`skills`) for `volunteer[index]`. |
 | `education[]` | Free-text `notes` for `education[index]`. |
 | `certificates[]` | Optional `expiryDate` (ISO 8601) and `credentialId` for `certificates[index]`. |
 | `customSections[]` | Public custom sections (`ENTRIES`, `LINES`, or `INLINE`) containing only items with **Show on resumes** enabled. |
@@ -116,6 +118,7 @@ Every `200` response includes:
 
 - `Cache-Control: public, max-age=60, stale-while-revalidate=300`
 - `ETag`: a strong quoted SHA-256 digest of the serialized JSON body
+- `Access-Control-Expose-Headers: ETag` (so browsers on allowed sites can read `ETag`)
 
 The response is deterministic: editing the Public profile or changing Public fields immediately produces a new `ETag`. Sending `If-None-Match` with a matching tag (strong, weak `W/`, comma-separated list, or `*`) returns `304 Not Modified` with an empty body and the same `ETag`, `Cache-Control`, `Vary`, and CORS headers.
 
@@ -124,11 +127,11 @@ The response is deterministic: editing the Public profile or changing Public fie
 - Requests with **no `Origin` header** (static site builds, scripts, `curl`) are always allowed while the Public resume is on.
 - Same-origin browser requests are always allowed.
 - Cross-origin browser requests are allowed only for origins listed in **Settings → Public resume → Allowed sites**; other origins receive `403 Forbidden`.
-- All responses include `Vary: Origin`.
+- `200`, `304`, `403`, `204`, and `500` responses include `Vary: Origin`. `404` responses (when the Public resume is off or its profile is gone) have no `Vary: Origin` header.
 
 ## Fetching at build time from a static site
 
-### Plain Node script (with optional ETag check)
+### Plain Node script
 
 ```ts
 // scripts/fetch-profile.ts

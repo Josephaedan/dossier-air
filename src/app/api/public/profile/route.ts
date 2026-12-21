@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { loadProfile } from "@/lib/profile-data";
+import { loadProfileSettings } from "@/lib/profiles";
 import { publicApi } from "@/lib/public-resume/api";
 import { profileToJsonResume } from "@/lib/public-resume/json-resume";
 import { publicProfileId } from "@/lib/public-resume/profile";
@@ -30,13 +31,17 @@ const handle = publicApi(async (request) => {
   const profileId = await publicProfileId(settings);
   if (!profileId) return new Response(null, { status: 404 });
 
-  const profile = await loadProfile(profileId);
-  const resume = profileToJsonResume(profile, settings.publicFields);
+  const [profile, own] = await Promise.all([loadProfile(profileId), loadProfileSettings(profileId)]);
+  const resume = profileToJsonResume(profile, settings.publicFields, {
+    sections: own.resumeSections,
+    entrySkills: settings.entrySkills,
+  });
   const body = JSON.stringify(resume);
   const etag = `"${createHash("sha256").update(body).digest("base64url")}"`;
   const cacheHeaders = {
     etag,
     "cache-control": CACHE_CONTROL,
+    "access-control-expose-headers": "ETag",
   };
 
   if (matchesIfNoneMatch(request.headers.get("if-none-match"), etag)) {

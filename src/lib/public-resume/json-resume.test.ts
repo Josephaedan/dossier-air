@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { demoProfile } from "@/lib/demo-profile";
 import type { ProfileData } from "@/lib/profile";
+import { customKey, DEFAULT_SECTION_LAYOUT } from "@/lib/resume-sections";
 import { jsonResumeSchema } from "@/test/json-resume-schema";
 
 import { DEFAULT_PUBLIC_FIELDS } from "./fields";
@@ -379,5 +380,439 @@ describe("profileToJsonResume", () => {
       $schema: JSON_RESUME_SCHEMA_URL,
       meta: { version: "v1.0.0" },
     });
+  });
+
+  it("omits work[].location and x-dossier-air.volunteer[].location when publicFields.location is false", () => {
+    const profile = emptyProfile();
+    profile.skills = [{ id: "s1", name: "TypeScript", group: "Languages" }];
+    profile.experience = [
+      {
+        id: "e1",
+        role: "Engineer",
+        company: "Acme",
+        location: "Berlin",
+        descriptor: "",
+        volunteering: false,
+        startYear: 2022,
+        startMonth: null,
+        endYear: null,
+        endMonth: null,
+        current: true,
+        bullets: "",
+        skillIds: ["s1"],
+      },
+      {
+        id: "e2",
+        role: "Mentor",
+        company: "Code Club",
+        location: "Amsterdam",
+        descriptor: "",
+        volunteering: true,
+        startYear: 2021,
+        startMonth: null,
+        endYear: 2022,
+        endMonth: null,
+        current: false,
+        bullets: "",
+        skillIds: [],
+      },
+    ];
+
+    const parsed = jsonResumeSchema.parse(
+      profileToJsonResume(profile, { ...DEFAULT_PUBLIC_FIELDS, location: false }),
+    );
+    expect(parsed.work?.[0]?.location).toBeUndefined();
+    expect(parsed.volunteer?.[0]?.organization).toBe("Code Club");
+    expect(parsed["x-dossier-air"]).toEqual({
+      version: 1,
+      work: [{ index: 0, skills: ["TypeScript"] }],
+    });
+  });
+
+  it("hides every section listed in resumeSections.off, including summary, skills, languages, and custom sections", () => {
+    const profile = emptyProfile();
+    profile.basics.name = "Jane Doe";
+    profile.basics.summary = "Summary text";
+    profile.skills = [{ id: "s1", name: "TypeScript", group: "Languages" }];
+    profile.languages = [{ id: "l1", name: "English", level: "NATIVE" }];
+    profile.experience = [
+      {
+        id: "e1",
+        role: "Engineer",
+        company: "Acme",
+        location: "Berlin",
+        descriptor: "",
+        volunteering: false,
+        startYear: 2022,
+        startMonth: null,
+        endYear: null,
+        endMonth: null,
+        current: true,
+        bullets: "",
+        skillIds: ["s1"],
+      },
+      {
+        id: "e2",
+        role: "Mentor",
+        company: "Code Club",
+        location: "Amsterdam",
+        descriptor: "",
+        volunteering: true,
+        startYear: 2021,
+        startMonth: null,
+        endYear: null,
+        endMonth: null,
+        current: true,
+        bullets: "",
+        skillIds: ["s1"],
+      },
+    ];
+    profile.projects = [
+      {
+        id: "pr1",
+        name: "Tidewater",
+        link: "",
+        startYear: 2023,
+        startMonth: null,
+        endYear: null,
+        endMonth: null,
+        current: true,
+        bullets: "",
+        skillIds: ["s1"],
+      },
+    ];
+    profile.education = [
+      {
+        id: "ed1",
+        degree: "MSc",
+        school: "TU Delft",
+        notes: "",
+        startYear: 2016,
+        startMonth: null,
+        endYear: 2018,
+        endMonth: null,
+        current: false,
+      },
+    ];
+    profile.certifications = [
+      {
+        id: "c1",
+        name: "CKA",
+        issuer: "CNCF",
+        year: 2024,
+        month: null,
+        expiryYear: null,
+        expiryMonth: null,
+        credentialId: "",
+        link: "",
+        onResumes: true,
+      },
+    ];
+    profile.publications = [{ id: "p1", citation: "Paper", link: "", onResumes: true }];
+    profile.customSections = [
+      {
+        id: "cs1",
+        title: "Hidden",
+        format: "LINES",
+        countsAs: "EXTRA_ACTIVITIES",
+        items: [
+          {
+            id: "i1",
+            title: "Secret item",
+            subtitle: "",
+            startYear: null,
+            startMonth: null,
+            endYear: null,
+            endMonth: null,
+            current: false,
+            details: "",
+            link: "",
+            onResumes: true,
+          },
+        ],
+      },
+      {
+        id: "cs2",
+        title: "Visible",
+        format: "LINES",
+        countsAs: "EXTRA_ACTIVITIES",
+        items: [
+          {
+            id: "i2",
+            title: "Public item",
+            subtitle: "",
+            startYear: null,
+            startMonth: null,
+            endYear: null,
+            endMonth: null,
+            current: false,
+            details: "",
+            link: "",
+            onResumes: true,
+          },
+        ],
+      },
+    ];
+
+    const parsed = jsonResumeSchema.parse(
+      profileToJsonResume(profile, DEFAULT_PUBLIC_FIELDS, {
+        sections: {
+          ...DEFAULT_SECTION_LAYOUT,
+          off: [
+            "summary",
+            "experience",
+            "volunteering",
+            "projects",
+            "education",
+            "certifications",
+            "publications",
+            "skills",
+            "languages",
+            customKey("cs1"),
+          ],
+        },
+      }),
+    );
+
+    expect(parsed.basics?.name).toBe("Jane Doe");
+    expect(parsed.basics?.summary).toBeUndefined();
+    expect(parsed.work).toBeUndefined();
+    expect(parsed.volunteer).toBeUndefined();
+    expect(parsed.projects).toBeUndefined();
+    expect(parsed.education).toBeUndefined();
+    expect(parsed.certificates).toBeUndefined();
+    expect(parsed.publications).toBeUndefined();
+    expect(parsed.skills).toBeUndefined();
+    expect(parsed.languages).toBeUndefined();
+    expect(parsed["x-dossier-air"]?.customSections).toEqual([
+      { title: "Visible", format: "LINES", items: [{ title: "Public item" }] },
+    ]);
+
+    // Turning off only the top-level skills section keeps entry skills, matching ResumeDocument.
+    const onlySkillsOff = jsonResumeSchema.parse(
+      profileToJsonResume(profile, DEFAULT_PUBLIC_FIELDS, {
+        sections: { ...DEFAULT_SECTION_LAYOUT, off: ["skills"] },
+      }),
+    );
+    expect(onlySkillsOff.skills).toBeUndefined();
+    expect(onlySkillsOff["x-dossier-air"]?.work).toEqual([{ index: 0, skills: ["TypeScript"] }]);
+  });
+
+  it("honors entrySkills and skillsOf for work, volunteer, and projects", () => {
+    const profile = emptyProfile();
+    profile.skills = [
+      { id: "s1", name: "TypeScript", group: "Languages" },
+      { id: "s2", name: "Go", group: "Languages" },
+      { id: "s3", name: "PostgreSQL", group: "Data" },
+    ];
+    profile.experience = [
+      {
+        id: "e1",
+        role: "Engineer",
+        company: "Acme",
+        location: "",
+        descriptor: "",
+        volunteering: false,
+        startYear: 2022,
+        startMonth: null,
+        endYear: null,
+        endMonth: null,
+        current: true,
+        bullets: "",
+        skillIds: ["s1", "s2", "s3"],
+      },
+      {
+        id: "e2",
+        role: "Mentor",
+        company: "Code Club",
+        location: "Amsterdam",
+        descriptor: "",
+        volunteering: true,
+        startYear: 2021,
+        startMonth: null,
+        endYear: null,
+        endMonth: null,
+        current: true,
+        bullets: "",
+        skillIds: ["s1", "s2"],
+      },
+    ];
+    profile.projects = [
+      {
+        id: "pr1",
+        name: "Tidewater",
+        link: "",
+        startYear: 2023,
+        startMonth: null,
+        endYear: null,
+        endMonth: null,
+        current: true,
+        bullets: "",
+        skillIds: ["s1", "s3"],
+      },
+    ];
+
+    // Disabled globally via settings.entrySkills.
+    const hiddenBySettings = jsonResumeSchema.parse(
+      profileToJsonResume(profile, DEFAULT_PUBLIC_FIELDS, { entrySkills: false }),
+    );
+    expect(hiddenBySettings["x-dossier-air"]?.work).toBeUndefined();
+    expect(hiddenBySettings["x-dossier-air"]?.volunteer).toEqual([{ index: 0, location: "Amsterdam" }]);
+    expect(hiddenBySettings.projects?.[0]?.keywords).toBeUndefined();
+
+    // Resume-level sections.entrySkills overrides settings.entrySkills.
+    const hiddenBySection = jsonResumeSchema.parse(
+      profileToJsonResume(profile, DEFAULT_PUBLIC_FIELDS, {
+        entrySkills: true,
+        sections: { ...DEFAULT_SECTION_LAYOUT, entrySkills: false },
+      }),
+    );
+    expect(hiddenBySection["x-dossier-air"]?.work).toBeUndefined();
+    expect(hiddenBySection.projects?.[0]?.keywords).toBeUndefined();
+
+    const shownBySection = jsonResumeSchema.parse(
+      profileToJsonResume(profile, DEFAULT_PUBLIC_FIELDS, {
+        entrySkills: false,
+        sections: {
+          ...DEFAULT_SECTION_LAYOUT,
+          entrySkills: true,
+          skillsOf: {
+            "experience:e1": ["s3", "s1", "unlinked-skill"],
+            "experience:e2": [],
+            "project:pr1": ["s3"],
+          },
+        },
+      }),
+    );
+    expect(shownBySection["x-dossier-air"]?.work).toEqual([{ index: 0, skills: ["PostgreSQL", "TypeScript"] }]);
+    expect(shownBySection["x-dossier-air"]?.volunteer).toEqual([{ index: 0, location: "Amsterdam" }]);
+    expect(shownBySection.projects?.[0]?.keywords).toEqual(["PostgreSQL"]);
+  });
+
+  it("sorts linked skill names deterministically when skillsOf is not set", () => {
+    const make = (order: string[]) => {
+      const profile = emptyProfile();
+      profile.skills = [
+        { id: "s1", name: "Zod", group: "" },
+        { id: "s2", name: "Astro", group: "" },
+        { id: "s3", name: "Next.js", group: "" },
+      ];
+      profile.experience = [
+        {
+          id: "e1",
+          role: "Engineer",
+          company: "Acme",
+          location: "",
+          descriptor: "",
+          volunteering: false,
+          startYear: 2022,
+          startMonth: null,
+          endYear: null,
+          endMonth: null,
+          current: true,
+          bullets: "",
+          skillIds: order,
+        },
+        {
+          id: "e2",
+          role: "Mentor",
+          company: "Club",
+          location: "",
+          descriptor: "",
+          volunteering: true,
+          startYear: 2021,
+          startMonth: null,
+          endYear: null,
+          endMonth: null,
+          current: true,
+          bullets: "",
+          skillIds: order,
+        },
+      ];
+      profile.projects = [
+        {
+          id: "pr1",
+          name: "Site",
+          link: "",
+          startYear: 2023,
+          startMonth: null,
+          endYear: null,
+          endMonth: null,
+          current: true,
+          bullets: "",
+          skillIds: order,
+        },
+      ];
+      return profileToJsonResume(profile, DEFAULT_PUBLIC_FIELDS);
+    };
+
+    const a = make(["s1", "s3", "s2"]);
+    const b = make(["s2", "s1", "s3"]);
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+    expect(a["x-dossier-air"]?.work).toEqual([{ index: 0, skills: ["Astro", "Next.js", "Zod"] }]);
+    expect(a["x-dossier-air"]?.volunteer).toEqual([{ index: 0, skills: ["Astro", "Next.js", "Zod"] }]);
+    expect(a.projects?.[0]?.keywords).toEqual(["Astro", "Next.js", "Zod"]);
+  });
+
+  it("strips Markdown from custom section LINES item titles to match ResumeDocument", () => {
+    const profile = emptyProfile();
+    profile.customSections = [
+      {
+        id: "cs-lines",
+        title: "Talks",
+        format: "LINES",
+        countsAs: "EXTRA_ACTIVITIES",
+        items: [
+          {
+            id: "i1",
+            title: "**Keynote** at *JSConf*",
+            subtitle: "",
+            startYear: null,
+            startMonth: null,
+            endYear: null,
+            endMonth: null,
+            current: false,
+            details: "",
+            link: "https://example.com/talk",
+            onResumes: true,
+          },
+        ],
+      },
+      {
+        id: "cs-entries",
+        title: "Awards",
+        format: "ENTRIES",
+        countsAs: "EXTRA_ACTIVITIES",
+        items: [
+          {
+            id: "i2",
+            title: "Winner *2024*",
+            subtitle: "",
+            startYear: null,
+            startMonth: null,
+            endYear: null,
+            endMonth: null,
+            current: false,
+            details: "",
+            link: "",
+            onResumes: true,
+          },
+        ],
+      },
+    ];
+
+    const parsed = jsonResumeSchema.parse(profileToJsonResume(profile, DEFAULT_PUBLIC_FIELDS));
+    expect(parsed["x-dossier-air"]?.customSections).toEqual([
+      {
+        title: "Talks",
+        format: "LINES",
+        items: [{ title: "Keynote at JSConf", url: "https://example.com/talk" }],
+      },
+      {
+        title: "Awards",
+        format: "ENTRIES",
+        items: [{ title: "Winner *2024*" }],
+      },
+    ]);
   });
 });

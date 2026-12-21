@@ -12,6 +12,7 @@ import {
   type ProfileData,
   type SkillItem,
 } from "@/lib/profile";
+import { DEFAULT_SECTION_LAYOUT, shownSkillIds, withoutSectionsOff, type SectionLayout } from "@/lib/resume-sections";
 import { webHref } from "@/lib/web-link";
 
 import { applyPublicFields, type PublicFields } from "./fields";
@@ -158,12 +159,27 @@ function highlightsOf(bullets: string): string[] {
     .filter(Boolean);
 }
 
-/** Resolves linked skill IDs to their names, skipping unknown or blank skills. */
-function skillNames(skillIds: readonly string[], byId: ReadonlyMap<string, SkillItem>): string[] {
-  return skillIds.flatMap((id) => {
+/** Options controlling which sections and linked skills match the Visitor's resume. */
+export type JsonResumeOptions = {
+  sections?: SectionLayout;
+  entrySkills?: boolean;
+};
+
+/** Resolves an entry's linked skill IDs to names, honoring entrySkills, skillsOf, and deterministic ordering. */
+function entrySkillNames(
+  unitId: string,
+  skillIds: readonly string[],
+  byId: ReadonlyMap<string, SkillItem>,
+  showEntrySkills: boolean,
+  sections: SectionLayout,
+): string[] {
+  if (!showEntrySkills) return [];
+  const chosen = sections.skillsOf?.[unitId];
+  const names = shownSkillIds(sections, unitId, skillIds).flatMap((id) => {
     const name = byId.get(id)?.name.trim();
     return name ? [name] : [];
   });
+  return chosen ? names : names.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** Groups skills by their display group, preserving first-seen order. */
@@ -182,11 +198,16 @@ function groupSkills(skills: readonly SkillItem[]): NonNullable<JsonResume["skil
 
 /**
  * Converts a ProfileData value into valid JSON Resume v1.0.0 after applying
- * Public fields. Never includes `dob`, `showAge`, `photo`, `references`,
- * `facts`, or entries marked `onResumes: false`.
+ * Public fields and the Visitor resume's section visibility settings. Never
+ * includes `dob`, `showAge`, `photo`, `references`, `facts`, or entries marked
+ * `onResumes: false`.
  */
-export function profileToJsonResume(rawProfile: ProfileData, fields: PublicFields): JsonResume {
-  const profile = applyPublicFields(rawProfile, fields);
+export function profileToJsonResume(rawProfile: ProfileData, fields: PublicFields, options: JsonResumeOptions = {}): JsonResume {
+  const sections = options.sections ?? DEFAULT_SECTION_LAYOUT;
+  const off = new Set(sections.off);
+  const showEntrySkills = sections.entrySkills ?? options.entrySkills ?? true;
+  const profile = withoutSectionsOff(applyPublicFields(rawProfile, fields), sections);
+  // Keep skillById from profile.skills (withoutSectionsOff retains skills) so entry skills match ResumeDocument when the Skills section is off.
   const skillById = new Map(profile.skills.map((skill) => [skill.id, skill]));
   const extension: Omit<DossierAirExtension, "version"> = {};
 
@@ -221,7 +242,7 @@ export function profileToJsonResume(rawProfile: ProfileData, fields: PublicField
   const name = text(profile.basics.name);
   const label = text(profile.basics.headline);
   const phone = text(profile.basics.phone);
-  const summary = text(profile.basics.summary);
+  const summary = off.has("summary") ? undefined : text(profile.basics.summary);
   const basics: NonNullable<JsonResume["basics"]> = {
     ...(name ? { name } : {}),
     ...(label ? { label } : {}),
@@ -242,10 +263,10 @@ export function profileToJsonResume(rawProfile: ProfileData, fields: PublicField
   for (const entry of profile.experience) {
     const company = text(entry.company);
     const position = text(entry.role);
-    const entryLocation = text(entry.location);
+    const entryLocation = fields.location ? text(entry.location) : undefined;
     const descriptor = text(entry.descriptor);
     const highlights = highlightsOf(entry.bullets);
-    const linked = skillNames(entry.skillIds, skillById);
+    const linked = entrySkillNames(`experience:${entry.id}`, entry.skillIds, skillById, showEntrySkills, sections);
     const dates = spanDates(entry);
 
     if (entry.volunteering) {
@@ -285,7 +306,7 @@ export function profileToJsonResume(rawProfile: ProfileData, fields: PublicField
     const projectName = text(entry.name);
     const url = webHref(entry.link) ?? undefined;
     const highlights = highlightsOf(entry.bullets);
-    const keywords = skillNames(entry.skillIds, skillById);
+    const keywords = entrySkillNames(`project:${entry.id}`, entry.skillIds, skillById, showEntrySkills, sections);
     return {
       ...(projectName ? { name: projectName } : {}),
       ...spanDates(entry),
@@ -349,18 +370,20 @@ export function profileToJsonResume(rawProfile: ProfileData, fields: PublicField
   });
 
   // Skills & languages
-  const skills = groupSkills(profile.skills);
-  const languages: NonNullable<JsonResume["languages"]> = profile.languages.flatMap((entry) => {
-    const language = text(entry.name);
-    return language ? [{ language, fluency: languageLevelLabel(entry.level) }] : [];
-  });
+  const skills = off.has("skills") ? [] : groupSkills(profile.skills);
+  const languages: NonNullable<JsonResume["languages"]> = off.has("languages")
+    ? []
+    : profile.languages.flatMap((entry) => {
+        const language = text(entry.name);
+        return language ? [{ language, fluency: languageLevelLabel(entry.level) }] : [];
+      });
 
   // Custom sections (public only: onResumes)
   const customSections: DossierAirCustomSection[] = resumeCustomSections(profile.customSections).map((section) => ({
     title: section.title,
     format: section.format,
     items: section.items.map((item) => {
-      const title = text(item.title);
+      const title = section.format === "LINES" ? text(citationText(item.title)) : text(item.title);
       const subtitle = text(item.subtitle);
       const details = text(item.details);
       const url = webHref(item.link) ?? undefined;
