@@ -21,8 +21,13 @@ describe("the deployment guide", () => {
     expect(envVariables).toEqual(expect.arrayContaining(["DOSSIER_PASSWORD", "DOSSIER_SECRET", "DATABASE_URL", "CRON_SECRET"]));
   });
 
-  it.each(envVariables)("covers %s", (name) => {
-    expect(guide).toContain(name);
+  it.each(envVariables)("has a table row for %s", (name) => {
+    expect(guide).toContain(`| \`${name}\` |`);
+  });
+
+  it("uses Neon's own name for the unpooled string, not a hedge", () => {
+    expect(guide).toContain("DATABASE_URL_UNPOOLED");
+    expect(guide).not.toContain("as far as we know");
   });
 
   it("explains the pooled and direct database URLs, and the migration variable DIRECT_URL", () => {
@@ -51,7 +56,7 @@ describe("the README", () => {
   it("has a Deploy to Vercel button that clones this repository and offers Neon", () => {
     expect(readme).toContain("https://vercel.com/new/clone?");
     expect(readme).toContain("repository-url=https%3A%2F%2Fgithub.com%2FJosephaedan%2Fdossier-air");
-    expect(readme).toMatch(/integration-ids=oac_/);
+    expect(readme).not.toMatch(/integration-ids/);
   });
 
   it("links the guide", () => {
@@ -71,6 +76,11 @@ describe("the Next.js config", () => {
   });
 
   it("doesn't trace all of playwright-core into every function", () => {
-    expect(config).not.toContain("outputFileTracingIncludes");
+    expect(config).not.toContain("playwright-core/**");
+  });
+
+  it("traces the playwright-core file that PDF rendering reads into the functions", () => {
+    expect(config).toContain("outputFileTracingIncludes");
+    expect(config).toContain("playwright-core/browsers.json");
   });
 });

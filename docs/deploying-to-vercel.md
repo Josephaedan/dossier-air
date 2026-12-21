@@ -4,17 +4,17 @@ This guide takes you from nothing to a working Dossier Air on Vercel, with a Pos
 
 ## 1. Click Deploy
 
-The **Deploy with Vercel** button in the [README](../README.md) opens Vercel's project form with this repository. It offers to create a Neon database for the project. Accept that, then fill in the three variables the form asks for:
+The **Deploy with Vercel** button in the [README](../README.md) opens Vercel's project form with this repository. Fill in the three variables the form asks for:
 
 - `DOSSIER_PASSWORD`: the hash of your sign-in password (step 2).
 - `DOSSIER_SECRET`: a random string of 32 characters or more (step 2).
 - `CRON_SECRET`: a second random string of 32 characters or more (step 2).
 
-The Neon integration sets `DATABASE_URL` for you. Vercel then builds the project and deploys it to production.
+Then add a database: add **Neon** from the Vercel Marketplace and connect it to this project. Its integration sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you. Vercel then builds the project and deploys it to production.
 
 Preview deployments (any branch or pull request) get no database. Their builds don't touch it, and they stay behind Vercel's deployment protection.
 
-If you skip the Neon offer, or use Supabase or another Postgres, set `DATABASE_URL` yourself (step 3).
+If you use Supabase or another Postgres instead, set `DATABASE_URL` yourself (step 3).
 
 ## 2. Make the password hash and the secret
 
@@ -52,7 +52,7 @@ Any PostgreSQL works, as long as Dossier Air can reach it over the internet. Two
 Each provider gives you two connection strings, and Dossier Air uses both:
 
 - **Pooled** (through a pooler such as PgBouncer, or the host name with `-pooler` on Neon). Many short connections share a few database connections. The app uses this one, in `DATABASE_URL`, because serverless functions open a new connection on every cold start.
-- **Direct** (the database's own host, with no pooler). Migrations need it, because a pooler can't run every migration. Put it in `DIRECT_URL`. Neon's integration adds an unpooled string to the project's variables, named `DATABASE_URL_UNPOOLED` as far as we know; check the names in the list and copy its value. Supabase's is the **Direct connection** string.
+- **Direct** (the database's own host, with no pooler). Migrations need it, because a pooler can't run every migration. Put it in `DIRECT_URL`. Neon's integration adds an unpooled string to the project's variables, named `DATABASE_URL_UNPOOLED` in Neon's docs; if you enter it yourself, use that name. Supabase's is the **Direct connection** string.
 
 If you set only `DATABASE_URL`, migrations use it too. That works with a direct string, and fails with some poolers.
 
@@ -69,12 +69,13 @@ Set these in the Vercel project under **Settings → Environment Variables**, fo
 | `DOSSIER_PASSWORD` | The password hash from step 2. The app refuses to start without it, or with the password itself. |
 | `DOSSIER_SECRET` | 32+ random characters, from step 2. The app refuses to start while it's missing or too short. |
 | `DATABASE_URL` | The pooled connection string (step 3). Set by the Neon integration. |
+| `DATABASE_URL_UNPOOLED` | Neon's direct connection string. Optional: set by the Neon integration; used for migrations when `DIRECT_URL` is unset. |
 
 ### Database and build
 
 | Variable | What it is |
 | --- | --- |
-| `DIRECT_URL` | The direct connection string (step 3), used for migrations and the seed. Optional: without it, `DATABASE_URL` is used. |
+| `DIRECT_URL` | The direct connection string (step 3), used for migrations and the seed. Optional: without it, `DATABASE_URL_UNPOOLED` is used, and without that, `DATABASE_URL`. |
 
 ### Schedules
 
@@ -144,10 +145,12 @@ Gmail and Google Calendar need an OAuth client of type **Web application** in Go
 
 These are for Dossier Air's own end-to-end tests. Never set them on a deployment. They point requests at fake services.
 
-- `DOSSIER_JOBS_TEST_BASE_URL`
-- `DOSSIER_GOOGLE_TEST_BASE_URL`
-- `DOSSIER_TYPESAFE_TEST_BASE_URL`
-- `DOSSIER_API_URL`: the project's backend. The default is the real one; set it only for development against a local copy.
+| Variable | What it is |
+| --- | --- |
+| `DOSSIER_JOBS_TEST_BASE_URL` | Points the job search at a fake service. |
+| `DOSSIER_GOOGLE_TEST_BASE_URL` | Points Google sign-in and APIs at a fake service. |
+| `DOSSIER_TYPESAFE_TEST_BASE_URL` | Points Jev's TypeSafe calls at a fake service. |
+| `DOSSIER_API_URL` | The project's backend. The default is the real one; set it only for development against a local copy. |
 
 ## 5. Check the deployment
 

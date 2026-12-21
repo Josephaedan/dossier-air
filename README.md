@@ -16,9 +16,9 @@ Dossier Air is a job search app. It keeps your career history in one profile and
 
 ## Deploying
 
-Dossier Air is designed to deploy to Vercel with a Postgres database. The button below clones this repository into your Vercel account and offers to create a Neon database for it. Then follow the [deployment guide](docs/deploying-to-vercel.md) for the environment variables, the database URLs and the smoke test.
+Dossier Air is designed to deploy to Vercel with a Postgres database. The button below clones this repository into your Vercel account. Then follow the [deployment guide](docs/deploying-to-vercel.md) for the database (Neon, through Vercel's Marketplace, or Supabase), the environment variables and the smoke test.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJosephaedan%2Fdossier-air&project-name=dossier-air&repository-name=dossier-air&integration-ids=oac_VqOgBHqhEoFTPzGkPd7L0iH6&env=DOSSIER_PASSWORD,DOSSIER_SECRET,CRON_SECRET&envDescription=DOSSIER_PASSWORD%20is%20a%20hash%20of%20your%20sign-in%20password%2C%20DOSSIER_SECRET%20and%20CRON_SECRET%20are%20random%20strings%20of%2032%20characters%20or%20more&envLink=https%3A%2F%2Fgithub.com%2FJosephaedan%2Fdossier-air%2Fblob%2Fmain%2Fdocs%2Fdeploying-to-vercel.md)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJosephaedan%2Fdossier-air&project-name=dossier-air&repository-name=dossier-air&env=DOSSIER_PASSWORD,DOSSIER_SECRET,CRON_SECRET&envDescription=DOSSIER_PASSWORD%20is%20a%20hash%20of%20your%20sign-in%20password%2C%20DOSSIER_SECRET%20and%20CRON_SECRET%20are%20random%20strings%20of%2032%20characters%20or%20more&envLink=https%3A%2F%2Fgithub.com%2FJosephaedan%2Fdossier-air%2Fblob%2Fmain%2Fdocs%2Fdeploying-to-vercel.md)
 
 ## Schedules: the periodic work
 

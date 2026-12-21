@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
     // and profile data in the terminal.
     serverFunctions: false,
   },
+  // PDF rendering (src/lib/pdf/render.ts) launches playwright-core, which reads
+  // its browsers.json by a computed path that Vercel's file tracing can't
+  // follow, so that one file goes into the functions. Standalone output and the
+  // rest of playwright-core stay out (issue #13 replaces this with serverless Chromium).
+  outputFileTracingIncludes: { "/**": ["./node_modules/playwright-core/browsers.json"] },
   poweredByHeader: false,
   // Nothing uses next/image: photos are data URLs, drawn as they are. Without
   // this, /_next/image still answers anyone, signed in or not, and it's where
