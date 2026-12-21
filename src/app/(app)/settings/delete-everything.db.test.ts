@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { backupPath } from "@/lib/backup-paths";
 import { buildExport } from "@/lib/data-export";
 import { importExport, parseExport } from "@/lib/data-import";
 import { testBlobStore } from "@/test/blob";
@@ -37,7 +38,7 @@ const snapshot = async () => JSON.stringify({ ...(await buildExport(prisma(), { 
 
 beforeEach(async () => {
   testBlobStore.clear();
-  await testBlobStore.put("backups/dossier-backup-nightly-2026-09-27-030000.json", "{}", { contentType: "application/json" });
+  await testBlobStore.put(backupPath("dossier-backup-nightly-2026-09-27-030000.json"), "{}", { contentType: "application/json" });
   await testBlobStore.put("downloads/finished.zip", "zip", { contentType: "application/zip" });
   await testBlobStore.put("imports/0b6f1d2e.json", "{}", { contentType: "application/json" });
   redirected.to = "";

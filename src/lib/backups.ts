@@ -3,6 +3,7 @@ import "server-only";
 import { blobStore } from "@/lib/blob-store";
 import { buildExport } from "@/lib/data-export";
 import { importExport, parseExport } from "@/lib/data-import";
+import { backupPath, BACKUP_PREFIX } from "@/lib/backup-paths";
 import { prisma } from "@/lib/prisma";
 
 // Backups (E10-6, E10-7, ADR-0008): exports written to the private Blob store
@@ -10,12 +11,8 @@ import { prisma } from "@/lib/prisma";
 
 export type BackupReason = "before-import" | "nightly";
 
-/** Where backups are kept in the Blob store. */
-export const BACKUP_PREFIX = "backups/";
 const BACKUP_NAME = /^dossier-backup-[\w-]+\.json$/;
 
-/** A backup's path in the Blob store, from its name. */
-export const backupPath = (name: string) => `${BACKUP_PREFIX}${name}`;
 /** A backup's name, from its path in the Blob store. */
 const backupName = (pathname: string) => pathname.slice(BACKUP_PREFIX.length);
 
@@ -45,10 +42,10 @@ export async function listBackups(): Promise<{ name: string; modified: Date }[]>
     .sort((a, b) => b.modified.getTime() - a.modified.getTime());
 }
 
-/** A backup's JSON, or null when there's no backup by that name. */
 /** Whether a name is one a backup this server wrote has. */
 export const isBackupName = (name: string) => BACKUP_NAME.test(name);
 
+/** A backup's JSON, or null when there's no backup by that name. */
 export async function readBackup(name: string): Promise<string | null> {
   if (!isBackupName(name)) throw new Error(`${name} isn't a backup this server wrote.`);
   const bytes = await blobStore().get(backupPath(name));

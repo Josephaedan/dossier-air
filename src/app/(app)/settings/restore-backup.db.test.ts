@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { backupPath } from "@/lib/backup-paths";
 import { writeBackup } from "@/lib/backups";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
@@ -37,7 +38,7 @@ describe("restoreFromBackup (issue #12)", () => {
     const result = await restoreFromBackup({ name });
     expect(result).toMatchObject({ ok: true, data: { backup: expect.stringMatching(/^dossier-backup-before-import-/) } });
     if (!result.ok) throw new Error(result.error);
-    expect(testBlobStore.pathnames("backups/")).toContain(`backups/${result.data.backup}`);
+    expect(testBlobStore.pathnames("backups/")).toContain(backupPath(result.data.backup));
     const companies = (await prisma().application.findMany({ select: { company: true } })).map((application) => application.company);
     expect(companies).toEqual(["Ledgerly"]);
   });

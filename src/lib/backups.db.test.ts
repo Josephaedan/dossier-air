@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { backupPath, deleteAllBackups, listBackups, readBackup, restoreBackup, writeBackup } from "@/lib/backups";
+import { backupPath } from "@/lib/backup-paths";
+import { deleteAllBackups, listBackups, readBackup, restoreBackup, writeBackup } from "@/lib/backups";
 import { parseExport } from "@/lib/data-import";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";

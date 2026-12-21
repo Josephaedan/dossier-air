@@ -1,6 +1,7 @@
 import "server-only";
 
-import { backupPath, listBackups, writeBackup } from "@/lib/backups";
+import { backupPath } from "@/lib/backup-paths";
+import { listBackups, writeBackup } from "@/lib/backups";
 import { blobStore } from "@/lib/blob-store";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";

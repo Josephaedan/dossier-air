@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { backupPath } from "@/lib/backup-paths";
 import { getSession } from "@/lib/auth/session";
 import { testBlobStore } from "@/test/blob";
 
@@ -15,7 +16,7 @@ const get = (name: string) => GET(new NextRequest(`http://localhost:3000/api/bac
 
 beforeEach(async () => {
   testBlobStore.clear();
-  await testBlobStore.put(`backups/${NAME}`, '{"schemaVersion":17}', { contentType: "application/json" });
+  await testBlobStore.put(backupPath(NAME), '{"schemaVersion":17}', { contentType: "application/json" });
   vi.mocked(getSession).mockResolvedValue({ persistent: false, issuedAt: new Date(), expiresAt: new Date() });
 });
 
@@ -27,7 +28,7 @@ describe("GET /api/backups/[name] (issue #12)", () => {
     expect(response.headers.get("content-disposition")).toContain(`filename="${NAME}"`);
     expect(await response.text()).toBe('{"schemaVersion":17}');
     // Unlike a zip, a backup stays where it is: it's kept for the retention.
-    expect(testBlobStore.pathnames("backups/")).toEqual([`backups/${NAME}`]);
+    expect(testBlobStore.pathnames("backups/")).toEqual([backupPath(NAME)]);
   });
 
   it("says so for a backup that isn't there", async () => {

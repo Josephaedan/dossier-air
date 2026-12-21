@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { backupPath } from "@/lib/backup-paths";
 import { getSession } from "@/lib/auth/session";
 
 import { POST } from "./route";
@@ -36,7 +37,7 @@ describe("POST /api/import/upload (A9)", () => {
   });
 
   it("refuses to issue a token for any other path", async () => {
-    const response = await upload("backups/dossier-backup-nightly-2026-09-28-030000.json");
+    const response = await upload(backupPath("dossier-backup-nightly-2026-09-28-030000.json"));
     expect(response.status).toBe(400);
   });
 

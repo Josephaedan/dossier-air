@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { backupPath } from "@/lib/backup-paths";
 import { getSession } from "@/lib/auth/session";
 import { writeBackup } from "@/lib/backups";
 import { importExport, parseExport } from "@/lib/data-import";
@@ -95,8 +96,8 @@ describe("POST /api/import (E10-6)", () => {
   });
 
   it("refuses a staged path outside imports/, or one that isn't there", async () => {
-    await testBlobStore.put("backups/dossier-backup-nightly-2026-09-28-030000.json", "{}", { contentType: "application/json" });
-    expect((await post("?blob=backups/dossier-backup-nightly-2026-09-28-030000.json")).status).toBe(400);
+    await testBlobStore.put(backupPath("dossier-backup-nightly-2026-09-28-030000.json"), "{}", { contentType: "application/json" });
+    expect((await post(`?blob=${backupPath("dossier-backup-nightly-2026-09-28-030000.json")}`)).status).toBe(400);
     expect((await post("?blob=imports/gone.json")).status).toBe(404);
     expect(importExport).not.toHaveBeenCalled();
   });
