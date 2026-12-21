@@ -1,6 +1,6 @@
 # Embedding the Public resume
 
-Drop a single `<script>` tag into any site (Astro, Hugo, Next.js, or plain HTML) to render your **Public resume** there: a **Latest resume** download button, a posting box with file upload, live tailoring progress, **Match notes**, the tailored PDF download, and clear messages for rate limits and a paused **Visitor budget**.
+Drop a single `<script>` tag into any site (Astro, Hugo, Next.js, or plain HTML) to render your **Public resume** there: a **View latest resume (PDF)** button with a thumbnail of the first page and a **Preview** that shows the PDF in place, a posting box with file upload, live tailoring progress, **Match notes**, the tailored PDF, and clear messages for rate limits and a paused **Visitor budget**.
 
 See [ADR-0009](adr/0009-public-resume-api-shape.md) for why the embed calls Dossier Air directly from the browser.
 
@@ -107,11 +107,18 @@ Example theme matching a dark portfolio:
 }
 ```
 
+## Preview
+
+- **Thumbnail.** The first page of the Latest resume, as a link that opens the PDF in a new tab. It works in every browser, so it's all a phone gets.
+- **Preview button.** Shows the PDF inside the widget in an `<iframe>` (titled for screen readers), and hides again; nothing is loaded until it's pressed. It's also offered beside the **View tailored resume (PDF)** button. It's only offered where a browser can show a PDF in a frame: not on a touch screen (`(pointer: coarse)`: Android Chrome shows nothing in a frame, iOS only the first page), not in a window narrower than 600 px, and not when `navigator.pdfViewerEnabled` is `false` (no built-in viewer, so the frame would turn into a download). Where `pdfViewerEnabled` isn't known (older Firefox and Safari, which have a viewer) it's offered.
+- **Who may frame it.** Dossier Air never lets a page be framed (`X-Frame-Options: DENY`, `frame-ancestors 'none'`), except the two PDF addresses, `/api/public/resume` and `/api/public/tailor/[id]`: they send `Content-Security-Policy: frame-ancestors 'self' <each Allowed site>` instead. So a site has to be on the **Allowed sites** list for **Preview** to work there; on any other site the browser refuses the frame, and the button and the thumbnail still work.
+
 ## Endpoints and response handling
 
-The embed calls two public endpoints on the script's origin:
+The embed calls these public endpoints on the script's origin:
 
-- `GET /api/public/resume` — opened from the **Latest resume** button (`target="_blank" rel="noopener noreferrer"`).
+- `GET /api/public/resume` — opened from the **View latest resume (PDF)** button and the thumbnail (`target="_blank" rel="noopener noreferrer"`), and shown in the **Preview** frame.
+- `GET /api/public/resume/preview` — a PNG (about 800 px wide) of the Latest resume's first page, rendered with the PDF and replaced, and removed, with it. It's the widget's thumbnail; if it can't load (still being prepared, or gone) the widget shows the button alone. Like the PDF it answers 404 while the Public resume is off.
 - `POST /api/public/tailor` — called when the Visitor submits the form:
   - Pasted text sends `Content-Type: application/json` with `{ "posting": "..." }` (up to 20,000 characters).
   - Uploaded files (`.pdf`, `.docx`, `.txt`, `.md`) send `FormData` with field name `file`.
@@ -119,7 +126,7 @@ The embed calls two public endpoints on the script's origin:
 Responses handled by the embed:
 
 - **SSE `event: progress`** (`{ step, label }`) — updates the live progress indicator while tailoring runs.
-- **SSE `event: result`** (`{ pdfUrl, matchNotes, headline, summary, unverified }`) — renders the **Download tailored resume (PDF)** button, **Match notes** (`band`, `hit / total`, **Met** and **Gaps** lists), the rewritten summary when present, and any unverified notes to double-check.
+- **SSE `event: result`** (`{ pdfUrl, matchNotes, headline, summary, unverified }`) — renders the **View tailored resume (PDF)** button, **Match notes** (`band`, `hit / total`, **Met** and **Gaps** lists), the rewritten summary when present, and any unverified notes to double-check.
 - **SSE `event: error`** (`{ error, kind }`) — shows a clear error alert (or the paused / rate-limit state when `kind` is `"paused"` or `"rate-limit"`).
 - **`503` paused budget** (`{ paused: true, kind: "paused", error, latestResumeUrl, resetsAt }`) — shows a paused notice with the reset date (when supplied) and a prominent link to the **Latest resume**.
 - **`429` rate limit** (`{ error, kind: "rate-limit", retryAfterSeconds }`) — shows a formatted retry message (falling back to the `Retry-After` header) and a link to the **Latest resume**.

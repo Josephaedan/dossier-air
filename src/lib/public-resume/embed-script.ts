@@ -273,6 +273,48 @@ const EMBED_STYLES = `
   border-color: var(--dossier-accent, #1f4e5f);
 }
 
+.da-latest {
+  display: flex;
+}
+
+.da-latest[hidden] {
+  display: none;
+}
+
+.da-thumb {
+  display: block;
+  width: min(100%, 13rem);
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid var(--dossier-border, #deded9);
+  border-radius: calc(var(--dossier-radius, 10px) * 0.6);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.da-thumb:hover {
+  border-color: var(--dossier-accent, #1f4e5f);
+}
+
+.da-thumb:focus-visible {
+  outline: 2px solid var(--dossier-accent, #1f4e5f);
+  outline-offset: 2px;
+}
+
+.da-thumb-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.da-frame {
+  display: block;
+  width: 100%;
+  height: min(70vh, 42rem);
+  background: var(--dossier-surface, #f7f7f5);
+  border: 1px solid var(--dossier-border, #deded9);
+  border-radius: calc(var(--dossier-radius, 10px) * 0.6);
+}
+
 .da-status {
   display: flex;
   flex-direction: column;
@@ -480,6 +522,7 @@ export function buildEmbedScript(fallbackOrigin: string, appearance: EmbedAppear
   }
 
   var latestResumeUrl = apiOrigin + "/api/public/resume";
+  var latestPreviewUrl = apiOrigin + "/api/public/resume/preview";
   var tailorUrl = apiOrigin + "/api/public/tailor";
 
   function clearNode(node) {
@@ -838,8 +881,70 @@ export function buildEmbedScript(fallbackOrigin: string, appearance: EmbedAppear
       href: safeUrl(url, latestResumeUrl),
       target: "_blank",
       rel: "noopener noreferrer",
-      text: label || "Download latest resume (PDF)"
+      text: label || "View latest resume (PDF)"
     });
+  }
+
+  // ── Preview ─────────────────────────────────────────────────────────────
+  // The thumbnail works everywhere; showing the PDF itself in an iframe only
+  // where the browser can. Phones and tablets can't: Android Chrome shows
+  // nothing in a frame and iOS only its first page, so there the thumbnail
+  // (and the button) open the PDF in a new tab. The screen's main input being
+  // a touch screen is what tells them apart, whatever the screen's width.
+
+  function canPreviewPdf() {
+    try {
+      if (typeof window.matchMedia !== "function") return false;
+      if (window.matchMedia("(pointer: coarse)").matches) return false;
+      // A frame needs room: in a narrow window the PDF viewer's own controls fill it.
+      if (!window.matchMedia("(min-width: 600px)").matches) return false;
+      // Browsers without a PDF viewer (or with it turned off) turn a framed PDF into a download.
+      // Where the browser doesn't say (older Firefox and Safari), it has one.
+      return navigator.pdfViewerEnabled !== false;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  var previewCount = 0;
+
+  /**
+   * A "Preview" button and the panel its iframe opens in, for a PDF on this
+   * deployment (the only address its answers let sites frame), or null where
+   * the browser can't show one. The frame only exists while it's open, so
+   * nothing loads until a Visitor asks. onToggle runs after it opens or closes.
+   */
+  function previewToggle(url, frameTitle, onToggle) {
+    var target = safeUrl(url, "");
+    if (!target || !canPreviewPdf()) return null;
+    var framed;
+    try {
+      framed = new URL(target);
+    } catch (_err) {
+      return null;
+    }
+    if (framed.origin !== apiOrigin) return null;
+    framed.hash = "view=FitH";
+    previewCount += 1;
+    var panel = el("div", { className: "da-preview", id: "da-preview-" + previewCount, hidden: true });
+    var button = el("button", {
+      type: "button",
+      className: "da-btn da-btn-secondary",
+      "aria-expanded": "false",
+      "aria-controls": panel.id,
+      text: "Preview"
+    });
+    var toggle = { button: button, panel: panel, open: false };
+    button.addEventListener("click", function () {
+      toggle.open = !toggle.open;
+      clearNode(panel);
+      if (toggle.open) panel.appendChild(el("iframe", { className: "da-frame", src: framed.href, title: frameTitle }));
+      panel.hidden = !toggle.open;
+      button.setAttribute("aria-expanded", toggle.open ? "true" : "false");
+      button.textContent = toggle.open ? "Hide preview" : "Preview";
+      if (onToggle) onToggle();
+    });
+    return toggle;
   }
 
   function renderError(message) {
@@ -858,7 +963,7 @@ export function buildEmbedScript(fallbackOrigin: string, appearance: EmbedAppear
       el("p", { className: "da-panel-text", text: message })
     ];
     if (extraText) children.push(el("p", { className: "da-panel-text", text: extraText }));
-    children.push(el("div", { className: "da-actions" }, [latestLinkButton(resumeUrl, "Download latest resume (PDF)")]));
+    children.push(el("div", { className: "da-actions" }, [latestLinkButton(resumeUrl, "View latest resume (PDF)")]));
     statusEl.appendChild(el("div", { className: "da-panel da-panel-warning", role: "alert" }, children));
   }
 
@@ -928,6 +1033,7 @@ export function buildEmbedScript(fallbackOrigin: string, appearance: EmbedAppear
     var panel = el("div", { className: "da-panel" });
     var downloadUrl = safeUrl(result.pdfUrl, "");
     if (downloadUrl) {
+      var tailoredPreview = previewToggle(downloadUrl, "Tailored resume (PDF preview)");
       panel.appendChild(
         el("div", { className: "da-actions" }, [
           el("a", {
@@ -935,10 +1041,12 @@ export function buildEmbedScript(fallbackOrigin: string, appearance: EmbedAppear
             href: downloadUrl,
             target: "_blank",
             rel: "noopener noreferrer",
-            text: "Download tailored resume (PDF)"
-          })
+            text: "View tailored resume (PDF)"
+          }),
+          tailoredPreview && tailoredPreview.button
         ])
       );
+      if (tailoredPreview) panel.appendChild(tailoredPreview.panel);
     }
 
     var notes = result.matchNotes && typeof result.matchNotes === "object" ? result.matchNotes : null;
@@ -1271,14 +1379,40 @@ export function buildEmbedScript(fallbackOrigin: string, appearance: EmbedAppear
     ]);
   }
 
+  // The first page of the Latest resume, shown once its picture has loaded; if it
+  // can't (still being prepared, or gone) it's dropped and the button is all there is.
+  var thumbImage = el("img", { className: "da-thumb-img", src: latestPreviewUrl, alt: "First page of the latest resume" });
+  var thumbCard = el("div", { className: "da-latest", hidden: true }, [
+    el("a", { className: "da-thumb", href: latestResumeUrl, target: "_blank", rel: "noopener noreferrer" }, [thumbImage])
+  ]);
+  var thumbLoaded = false;
+  var latestPreview = previewToggle(latestResumeUrl, "Latest resume (PDF preview)", function () {
+    syncThumb();
+  });
+
+  function syncThumb() {
+    thumbCard.hidden = !thumbLoaded || (latestPreview !== null && latestPreview.open);
+  }
+
+  thumbImage.addEventListener("load", function () {
+    thumbLoaded = true;
+    syncThumb();
+  });
+  thumbImage.addEventListener("error", function () {
+    thumbLoaded = false;
+    if (thumbCard.parentNode) thumbCard.parentNode.removeChild(thumbCard);
+  });
+
   var widget = el("div", { className: "da-widget" }, [
     el("div", { className: "da-header" }, [
       el("div", null, [
         el("h2", { className: "da-title", text: "Resume" }),
-        el("p", { className: "da-subtitle", text: "Download the latest version or tailor it to a job posting." })
+        el("p", { className: "da-subtitle", text: "View the latest version or tailor it to a job posting." })
       ]),
-      latestLinkButton(latestResumeUrl, "Download latest resume (PDF)")
+      el("div", { className: "da-actions" }, [latestLinkButton(latestResumeUrl, "View latest resume (PDF)"), latestPreview && latestPreview.button])
     ]),
+    thumbCard,
+    latestPreview && latestPreview.panel,
     form,
     statusEl,
     brandFooter()

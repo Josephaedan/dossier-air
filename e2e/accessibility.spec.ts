@@ -399,3 +399,25 @@ test("contrast: a segmented control's selected option is marked at 3:1 in both s
     expect(contrastRatio(border, await drawnColor(selected, "background-color"))).toBeGreaterThanOrEqual(3);
   }
 });
+
+test("axe: /embed's preview with the Latest resume's thumbnail and its Preview open, in both schemes (#21)", async ({ page, context, baseURL }) => {
+  try {
+    await page.goto("/settings?section=public");
+    await page.getByRole("switch", { name: "Let Visitors get your resume" }).click();
+    await expect(page.getByText(/^Rendered /)).toBeVisible({ timeout: 30_000 });
+    // The headless shell has no PDF viewer, and the widget only offers Preview where there is one.
+    await page.addInitScript(() => Object.defineProperty(navigator, "pdfViewerEnabled", { value: true }));
+    for (const scheme of ["light", "dark"]) {
+      await context.addCookies([{ name: "dossier_theme", value: scheme, url: baseURL! }]);
+      await page.goto("/embed");
+      const preview = page.getByRole("region", { name: "Preview of the widget" });
+      await expect(preview.getByRole("img", { name: "First page of the latest resume" })).toBeVisible();
+      await expectAccessible(page);
+      await preview.getByRole("button", { name: "Preview" }).click();
+      await expect(preview.locator("iframe")).toBeVisible();
+      await expectAccessible(page);
+    }
+  } finally {
+    await resetData();
+  }
+});

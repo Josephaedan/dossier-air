@@ -200,7 +200,7 @@ describe("buildEmbedScript", () => {
     setTextareaValue(textarea, "Staff Engineer at Acme");
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
-    await waitFor(() => expect(shadow.textContent).toContain("Download tailored resume (PDF)"));
+    await waitFor(() => expect(shadow.textContent).toContain("View tailored resume (PDF)"));
     expect(shadow.textContent).toContain("Strong fit");
     expect(shadow.textContent).toContain("2 / 3");
     expect(shadow.textContent).toContain("TypeScript");
@@ -211,7 +211,7 @@ describe("buildEmbedScript", () => {
     expect(shadow.textContent).toContain("Tailored summary for Acme.");
     expect(shadow.textContent).toContain("5 years");
 
-    const pdfLink = [...shadow.querySelectorAll("a")].find((a) => /Download tailored resume/i.test(a.textContent ?? ""))!;
+    const pdfLink = [...shadow.querySelectorAll("a")].find((a) => /View tailored resume/i.test(a.textContent ?? ""))!;
     expect(pdfLink.href).toBe("https://dossier.example/api/public/tailor/abc-123");
     expect(pdfLink.target).toBe("_blank");
     expect(pdfLink.rel).toContain("noopener");
@@ -530,7 +530,8 @@ describe("buildEmbedScript", () => {
     shadow.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
     await waitFor(() => expect(shadow.textContent).toContain(payload));
-    expect(shadow.querySelectorAll("img")).toHaveLength(0);
+    // The only picture is the Latest resume's thumbnail, which the widget made itself.
+    expect([...shadow.querySelectorAll("img")].filter((img) => !img.classList.contains("da-thumb-img"))).toHaveLength(0);
     expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined();
     const badLinks = [...shadow.querySelectorAll("a")].filter((a) => a.getAttribute("href")?.startsWith("javascript:"));
     expect(badLinks).toHaveLength(0);
@@ -918,3 +919,244 @@ describe("the preview build (#21 review)", () => {
     expect(buildEmbedScript("https://dossier.example", undefined, { preview: true })).toContain("var PREVIEW = true;");
   });
 });
+
+// ─── The resume preview (#21) ────────────────────────────────────────────────
+
+const LATEST_URL = `${API_ORIGIN}/api/public/resume`;
+const THUMBNAIL_URL = `${API_ORIGIN}/api/public/resume/preview`;
+
+/** What the browser says about itself, as `window.matchMedia` and `navigator.pdfViewerEnabled` give it. */
+function stubBrowser({ coarse = false, wide = true, pdfViewer }: { coarse?: boolean; wide?: boolean; pdfViewer?: boolean } = {}) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("pointer: coarse") ? coarse : query.includes("min-width") ? wide : false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal("navigator", { ...navigator, pdfViewerEnabled: pdfViewer });
+}
+
+const thumbnailCard = (shadow: ShadowRoot) => shadow.querySelector(".da-latest") as HTMLElement;
+const thumbnail = (shadow: ShadowRoot) => shadow.querySelector(".da-thumb-img") as HTMLImageElement;
+const previewButton = (shadow: ShadowRoot) => [...shadow.querySelectorAll("button")].find((b) => /preview/i.test(b.textContent ?? "")) as HTMLButtonElement | undefined;
+const frames = (shadow: ShadowRoot) => [...shadow.querySelectorAll("iframe")] as HTMLIFrameElement[];
+
+describe("the button that opens the Latest resume", () => {
+  it("says it opens the PDF, not that it downloads it, in the header and in the warning panels", async () => {
+    const { shadow } = mountEmbed();
+    const links = [...shadow.querySelectorAll("a.da-btn")].map((a) => a.textContent);
+    expect(links).toEqual(["View latest resume (PDF)"]);
+    expect(shadow.textContent).not.toMatch(/download/i);
+    expect(shadow.textContent).toContain("View the latest version or tailor it to a job posting.");
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ kind: "paused", error: "Paused." }), { status: 503, headers: { "content-type": "application/json" } })));
+    setTextareaValue(shadow.querySelector("textarea") as HTMLTextAreaElement, "Staff Engineer at Acme");
+    shadow.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await waitFor(() => expect(shadow.querySelector("[data-da-status] a")).not.toBeNull());
+    expect(shadow.querySelector("[data-da-status] a")!.textContent).toBe("View latest resume (PDF)");
+  });
+});
+
+describe("the Latest resume's thumbnail", () => {
+  beforeEach(() => stubBrowser());
+
+  it("is the first page, as a link that opens the PDF in a new tab, once the picture has loaded", () => {
+    const { shadow } = mountEmbed();
+    const card = thumbnailCard(shadow);
+    // Nothing shows (no empty frame) until the picture is there.
+    expect(card.hidden).toBe(true);
+    expect(thumbnail(shadow).src).toBe(THUMBNAIL_URL);
+    thumbnail(shadow).dispatchEvent(new Event("load"));
+    expect(card.hidden).toBe(false);
+
+    const link = card.querySelector("a") as HTMLAnchorElement;
+    expect(link.href).toBe(LATEST_URL);
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toBe("noopener noreferrer");
+    expect(thumbnail(shadow).alt).toBe("First page of the latest resume");
+    // Neither the picture nor the link repeats the button's name.
+    expect(link.textContent).toBe("");
+  });
+
+  it("falls back to the button alone when the picture can't be loaded: still being prepared (503), or gone", () => {
+    const { shadow } = mountEmbed();
+    thumbnail(shadow).dispatchEvent(new Event("error"));
+    expect(shadow.querySelector(".da-latest")).toBeNull();
+    expect(shadow.querySelector(".da-thumb")).toBeNull();
+    expect((shadow.querySelector("a.da-btn") as HTMLAnchorElement).href).toBe(LATEST_URL);
+  });
+
+  it("is read from the deployment the script was loaded from", () => {
+    const { shadow } = mountEmbed({ scriptSrc: "https://other.example/api/public/embed.js" });
+    expect(thumbnail(shadow).src).toBe("https://other.example/api/public/resume/preview");
+    expect((thumbnailCard(shadow).querySelector("a") as HTMLAnchorElement).href).toBe("https://other.example/api/public/resume");
+  });
+
+  it("is shown in the Embed page's preview too, which sends nothing for tailoring", () => {
+    const { shadow } = mountEmbed({ preview: true });
+    expect(thumbnail(shadow).src).toBe(THUMBNAIL_URL);
+  });
+
+  it("is shown on a phone as well, where it opens the PDF in a new tab", () => {
+    stubBrowser({ coarse: true });
+    const { shadow } = mountEmbed();
+    thumbnail(shadow).dispatchEvent(new Event("load"));
+    expect(thumbnailCard(shadow).hidden).toBe(false);
+    expect(previewButton(shadow)).toBeUndefined();
+  });
+});
+
+describe("the Preview that shows the PDF in the widget", () => {
+  it("is offered on a desktop browser with a built-in PDF viewer, and starts closed with nothing loaded", () => {
+    stubBrowser({ pdfViewer: true });
+    const { shadow } = mountEmbed();
+    const button = previewButton(shadow)!;
+    expect(button.textContent).toBe("Preview");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.type).toBe("button");
+    expect(frames(shadow)).toHaveLength(0);
+  });
+
+  it("opens the Latest resume in an iframe with a title, and closes it again, removing the frame", () => {
+    stubBrowser({ pdfViewer: true });
+    const { shadow } = mountEmbed();
+    const button = previewButton(shadow)!;
+    button.click();
+    const [frame] = frames(shadow);
+    expect(frame.src).toBe(`${LATEST_URL}#view=FitH`);
+    expect(frame.title).toBe("Latest resume (PDF preview)");
+    expect(frame.hasAttribute("sandbox")).toBe(false);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(button.textContent).toBe("Hide preview");
+    expect(shadow.getElementById(button.getAttribute("aria-controls")!)!.contains(frame)).toBe(true);
+
+    button.click();
+    expect(frames(shadow)).toHaveLength(0);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.textContent).toBe("Preview");
+  });
+
+  it("takes the thumbnail's place while it's open", () => {
+    stubBrowser({ pdfViewer: true });
+    const { shadow } = mountEmbed();
+    thumbnail(shadow).dispatchEvent(new Event("load"));
+    previewButton(shadow)!.click();
+    expect(thumbnailCard(shadow).hidden).toBe(true);
+    previewButton(shadow)!.click();
+    expect(thumbnailCard(shadow).hidden).toBe(false);
+  });
+
+  it("works whether or not the thumbnail loaded", () => {
+    stubBrowser({ pdfViewer: true });
+    const { shadow } = mountEmbed();
+    thumbnail(shadow).dispatchEvent(new Event("error"));
+    previewButton(shadow)!.click();
+    expect(frames(shadow)).toHaveLength(1);
+    previewButton(shadow)!.click();
+    expect(shadow.querySelector(".da-latest")).toBeNull();
+  });
+
+  it("is shown in the Embed page's preview, since it's the Owner's own Latest resume", () => {
+    stubBrowser({ pdfViewer: true });
+    const { shadow } = mountEmbed({ preview: true });
+    previewButton(shadow)!.click();
+    expect(frames(shadow)[0].src).toBe(`${LATEST_URL}#view=FitH`);
+  });
+
+  describe("is not offered where a browser can't show a PDF in a frame", () => {
+    it("on a touch screen: Android Chrome shows nothing in a frame, and iOS only the first page", () => {
+      stubBrowser({ coarse: true, pdfViewer: true });
+      expect(previewButton(mountEmbed().shadow)).toBeUndefined();
+    });
+
+    it("on a narrow screen", () => {
+      stubBrowser({ wide: false, pdfViewer: true });
+      expect(previewButton(mountEmbed().shadow)).toBeUndefined();
+    });
+
+    it("when the browser says it has no PDF viewer (or it's turned off), which would turn the frame into a download", () => {
+      stubBrowser({ pdfViewer: false });
+      expect(previewButton(mountEmbed().shadow)).toBeUndefined();
+    });
+
+    it("when the browser can't say what it is: no matchMedia at all", () => {
+      vi.stubGlobal("matchMedia", undefined);
+      expect(previewButton(mountEmbed().shadow)).toBeUndefined();
+    });
+  });
+
+  it("is offered where the browser doesn't say whether it has a PDF viewer (pdfViewerEnabled is new), which Firefox and Safari have for years", () => {
+    stubBrowser({ pdfViewer: undefined });
+    expect(previewButton(mountEmbed().shadow)).toBeDefined();
+  });
+
+  it("never leaves the page unusable: the form and the footer stay after it", () => {
+    stubBrowser({ pdfViewer: true });
+    const { shadow } = mountEmbed();
+    previewButton(shadow)!.click();
+    const parts = [...shadow.querySelector(".da-widget")!.children].map((node) => node.className);
+    expect(parts.indexOf("da-preview")).toBeLessThan(parts.indexOf("da-form"));
+    expect(parts.at(-1)).toBe("da-footer");
+  });
+});
+
+describe("the Tailored resume's Preview (#21)", () => {
+  const result = (pdfUrl: string) =>
+    vi.fn(async () => makeChunkedSseResponse([`event: result\ndata: ${JSON.stringify({ pdfUrl, matchNotes: { band: "Strong", hit: 1, total: 1, met: [], gaps: [] } })}\n\n`]));
+  async function tailor(pdfUrl: string) {
+    vi.stubGlobal("fetch", result(pdfUrl));
+    const { shadow } = mountEmbed();
+    setTextareaValue(shadow.querySelector("textarea") as HTMLTextAreaElement, "Staff Engineer at Acme");
+    shadow.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await waitFor(() => expect(shadow.textContent).toContain("Match notes"));
+    return shadow;
+  }
+  const statusButton = (shadow: ShadowRoot) => [...shadow.querySelectorAll("[data-da-status] button")].find((b) => /preview/i.test(b.textContent ?? "")) as HTMLButtonElement | undefined;
+
+  it("shows the tailored PDF in a frame of its own, with the Latest resume's controls untouched", async () => {
+    stubBrowser({ pdfViewer: true });
+    const pdfUrl = `${API_ORIGIN}/api/public/tailor/0b6f1d2e-4a3c-4b8e-9f10-2c3d4e5f6a7b`;
+    const shadow = await tailor(pdfUrl);
+    statusButton(shadow)!.click();
+    const frame = shadow.querySelector("[data-da-status] iframe") as HTMLIFrameElement;
+    expect(frame.src).toBe(`${pdfUrl}#view=FitH`);
+    expect(frame.title).toBe("Tailored resume (PDF preview)");
+    expect(frames(shadow)).toHaveLength(1);
+    statusButton(shadow)!.click();
+    expect(frames(shadow)).toHaveLength(0);
+  });
+
+  it("is not offered on a phone, where the button opens the PDF in a new tab", async () => {
+    stubBrowser({ coarse: true });
+    const shadow = await tailor(`${API_ORIGIN}/api/public/tailor/abc`);
+    expect(statusButton(shadow)).toBeUndefined();
+    expect(([...shadow.querySelectorAll("[data-da-status] a")] as HTMLAnchorElement[]).map((a) => a.href)).toEqual([`${API_ORIGIN}/api/public/tailor/abc`]);
+  });
+
+  it("is only offered for the deployment's own address, never a frame of another site", async () => {
+    stubBrowser({ pdfViewer: true });
+    const shadow = await tailor("https://elsewhere.example/resume.pdf");
+    expect(statusButton(shadow)).toBeUndefined();
+    expect((shadow.querySelector("[data-da-status] a") as HTMLAnchorElement).href).toBe("https://elsewhere.example/resume.pdf");
+  });
+
+  it("is not offered for an address that isn't http(s)", async () => {
+    stubBrowser({ pdfViewer: true });
+    const shadow = await tailor("javascript:window.__xss=true");
+    expect(statusButton(shadow)).toBeUndefined();
+    expect(frames(shadow)).toHaveLength(0);
+  });
+});
+
+describe("the preview's look (#21)", () => {
+  it("takes its colours, border and radius from the widget's --dossier-* variables, so it follows Match my site and Custom, light or dark", () => {
+    const css = (buildEmbedScript(API_ORIGIN).match(/var STYLES = (.*);\n/) ?? [])[1] ?? "";
+    for (const selector of [".da-thumb", ".da-frame"]) {
+      const rule = new RegExp(`${selector.replace(".", "\\.")} \\{[^}]*\\}`).exec(JSON.parse(css))?.[0] ?? "";
+      expect(rule, selector).toMatch(/border: 1px solid var\(--dossier-border/);
+      expect(rule, selector).toMatch(/var\(--dossier-radius/);
+    }
+    expect(JSON.parse(css)).toMatch(/\.da-thumb:hover \{[^}]*var\(--dossier-accent/);
+  });
+});
+
