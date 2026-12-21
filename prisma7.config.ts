@@ -3,6 +3,8 @@
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
 
+import { migrationDatabaseUrl } from "./scripts/deploy/migration-url";
+
 // Prisma's CLI checks in with checkpoint.prisma.io on each run, unless this
 // is set. Every Prisma command loads this file first, so it covers the image's
 // start, the dev stack, Prisma Studio and the Node.js way alike (#363).
@@ -19,6 +21,6 @@ export default defineConfig({
     // Migrations and the seed use the direct URL when there is one: a pooled
     // URL (PgBouncer, Neon's pooler) can't run every migration. The app itself
     // always uses DATABASE_URL (see docs/deploying-to-vercel.md).
-    url: process.env["DIRECT_URL"] || process.env["DATABASE_URL"],
+    url: migrationDatabaseUrl(process.env),
   },
 });
