@@ -53,13 +53,64 @@ describe("GET /api/public/embed.js", () => {
     const response = await get();
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/javascript; charset=utf-8");
-    expect(response.headers.get("cache-control")).toBe("public, max-age=300");
+    // Short, and revalidated by ETag, so a saved appearance shows within a minute (#21).
+    expect(response.headers.get("cache-control")).toBe("public, max-age=60, must-revalidate");
+    expect(response.headers.get("etag")).toMatch(/^"[A-Za-z0-9_-]{20,}"$/);
 
     const script = await response.text();
     expect(script).toContain('"use strict"');
     expect(script).toContain("https://dossier.example");
     expect(script).toContain(PRIVACY_NOTICE);
     expect(() => new Function(script)).not.toThrow();
+  });
+
+  it("serves Match my site until the Owner chooses a Custom look, then serves that (#21)", async () => {
+    await saveSettings({ publicResume: true });
+    expect(await (await get()).text()).toContain('var APPEARANCE = {"mode":"match"};');
+
+    await saveSettings({ embedAppearance: { mode: "custom", accent: "#38bdf8", background: "#111318", text: "#f3f4f6", font: "serif", radius: 16 } });
+    const script = await (await get()).text();
+    expect(script).toContain('"mode":"custom","accent":"#38bdf8","background":"#111318","text":"#f3f4f6"');
+    expect(script).toContain('"radius":16');
+    expect(script).toContain("Georgia");
+    expect(script).toContain("var PREVIEW = false;");
+    expect(() => new Function(script)).not.toThrow();
+  });
+
+  it("serves only validated appearance, even when the stored value was damaged or hostile (#21)", async () => {
+    await saveSettings({ publicResume: true });
+    await prisma().setting.create({
+      data: { key: "embedAppearance", value: JSON.stringify({ mode: "custom", accent: "red;}</style><script>alert(1)</script>", background: "url(//evil.example)", text: "#fff", font: "x}", radius: 999 }) },
+    });
+    const script = await (await get()).text();
+    expect(script).not.toContain("alert(1)");
+    expect(script).not.toContain("evil.example");
+    expect(script).toContain('"accent":"#1f4e5f"');
+    expect(script).toContain('"fontStack":null');
+    expect(() => new Function(script)).not.toThrow();
+  });
+
+  it("answers a repeat request with 304 while nothing changed, and with the new script once the appearance does (#21)", async () => {
+    await saveSettings({ publicResume: true, publicOrigins: [ME] });
+    const first = await get({ origin: ME });
+    const etag = first.headers.get("etag")!;
+
+    const again = await get({ origin: ME, "if-none-match": etag });
+    expect(again.status).toBe(304);
+    expect(await again.text()).toBe("");
+    expect(again.headers.get("etag")).toBe(etag);
+    expect(again.headers.get("cache-control")).toBe("public, max-age=60, must-revalidate");
+    // The CORS headers still say who may use it.
+    expect(again.headers.get("access-control-allow-origin")).toBe(ME);
+    // Proxies may weaken the tag or send several.
+    expect((await get({ "if-none-match": `W/${etag}` })).status).toBe(304);
+    expect((await get({ "if-none-match": `"other", ${etag}` })).status).toBe(304);
+    expect((await get({ "if-none-match": '"other"' })).status).toBe(200);
+
+    await saveSettings({ embedAppearance: { mode: "custom", accent: "#38bdf8", background: "#111318", text: "#f3f4f6", font: "mono", radius: 4 } });
+    const changed = await get({ origin: ME, "if-none-match": etag });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("etag")).not.toBe(etag);
   });
 
   it("enforces Allowed sites CORS and responds to OPTIONS preflight", async () => {

@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
+import { isCurrent, NAV } from "@/lib/nav";
 import { PROFILES_COOKIE, rememberPreference } from "@/lib/ui-preferences";
 
 import { NewProfileDialog } from "./profile/profile-switcher";
@@ -21,6 +22,9 @@ export type ProfilesNav = {
 };
 
 const within = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+
+/** Embed (#21): in this group's items for the rail and the page bar, and drawn under the profiles here. */
+const EMBED = NAV.flatMap((group) => group.items).find((item) => item.href === "/embed");
 
 /**
  * "Your profiles" (E27-5): a row per profile. The open one shows Profile,
@@ -122,8 +126,26 @@ export function SidebarProfiles({ profiles, openId, expanded: initiallyExpanded 
           );
         })}
       </ul>
+      {EMBED && <EmbedLink item={EMBED} current={isCurrent(EMBED, pathname)} />}
       {adding && open && <NewProfileDialog profiles={profiles} current={open} onClose={() => setAdding(false)} />}
     </>
+  );
+}
+
+/** Embed isn't any profile's page, so it sits under all of them, set like the other main links. */
+function EmbedLink({ item: { href, label, icon: Icon }, current }: { item: NonNullable<typeof EMBED>; current: boolean }) {
+  return (
+    <Link
+      href={href}
+      aria-current={current ? "page" : undefined}
+      className={cn(
+        "mt-0.5 flex items-center gap-2 rounded-control border px-2.5 py-[6px] text-sm motion-safe:transition-colors",
+        current ? "border-line-nav-active bg-nav-active font-medium text-ink shadow-raised" : "border-transparent text-muted hover:bg-hover hover:text-ink",
+      )}
+    >
+      <Icon size={16} aria-hidden="true" className="shrink-0" />
+      <span>{label}</span>
+    </Link>
   );
 }
 

@@ -1,4 +1,6 @@
-import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/prompt-parts";
+import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/posting-limit";
+
+import { DEFAULT_EMBED_APPEARANCE, scriptAppearance, type EmbedAppearance } from "./embed-appearance";
 
 /** Public path where the deployment serves the embed script. */
 export const EMBED_SCRIPT_PATH = "/api/public/embed.js";
@@ -15,6 +17,27 @@ function jsonForScript(value: unknown): string {
     .replace(/\u2029/g, "\\u2029");
 }
 
+/**
+ * The Dossier Air mark, as in src/app/icon.svg (a test keeps them the same):
+ * Dossier's "D" with a cloud over its bottom right. The script draws it with
+ * createElementNS, so it never goes through innerHTML.
+ */
+const BRAND_LOGO = {
+  glyphTransform: "matrix(0.02844 0 0 -0.02844 10.214 51.200)",
+  glyph:
+    "M1179.8 691.9Q1179.8 974 1032.5 1107.7Q885.3 1241.3 625.7 1241.3H354.9L338.3 1350H674.8Q936.6 1350 1111 1279.8Q1285.4 1209.6 1372.4 1068.2Q1459.5 926.8 1459.5 714.2Q1459.5 486.8 1357.2 327.4Q1254.8 168 1077.9 84Q900.9 0 678.3 0H338.3L354.9 108.7H646.1Q807.3 108.7 927.1 168.3Q1047 227.8 1113.4 356.5Q1179.8 485.1 1179.8 691.9ZM72.3 0V41L223.4 95.9V1254.2L72.3 1308.9V1350H489.4V0Z",
+  cloud: "M39.7 56.1A4.5 4.5 0 0 1 39.25 47.1A6.75 6.75 0 0 1 51.85 44.85A5.67 5.67 0 0 1 54.1 56.1Z",
+} as const;
+
+/** What "Match my site" falls back to when the page gives nothing it can use. */
+const MATCH_FALLBACKS = {
+  accent: DEFAULT_EMBED_APPEARANCE.accent,
+  background: DEFAULT_EMBED_APPEARANCE.background,
+  text: DEFAULT_EMBED_APPEARANCE.text,
+  /** Text for a dark page whose own text colour can't be used. */
+  lightText: "#f3f4f6",
+} as const;
+
 const EMBED_STYLES = `
 :host {
   display: block;
@@ -29,6 +52,7 @@ const EMBED_STYLES = `
 }
 
 .da-widget {
+  font-family: var(--dossier-font, inherit);
   background: var(--dossier-bg, #ffffff);
   color: var(--dossier-text, #1a1a18);
   border: 1px solid var(--dossier-border, #deded9);
@@ -384,13 +408,52 @@ const EMBED_STYLES = `
   font-size: 0.875rem;
   white-space: pre-wrap;
 }
+
+.da-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -0.35rem;
+}
+
+.da-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  line-height: 1;
+  color: var(--dossier-muted, #5c5c56);
+}
+
+.da-logo {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+}
+
+.da-logo-tile {
+  fill: currentColor;
+}
+
+.da-logo-glyph {
+  fill: var(--dossier-bg, #ffffff);
+}
+
+.da-logo-cloud {
+  fill: var(--dossier-bg, #ffffff);
+  stroke: currentColor;
+}
 `.trim();
 
 /**
  * Builds the self-contained, zero-dependency browser embed script (#21, ADR-0009).
  * Uses Shadow DOM, CSS custom properties (`--dossier-*`), and safe DOM APIs only.
+ *
+ * `appearance` is the Owner's saved look ("Match my site" unless they chose
+ * Custom). It goes in as data, checked here again whoever passes it, and the
+ * script sets it with `style.setProperty`; nothing is ever built as CSS text.
+ * `preview` makes the widget send nothing: the Embed page's live preview.
  */
-export function buildEmbedScript(fallbackOrigin: string): string {
+export function buildEmbedScript(fallbackOrigin: string, appearance: EmbedAppearance = DEFAULT_EMBED_APPEARANCE, { preview = false }: { preview?: boolean } = {}): string {
   const normalizedFallback = fallbackOrigin.replace(/\/+$/, "");
 
   return `(function () {
@@ -401,6 +464,10 @@ export function buildEmbedScript(fallbackOrigin: string): string {
   var PRIVACY_NOTICE = ${jsonForScript(PRIVACY_NOTICE)};
   var STYLES = ${jsonForScript(EMBED_STYLES)};
   var ACCEPTED_FILES = ".pdf,.docx,.txt,.md";
+  var APPEARANCE = ${jsonForScript(scriptAppearance(appearance))};
+  var PREVIEW = ${preview ? "true" : "false"};
+  var FALLBACKS = ${jsonForScript(MATCH_FALLBACKS)};
+  var LOGO = ${jsonForScript(BRAND_LOGO)};
 
   var script = document.currentScript;
   var apiOrigin = FALLBACK_ORIGIN;
@@ -417,6 +484,251 @@ export function buildEmbedScript(fallbackOrigin: string): string {
 
   function clearNode(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  // ── Appearance ──────────────────────────────────────────────────────────
+  // "Match my site" reads the page's computed styles; "Custom" is the Owner's
+  // choices. Either way the result is a few --dossier-* values set with
+  // style.setProperty on the widget, never text built into a stylesheet. A
+  // --dossier-* variable the page sets itself always wins.
+
+  function makeColor(r, g, b, a) {
+    return { r: r, g: g, b: b, a: a };
+  }
+
+  function clampChannel(n) {
+    return Math.max(0, Math.min(255, Math.round(n)));
+  }
+
+  function tokenNumber(token, full) {
+    var percent = token.charAt(token.length - 1) === "%";
+    var n = parseFloat(percent ? token.slice(0, -1) : token);
+    if (!isFinite(n)) return NaN;
+    return percent ? (n / 100) * full : n;
+  }
+
+  /** #rgb, #rrggbb, rgb(), rgba() and color(srgb …); anything else is null. */
+  function parseColor(value) {
+    if (typeof value !== "string") return null;
+    var v = value.trim().toLowerCase();
+    if (v === "transparent") return makeColor(0, 0, 0, 0);
+    if (v.charAt(0) === "#") {
+      var digits = v.slice(1);
+      if (!/^[0-9a-f]+$/.test(digits) || (digits.length !== 3 && digits.length !== 6)) return null;
+      if (digits.length === 3) digits = digits.charAt(0) + digits.charAt(0) + digits.charAt(1) + digits.charAt(1) + digits.charAt(2) + digits.charAt(2);
+      return makeColor(parseInt(digits.slice(0, 2), 16), parseInt(digits.slice(2, 4), 16), parseInt(digits.slice(4, 6), 16), 1);
+    }
+    var isRgb = v.indexOf("rgb") === 0;
+    var isSrgb = v.indexOf("color(srgb") === 0;
+    var open = v.indexOf("(");
+    var close = v.lastIndexOf(")");
+    if ((!isRgb && !isSrgb) || open < 0 || close < open) return null;
+    var parts = v.slice(open + 1, close).split("/").join(" ").split(",").join(" ").split(" ").filter(Boolean);
+    if (isSrgb && parts.shift() !== "srgb") return null;
+    if (parts.length < 3 || parts.length > 4) return null;
+    var full = isSrgb ? 1 : 255;
+    var scale = isSrgb ? 255 : 1;
+    var r = tokenNumber(parts[0], full) * scale;
+    var g = tokenNumber(parts[1], full) * scale;
+    var b = tokenNumber(parts[2], full) * scale;
+    var a = parts.length === 4 ? tokenNumber(parts[3], 1) : 1;
+    if (isNaN(r) || isNaN(g) || isNaN(b) || isNaN(a)) return null;
+    return makeColor(clampChannel(r), clampChannel(g), clampChannel(b), Math.max(0, Math.min(1, a)));
+  }
+
+  /** parseColor, then the browser's own canvas for what it can't read (oklch(), lab(), named colours…). */
+  function resolveColor(value) {
+    var parsed = parseColor(value);
+    if (parsed || typeof value !== "string" || !value.trim()) return parsed;
+    try {
+      var ctx = document.createElement("canvas").getContext("2d");
+      if (!ctx) return null;
+      // A colour the canvas doesn't understand leaves the last one set, so ask twice.
+      ctx.fillStyle = "#000000";
+      ctx.fillStyle = value;
+      var onDark = ctx.fillStyle;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = value;
+      return onDark === ctx.fillStyle ? parseColor(onDark) : null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function toHex(color) {
+    function two(n) {
+      var h = clampChannel(n).toString(16);
+      return h.length === 1 ? "0" + h : h;
+    }
+    return "#" + two(color.r) + two(color.g) + two(color.b);
+  }
+
+  function channelLight(n) {
+    var c = n / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function luminance(color) {
+    return 0.2126 * channelLight(color.r) + 0.7152 * channelLight(color.g) + 0.0722 * channelLight(color.b);
+  }
+
+  function contrast(a, b) {
+    var la = luminance(a);
+    var lb = luminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+
+  function mixColors(from, to, amount) {
+    return makeColor(
+      clampChannel(from.r + (to.r - from.r) * amount),
+      clampChannel(from.g + (to.g - from.g) * amount),
+      clampChannel(from.b + (to.b - from.b) * amount),
+      1
+    );
+  }
+
+  /** A see-through colour over an opaque one. */
+  function blendOver(top, under) {
+    return makeColor(
+      clampChannel(top.r * top.a + under.r * (1 - top.a)),
+      clampChannel(top.g * top.a + under.g * (1 - top.a)),
+      clampChannel(top.b * top.a + under.b * (1 - top.a)),
+      1
+    );
+  }
+
+  function chroma(color) {
+    return Math.max(color.r, color.g, color.b) - Math.min(color.r, color.g, color.b);
+  }
+
+  /** The rest of the palette, worked out from the three colours everything else depends on. */
+  function paletteVars(background, text, accent) {
+    var surface = mixColors(background, text, 0.05);
+    // Muted text sits on the background and on panels (the surface), so it has to read on both.
+    var muted = mixColors(background, text, 0.68);
+    if (Math.min(contrast(muted, background), contrast(muted, surface)) < 4.5) muted = text;
+    return {
+      "--dossier-bg": toHex(background),
+      "--dossier-text": toHex(text),
+      "--dossier-accent": toHex(accent),
+      "--dossier-accent-text": contrast(makeColor(255, 255, 255, 1), accent) >= contrast(makeColor(17, 17, 17, 1), accent) ? "#ffffff" : "#111111",
+      "--dossier-surface": toHex(surface),
+      "--dossier-border": toHex(mixColors(background, text, 0.16)),
+      "--dossier-muted": toHex(muted)
+    };
+  }
+
+  function styleOf(node) {
+    try {
+      return window.getComputedStyle(node);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  /** A button or link colour that works as an accent: opaque, not grey, and visible on the page. */
+  function usableAccent(color, background) {
+    return Boolean(color) && color.a >= 0.9 && chroma(color) >= 40 && contrast(color, background) >= 2;
+  }
+
+  /** The nearest primary button's colour (else link colour) around the widget, looking further out until one is found. */
+  function findAccent(host, background) {
+    for (var scope = host.parentElement; scope; scope = scope.parentElement) {
+      var nodes = scope.querySelectorAll("button, input[type=submit], [role=button], a[href]");
+      var link = null;
+      var scanned = 0;
+      for (var i = 0; i < nodes.length && scanned < 40; i++) {
+        var node = nodes[i];
+        if (host.contains(node)) continue;
+        scanned += 1;
+        var style = styleOf(node);
+        if (!style) continue;
+        var fill = resolveColor(style.backgroundColor);
+        if (usableAccent(fill, background)) {
+          var radius = parseFloat(style.borderTopLeftRadius);
+          return { color: fill, radius: isFinite(radius) && radius >= 0 && radius <= 24 ? radius : null };
+        }
+        if (!link && node.tagName === "A") {
+          var ink = resolveColor(style.color);
+          if (usableAccent(ink, background)) link = { color: ink, radius: null };
+        }
+      }
+      if (link) return link;
+    }
+    return null;
+  }
+
+  /** What the page around the widget looks like; each part is null when it can't be told. */
+  function readHostLook(host) {
+    var look = { font: null, text: null, background: null, accent: null, radius: null };
+    var own = styleOf(host);
+    if (own) {
+      var family = typeof own.fontFamily === "string" ? own.fontFamily.trim() : "";
+      if (family) look.font = family;
+      var ink = resolveColor(own.color);
+      if (ink && ink.a > 0) look.text = ink;
+    }
+    var layers = [];
+    var solid = null;
+    for (var node = host; node && !solid; node = node.parentElement) {
+      var style = styleOf(node);
+      var fill = style ? resolveColor(style.backgroundColor) : null;
+      if (!fill || fill.a <= 0) continue;
+      if (fill.a >= 0.99) solid = fill;
+      else layers.push(fill);
+    }
+    if (solid || layers.length > 0) {
+      var behind = solid || parseColor(FALLBACKS.background);
+      for (var i = layers.length - 1; i >= 0; i--) behind = blendOver(layers[i], behind);
+      look.background = behind;
+    }
+    var accent = findAccent(host, look.background || parseColor(FALLBACKS.background));
+    if (accent) {
+      look.accent = accent.color;
+      look.radius = accent.radius;
+    }
+    return look;
+  }
+
+  function matchVars(host) {
+    var look = readHostLook(host);
+    var background = look.background || parseColor(FALLBACKS.background);
+    var text = look.text ? (look.text.a < 1 ? blendOver(look.text, background) : look.text) : parseColor(FALLBACKS.text);
+    if (contrast(text, background) < 4.5) {
+      var dark = parseColor(FALLBACKS.text);
+      var light = parseColor(FALLBACKS.lightText);
+      text = contrast(dark, background) >= contrast(light, background) ? dark : light;
+    }
+    var accent = look.accent;
+    if (!accent) {
+      accent = parseColor(FALLBACKS.accent);
+      if (contrast(accent, background) < 3) accent = text;
+    }
+    var vars = paletteVars(background, text, accent);
+    if (look.font) vars["--dossier-font"] = look.font;
+    if (look.radius !== null) vars["--dossier-radius"] = look.radius + "px";
+    return vars;
+  }
+
+  function customVars(appearance) {
+    var vars = paletteVars(parseColor(appearance.background), parseColor(appearance.text), parseColor(appearance.accent));
+    if (appearance.fontStack) vars["--dossier-font"] = appearance.fontStack;
+    vars["--dossier-radius"] = appearance.radius + "px";
+    return vars;
+  }
+
+  /** The --dossier-* values to set on the widget: the appearance, less any the host page sets itself. */
+  function appearanceVars(host) {
+    var vars = APPEARANCE.mode === "custom" ? customVars(APPEARANCE) : matchVars(host);
+    var page = styleOf(host);
+    var result = {};
+    for (var name in vars) {
+      if (!Object.prototype.hasOwnProperty.call(vars, name)) continue;
+      var own = page ? page.getPropertyValue(name) : "";
+      if (own && own.trim()) continue;
+      result[name] = vars[name];
+    }
+    return result;
   }
 
   function mount() {
@@ -439,10 +751,11 @@ export function buildEmbedScript(fallbackOrigin: string): string {
 
     var root = host.shadowRoot ? host.shadowRoot : host.attachShadow({ mode: "open" });
     clearNode(root);
-    initWidget(root);
+    // Read the page before anything of the widget's own is attached to it.
+    initWidget(root, appearanceVars(host));
   }
 
-  function initWidget(root) {
+  function initWidget(root, vars) {
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
@@ -882,6 +1195,16 @@ export function buildEmbedScript(fallbackOrigin: string): string {
       renderError("Paste a job posting or upload a file to tailor this resume.");
       return;
     }
+    if (PREVIEW) {
+      // The Embed page's preview: look at it, but send nothing.
+      clearNode(statusEl);
+      statusEl.appendChild(
+        el("div", { className: "da-panel", role: "status" }, [
+          el("p", { className: "da-panel-text", text: "This is a preview. Nothing is sent." })
+        ])
+      );
+      return;
+    }
 
     var fetchOptions;
     if (selectedFile) {
@@ -930,6 +1253,24 @@ export function buildEmbedScript(fallbackOrigin: string): string {
       });
   });
 
+  function svgNode(tag, attrs) {
+    var node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (var key in attrs) {
+      if (Object.prototype.hasOwnProperty.call(attrs, key)) node.setAttribute(key, attrs[key]);
+    }
+    return node;
+  }
+
+  function brandFooter() {
+    var logo = svgNode("svg", { "class": "da-logo", viewBox: "0 0 64 64", "aria-hidden": "true", focusable: "false" });
+    logo.appendChild(svgNode("rect", { "class": "da-logo-tile", width: "64", height: "64", rx: "14.08" }));
+    logo.appendChild(svgNode("path", { "class": "da-logo-glyph", transform: LOGO.glyphTransform, d: LOGO.glyph }));
+    logo.appendChild(svgNode("path", { "class": "da-logo-cloud", "stroke-width": "5", "stroke-linejoin": "round", "paint-order": "stroke", d: LOGO.cloud }));
+    return el("div", { className: "da-footer" }, [
+      el("span", { className: "da-brand" }, [logo, el("span", { text: "Dossier Air\\u2122" })])
+    ]);
+  }
+
   var widget = el("div", { className: "da-widget" }, [
     el("div", { className: "da-header" }, [
       el("div", null, [
@@ -939,8 +1280,13 @@ export function buildEmbedScript(fallbackOrigin: string): string {
       latestLinkButton(latestResumeUrl, "Download latest resume (PDF)")
     ]),
     form,
-    statusEl
+    statusEl,
+    brandFooter()
   ]);
+
+  for (var varName in vars) {
+    if (Object.prototype.hasOwnProperty.call(vars, varName)) widget.style.setProperty(varName, vars[varName]);
+  }
 
   root.appendChild(widget);
   }

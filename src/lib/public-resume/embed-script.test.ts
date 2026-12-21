@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildEmbedScript, PRIVACY_NOTICE } from "./embed-script";
+import { DEFAULT_EMBED_APPEARANCE, EMBED_FONTS, type EmbedAppearance } from "./embed-appearance";
 
 const API_ORIGIN = "https://dossier.example";
 
@@ -41,17 +45,24 @@ function mountEmbed({
   scriptSrc = `${API_ORIGIN}/api/public/embed.js`,
   fallbackOrigin = "https://fallback.example",
   dataTarget,
+  appearance,
+  preview,
+  parent = document.body,
 }: {
   scriptSrc?: string | null;
   fallbackOrigin?: string;
   dataTarget?: string;
+  appearance?: EmbedAppearance;
+  preview?: boolean;
+  /** Where the script tag sits, for tests that style the host page around it. */
+  parent?: HTMLElement;
 } = {}): { host: HTMLElement; shadow: ShadowRoot; script: HTMLScriptElement } {
   const script = document.createElement("script");
   if (scriptSrc) script.src = scriptSrc;
   if (dataTarget) script.setAttribute("data-target", dataTarget);
-  document.body.appendChild(script);
+  parent.appendChild(script);
 
-  const code = buildEmbedScript(fallbackOrigin);
+  const code = buildEmbedScript(fallbackOrigin, appearance, { preview });
   // Execute with document.currentScript stubbed to the mounted script element.
   const previousDescriptor = Object.getOwnPropertyDescriptor(document, "currentScript");
   Object.defineProperty(document, "currentScript", { configurable: true, get: () => script });
@@ -100,6 +111,7 @@ async function waitFor<T>(fn: () => T, timeoutMs = 2000): Promise<T> {
 
 beforeEach(() => {
   document.body.innerHTML = "";
+  document.body.removeAttribute("style");
   vi.restoreAllMocks();
 });
 
@@ -522,5 +534,387 @@ describe("buildEmbedScript", () => {
     expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined();
     const badLinks = [...shadow.querySelectorAll("a")].filter((a) => a.getAttribute("href")?.startsWith("javascript:"));
     expect(badLinks).toHaveLength(0);
+  });
+});
+
+// ─── Appearance, branding and preview (#21 review) ───────────────────────────
+
+const widgetOf = (shadow: ShadowRoot) => shadow.querySelector(".da-widget") as HTMLElement;
+const variable = (shadow: ShadowRoot, name: string) => widgetOf(shadow).style.getPropertyValue(name);
+
+/** A host page: a wrapper with its own look, the script tag inside it, and optionally a link and a button of its own. */
+function hostPage(
+  wrapperStyle: string,
+  { link, button, bodyStyle }: { link?: string; button?: string; bodyStyle?: string } = {},
+): HTMLElement {
+  document.body.setAttribute("style", bodyStyle ?? "");
+  const wrapper = document.createElement("div");
+  wrapper.setAttribute("style", wrapperStyle);
+  if (link) {
+    const a = document.createElement("a");
+    a.href = "#";
+    a.textContent = "About";
+    a.setAttribute("style", link);
+    wrapper.appendChild(a);
+  }
+  if (button) {
+    const b = document.createElement("button");
+    b.textContent = "Hire me";
+    b.setAttribute("style", button);
+    wrapper.appendChild(b);
+  }
+  document.body.appendChild(wrapper);
+  return wrapper;
+}
+
+describe("the Dossier Air footer (#21 review)", () => {
+  it("shows the logo and “Dossier Air™” at the bottom right, last in the widget", () => {
+    const { shadow } = mountEmbed();
+    const footer = widgetOf(shadow).lastElementChild as HTMLElement;
+    expect(footer.className).toBe("da-footer");
+    expect(footer.textContent).toBe("Dossier Air™");
+    expect(shadow.querySelector("style")!.textContent).toMatch(/\.da-footer\s*\{[^}]*justify-content:\s*flex-end/);
+  });
+
+  it("keeps it small and muted but readable, with the logo hidden from assistive technology", () => {
+    const { shadow } = mountEmbed();
+    const css = shadow.querySelector("style")!.textContent!;
+    expect(css).toMatch(/\.da-brand\s*\{[^}]*color:\s*var\(--dossier-muted/);
+    expect(css).toMatch(/\.da-brand\s*\{[^}]*font-size:\s*0\.75rem/);
+    expect(css).not.toMatch(/\.da-brand\s*\{[^}]*opacity/);
+    const logo = shadow.querySelector(".da-footer svg") as SVGElement;
+    expect(logo.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(logo.getAttribute("aria-hidden")).toBe("true");
+    expect(logo.getAttribute("focusable")).toBe("false");
+    expect(logo.getAttribute("viewBox")).toBe("0 0 64 64");
+    expect(logo.querySelector("title")).toBeNull();
+    // The name is text beside it, not an image's label.
+    expect(shadow.querySelector(".da-footer span span")!.textContent).toBe("Dossier Air™");
+  });
+
+  it("writes the ™ as an escape, so the script reads the same in any character set", () => {
+    const code = buildEmbedScript("https://dossier.example");
+    expect(code).toContain("Dossier Air\\u2122");
+    expect(code).not.toContain("™");
+  });
+
+  it("draws the same mark as the app's icon, built with DOM APIs", () => {
+    const icon = readFileSync(resolve(process.cwd(), "src/app/icon.svg"), "utf8");
+    const iconPaths = [...icon.matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((match) => match[1]);
+    expect(iconPaths).toHaveLength(2);
+    const { shadow } = mountEmbed();
+    const drawn = [...shadow.querySelectorAll(".da-footer svg path")].map((path) => path.getAttribute("d"));
+    expect(drawn).toEqual(iconPaths);
+    expect(shadow.querySelectorAll(".da-footer svg rect")).toHaveLength(1);
+    expect(shadow.querySelector(".da-footer")!.innerHTML).not.toMatch(/<script|onload|href=/i);
+  });
+});
+
+describe("the appearance given to the script (#21 review)", () => {
+  it("injects it as data with the same escaping as the other values, never as CSS text", () => {
+    const code = buildEmbedScript("https://dossier.example", { ...DEFAULT_EMBED_APPEARANCE, mode: "custom", accent: "#38bdf8", font: "serif", radius: 16 });
+    expect(code).toContain(`var APPEARANCE = ${JSON.stringify({ mode: "custom", accent: "#38bdf8", background: "#ffffff", text: "#1a1a18", fontStack: EMBED_FONTS.serif.stack, radius: 16 })};`);
+    expect(code).not.toMatch(/--dossier-accent:\s*#38bdf8/);
+    expect(() => new Function(code)).not.toThrow();
+  });
+
+  it("is Match my site when none is given", () => {
+    expect(buildEmbedScript("https://dossier.example")).toContain('var APPEARANCE = {"mode":"match"};');
+  });
+
+  it("can't be made to carry CSS or script, whatever it is given", () => {
+    const hostile = { mode: "custom", accent: "red;}</style><script>alert(1)</script>", background: "url(//evil.example)", text: "#fff", font: "x}</script>", radius: "1e9" };
+    const code = buildEmbedScript("https://dossier.example", hostile as never);
+    expect(code).not.toContain("</script>");
+    expect(code).not.toContain("alert(1)");
+    expect(code).not.toContain("evil.example");
+    expect(code).toContain(`"accent":"${DEFAULT_EMBED_APPEARANCE.accent}"`);
+    expect(code).toContain('"fontStack":null');
+    expect(() => new Function(code)).not.toThrow();
+  });
+});
+
+describe("a Custom appearance (#21 review)", () => {
+  const dark: EmbedAppearance = { mode: "custom", accent: "#38bdf8", background: "#111318", text: "#f3f4f6", font: "serif", radius: 16 };
+
+  it("sets the colours, font and radius on the widget, with the rest worked out from them", () => {
+    const { shadow } = mountEmbed({ appearance: dark });
+    expect(variable(shadow, "--dossier-bg")).toBe("#111318");
+    expect(variable(shadow, "--dossier-text")).toBe("#f3f4f6");
+    expect(variable(shadow, "--dossier-accent")).toBe("#38bdf8");
+    expect(variable(shadow, "--dossier-font")).toBe(EMBED_FONTS.serif.stack);
+    expect(variable(shadow, "--dossier-radius")).toBe("16px");
+    expect(variable(shadow, "--dossier-surface")).toBe("#1c1e23");
+    expect(variable(shadow, "--dossier-border")).toBe("#35373c");
+    expect(variable(shadow, "--dossier-muted")).toBe("#abacaf");
+    // Dark text on the light-blue accent.
+    expect(variable(shadow, "--dossier-accent-text")).toBe("#111111");
+  });
+
+  it("uses white text on a dark accent", () => {
+    const { shadow } = mountEmbed({ appearance: { ...dark, accent: "#1f4e5f" } });
+    expect(variable(shadow, "--dossier-accent-text")).toBe("#ffffff");
+  });
+
+  it("leaves the font to the host page for Inherit from my site", () => {
+    const { shadow } = mountEmbed({ appearance: { ...dark, font: "inherit" } });
+    expect(variable(shadow, "--dossier-font")).toBe("");
+  });
+
+  it("keeps muted text readable on the surface it sits on as well as on the background", () => {
+    // The default light look: muted text mixed from the two is readable on white, and on the slightly darker surface.
+    const { shadow } = mountEmbed({ appearance: { ...DEFAULT_EMBED_APPEARANCE, mode: "custom" } });
+    expect(variable(shadow, "--dossier-muted")).toBe("#636362");
+    // Here the mix (#757575) reads on white (4.6:1) but not on the surface (4.2:1), so muted text is the text colour.
+    const { shadow: tight } = mountEmbed({ appearance: { ...DEFAULT_EMBED_APPEARANCE, mode: "custom", background: "#ffffff", text: "#343434" } });
+    expect(variable(tight, "--dossier-muted")).toBe("#343434");
+  });
+
+  it("keeps muted text readable on the background", () => {
+    const { shadow } = mountEmbed({ appearance: { ...dark, background: "#777777", text: "#808080" } });
+    // Mixing the two can't reach 4.5:1 here, so muted text is the text colour itself.
+    expect(variable(shadow, "--dossier-muted")).toBe("#808080");
+  });
+
+  it("is not changed by the host page's styles", () => {
+    const wrapper = hostPage("background:#ffffff;color:#000000;font-family:Georgia", { button: "background:#ff6600" });
+    const { shadow } = mountEmbed({ appearance: dark, parent: wrapper });
+    expect(variable(shadow, "--dossier-bg")).toBe("#111318");
+    expect(variable(shadow, "--dossier-accent")).toBe("#38bdf8");
+  });
+});
+
+describe("Match my site (#21 review)", () => {
+  it("takes the font, text colour and background from the page around the widget", () => {
+    const wrapper = hostPage("background:#111318;color:#e5e7eb;font-family:Georgia, serif");
+    const { shadow } = mountEmbed({ parent: wrapper });
+    expect(variable(shadow, "--dossier-font")).toBe("Georgia, serif");
+    expect(variable(shadow, "--dossier-text")).toBe("#e5e7eb");
+    expect(variable(shadow, "--dossier-bg")).toBe("#111318");
+    expect(variable(shadow, "--dossier-surface")).not.toBe("");
+    expect(variable(shadow, "--dossier-border")).not.toBe("");
+    expect(variable(shadow, "--dossier-muted")).not.toBe("");
+  });
+
+  it("reads them from the target element's surroundings when mounted with data-target", () => {
+    const wrapper = hostPage("background:#fdf6e3;color:#073642;font-family:monospace");
+    const target = document.createElement("section");
+    target.id = "slot";
+    wrapper.appendChild(target);
+    const { shadow, host } = mountEmbed({ dataTarget: "#slot" });
+    expect(host).toBe(target);
+    expect(variable(shadow, "--dossier-bg")).toBe("#fdf6e3");
+    expect(variable(shadow, "--dossier-text")).toBe("#073642");
+    expect(variable(shadow, "--dossier-font")).toBe("monospace");
+  });
+
+  it("looks past transparent elements for the background, up to the page", () => {
+    const wrapper = hostPage("background:transparent;color:#e5e7eb", { bodyStyle: "background:#0f172a" });
+    const inner = document.createElement("div");
+    inner.setAttribute("style", "background:rgba(0,0,0,0)");
+    wrapper.appendChild(inner);
+    const { shadow } = mountEmbed({ parent: inner });
+    expect(variable(shadow, "--dossier-bg")).toBe("#0f172a");
+  });
+
+  it("blends a see-through background with what's behind it", () => {
+    const wrapper = hostPage("background:rgba(0,0,0,0.5);color:#ffffff", { bodyStyle: "background:#ffffff" });
+    const { shadow } = mountEmbed({ parent: wrapper });
+    expect(variable(shadow, "--dossier-bg")).toBe("#808080");
+  });
+
+  it("falls back to the defaults when every background is transparent", () => {
+    const wrapper = hostPage("color:#1a1a18");
+    const { shadow } = mountEmbed({ parent: wrapper });
+    expect(variable(shadow, "--dossier-bg")).toBe(DEFAULT_EMBED_APPEARANCE.background);
+  });
+
+  it("uses the default text colour when the page's would be unreadable on the background", () => {
+    // Light text, but nothing sets a background: the page is white.
+    const wrapper = hostPage("color:#f3f4f6");
+    const { shadow } = mountEmbed({ parent: wrapper });
+    expect(variable(shadow, "--dossier-text")).toBe(DEFAULT_EMBED_APPEARANCE.text);
+  });
+
+  it("falls back to the defaults for values it can't read", () => {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((node: Element, pseudo?: string | null) => {
+      const style = real(node, pseudo);
+      return new Proxy(style, {
+        get: (target, key) => {
+          if (key === "color") return "lab(50% 40 59)";
+          if (key === "backgroundColor") return "not-a-colour";
+          if (key === "fontFamily") return "";
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+    const { shadow } = mountEmbed();
+    expect(variable(shadow, "--dossier-bg")).toBe(DEFAULT_EMBED_APPEARANCE.background);
+    expect(variable(shadow, "--dossier-text")).toBe(DEFAULT_EMBED_APPEARANCE.text);
+    expect(variable(shadow, "--dossier-accent")).toBe(DEFAULT_EMBED_APPEARANCE.accent);
+    expect(variable(shadow, "--dossier-font")).toBe("");
+  });
+
+  it("asks the browser to turn colours it doesn't parse itself, such as oklch(), into ones it does", () => {
+    const wrapper = hostPage("background:#0f172a;color:#e5e7eb");
+    const button = document.createElement("button");
+    wrapper.appendChild(button);
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((node: Element, pseudo?: string | null) => {
+      const style = real(node, pseudo);
+      if (node !== button) return style;
+      return new Proxy(style, { get: (target, key) => (key === "backgroundColor" ? "oklch(0.72 0.19 150)" : Reflect.get(target, key)) });
+    });
+    let filled = "";
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      set fillStyle(value: string) {
+        filled = value;
+      },
+      // Chrome's canvas answers in sRGB: a named colour as #rrggbb, an invalid one by keeping the last value.
+      get fillStyle() {
+        return filled.startsWith("oklch") ? "#16a34a" : filled;
+      },
+    } as unknown as CanvasRenderingContext2D);
+    const { shadow } = mountEmbed({ parent: wrapper });
+    expect(variable(shadow, "--dossier-accent")).toBe("#16a34a");
+  });
+
+  describe("the accent", () => {
+    const FALLBACK_ACCENT = DEFAULT_EMBED_APPEARANCE.accent;
+
+    it("is the page's primary button colour, with text that reads on it", () => {
+      const wrapper = hostPage("background:#ffffff;color:#222222", { link: "color:#0000ee", button: "background:#ff6600;border-radius:6px" });
+      const { shadow } = mountEmbed({ parent: wrapper });
+      expect(variable(shadow, "--dossier-accent")).toBe("#ff6600");
+      expect(variable(shadow, "--dossier-accent-text")).toBe("#111111");
+      expect(variable(shadow, "--dossier-radius")).toBe("6px");
+    });
+
+    it("is the page's link colour when there's no button", () => {
+      const wrapper = hostPage("background:#0f172a;color:#e5e7eb", { link: "color:#38bdf8" });
+      const { shadow } = mountEmbed({ parent: wrapper });
+      expect(variable(shadow, "--dossier-accent")).toBe("#38bdf8");
+    });
+
+    it("prefers what's near the widget to the first link on the page", () => {
+      document.body.setAttribute("style", "background:#ffffff");
+      const nav = document.createElement("a");
+      nav.href = "#top";
+      nav.setAttribute("style", "color:#dc2626");
+      document.body.appendChild(nav);
+      const wrapper = hostPage("color:#222222", { link: "color:#16a34a" });
+      const { shadow } = mountEmbed({ parent: wrapper });
+      expect(variable(shadow, "--dossier-accent")).toBe("#16a34a");
+    });
+
+    it("looks further out when nothing near the widget has a colour", () => {
+      document.body.setAttribute("style", "background:#ffffff");
+      const nav = document.createElement("a");
+      nav.href = "#top";
+      nav.setAttribute("style", "color:#dc2626");
+      document.body.appendChild(nav);
+      const wrapper = hostPage("color:#222222");
+      const { shadow } = mountEmbed({ parent: wrapper });
+      expect(variable(shadow, "--dossier-accent")).toBe("#dc2626");
+    });
+
+    it("ignores grey buttons and links, which aren't an accent", () => {
+      const wrapper = hostPage("background:#ffffff;color:#222222", { link: "color:#444444", button: "background:#cccccc" });
+      const { shadow } = mountEmbed({ parent: wrapper });
+      expect(variable(shadow, "--dossier-accent")).toBe(FALLBACK_ACCENT);
+    });
+
+    it("ignores a colour that wouldn't show on the background", () => {
+      const wrapper = hostPage("background:#0f172a;color:#e5e7eb", { link: "color:#0b1220" });
+      const { shadow } = mountEmbed({ parent: wrapper });
+      expect(variable(shadow, "--dossier-accent")).not.toBe("#0b1220");
+    });
+
+    it("is the text colour when the default accent wouldn't show on a dark page", () => {
+      const wrapper = hostPage("background:#111318;color:#e5e7eb");
+      const { shadow } = mountEmbed({ parent: wrapper });
+      expect(variable(shadow, "--dossier-accent")).toBe("#e5e7eb");
+    });
+
+    it("leaves the corner radius alone when the page's button is a pill", () => {
+      const wrapper = hostPage("background:#ffffff;color:#222222", { button: "background:#ff6600;border-radius:999px" });
+      const { shadow } = mountEmbed({ parent: wrapper });
+      expect(variable(shadow, "--dossier-radius")).toBe("");
+    });
+  });
+});
+
+describe("the page's own --dossier-* variables win (#21 review)", () => {
+  it("keeps a variable set on a parent of the widget, and still fills in the rest", () => {
+    const wrapper = hostPage("--dossier-accent:#ff0000;background:#111318;color:#e5e7eb");
+    const { shadow } = mountEmbed({ parent: wrapper });
+    expect(variable(shadow, "--dossier-accent")).toBe("");
+    expect(variable(shadow, "--dossier-bg")).toBe("#111318");
+  });
+
+  it("keeps variables set on :root and on the target element itself", () => {
+    document.documentElement.style.setProperty("--dossier-text", "#123456");
+    const wrapper = hostPage("background:#111318");
+    const target = document.createElement("section");
+    target.id = "slot";
+    target.setAttribute("style", "--dossier-bg:#222222");
+    wrapper.appendChild(target);
+    try {
+      const { shadow } = mountEmbed({ dataTarget: "#slot" });
+      expect(variable(shadow, "--dossier-text")).toBe("");
+      expect(variable(shadow, "--dossier-bg")).toBe("");
+      expect(variable(shadow, "--dossier-surface")).not.toBe("");
+    } finally {
+      document.documentElement.style.removeProperty("--dossier-text");
+    }
+  });
+
+  it("wins over a Custom appearance too", () => {
+    const wrapper = hostPage("--dossier-accent:#ff0000;--dossier-radius:2px");
+    const { shadow } = mountEmbed({
+      parent: wrapper,
+      appearance: { mode: "custom", accent: "#38bdf8", background: "#111318", text: "#f3f4f6", font: "serif", radius: 16 },
+    });
+    expect(variable(shadow, "--dossier-accent")).toBe("");
+    expect(variable(shadow, "--dossier-radius")).toBe("");
+    expect(variable(shadow, "--dossier-bg")).toBe("#111318");
+  });
+
+  it("doesn't count what an earlier mount set, when mounted again", () => {
+    const wrapper = hostPage("background:#111318;color:#e5e7eb");
+    const target = document.createElement("section");
+    target.id = "slot";
+    wrapper.appendChild(target);
+    mountEmbed({ dataTarget: "#slot" });
+    const { shadow } = mountEmbed({ dataTarget: "#slot" });
+    expect(variable(shadow, "--dossier-bg")).toBe("#111318");
+  });
+});
+
+describe("the preview build (#21 review)", () => {
+  it("sends nothing when the form is submitted, and says so", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { shadow } = mountEmbed({ preview: true });
+    setTextareaValue(shadow.querySelector("textarea") as HTMLTextAreaElement, "Staff Engineer at Acme");
+    shadow.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(shadow.querySelector("[data-da-status]")!.textContent).toMatch(/preview.*nothing is sent/i);
+    expect((shadow.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("still asks for a posting first, as the real widget does", () => {
+    const { shadow } = mountEmbed({ preview: true });
+    shadow.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(shadow.querySelector('[role="alert"]')!.textContent).toMatch(/paste a job posting/i);
+  });
+
+  it("is off in the script the route serves", () => {
+    expect(buildEmbedScript("https://dossier.example")).toContain("var PREVIEW = false;");
+    expect(buildEmbedScript("https://dossier.example", undefined, { preview: true })).toContain("var PREVIEW = true;");
   });
 });

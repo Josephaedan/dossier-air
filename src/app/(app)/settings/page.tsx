@@ -51,7 +51,6 @@ import { settingsSectionFromParam } from "./sections";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsScreen } from "./settings-screen";
 import { loadVisitorBudgetStatus } from "@/lib/public-resume/budget-data";
-import { EMBED_SCRIPT_PATH } from "@/lib/public-resume/embed-script";
 import { publicProfileId } from "@/lib/public-resume/profile";
 import { listPortfolioWebhooks } from "@/lib/public-resume/webhooks";
 import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
@@ -155,8 +154,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               spend: await visitorSpend(settings.visitorBudgetUsd),
               renderedAt: settings.latestResumeRenderedAt,
             }}
-            address={`${(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())).replace(/\/+$/, "")}/api/public/resume`}
-            embedSnippet={`<script src="${(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())).replace(/\/+$/, "")}${EMBED_SCRIPT_PATH}" async></script>`}
+            address={`${env.DOSSIER_PUBLIC_URL ?? (await requestOrigin())}/api/public/resume`}
           />
           <ContentSourceSection
             initial={{
@@ -264,33 +262,6 @@ async function aboutFacts(): Promise<AboutFacts> {
     { label: "AI", value: [providerOption(ai.provider).name, ai.model].filter(Boolean).join(" · ") },
     { label: "Applications", value: String(applications) },
   ];
-}
-
-/** Settings → Public resume's props, sharing one resolved origin and profile lookup (#15, #21). */
-async function publicResumeSectionProps(settings: Awaited<ReturnType<typeof loadSettings>>) {
-  const [origin, profileId, profiles, themes] = await Promise.all([
-    env.DOSSIER_PUBLIC_URL ? Promise.resolve(env.DOSSIER_PUBLIC_URL) : requestOrigin(),
-    publicProfileId(settings),
-    listProfiles(),
-    loadThemes(),
-  ]);
-  const base = origin.replace(/\/+$/, "");
-  return {
-    initial: {
-      on: settings.publicResume,
-      profileId: profileId ?? "",
-      profileMissing: profileId === null,
-      profiles,
-      fields: settings.publicFields,
-      themeId: settings.visitorThemeId,
-      themes: themes.map(({ id, name }) => ({ id, name })),
-      origins: settings.publicOrigins,
-      budgetUsd: settings.visitorBudgetUsd,
-      renderedAt: settings.latestResumeRenderedAt,
-    },
-    address: `${base}/api/public/resume`,
-    embedSnippet: `<script src="${base}${EMBED_SCRIPT_PATH}" async></script>`,
-  };
 }
 
 /** Settings → Job search's portals, each with its update from the catalog (E23-5). */

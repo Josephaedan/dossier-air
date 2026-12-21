@@ -95,10 +95,12 @@ describe("buildExport (E10-4)", () => {
         { key: "publicOrigins", value: JSON.stringify(["https://me.example"]) },
         { key: "visitorBudgetUsd", value: "9" },
         { key: "latestResumeRenderedAt", value: "2026-09-28T10:00:00.000Z" },
+        // What the embed script shows strangers on the Owner's site (#21).
+        { key: "embedAppearance", value: JSON.stringify({ mode: "custom", accent: "#38bdf8" }) },
       ],
     });
     const keys = (await buildExport(prisma(), { now })).settings.map((setting) => setting.key);
-    for (const key of ["publicResume", "publicProfileId", "publicFields", "visitorThemeId", "publicOrigins", "visitorBudgetUsd", "latestResumeRenderedAt"]) {
+    for (const key of ["publicResume", "publicProfileId", "publicFields", "visitorThemeId", "publicOrigins", "visitorBudgetUsd", "latestResumeRenderedAt", "embedAppearance"]) {
       expect(keys).not.toContain(key);
     }
   });

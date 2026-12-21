@@ -11,6 +11,7 @@ import { AGENT_MAX_SLOTS_PER_RUN, MAX_AGENT_SEARCHES } from "@/lib/agent/limits"
 import { guidanceSettingSchema } from "@/lib/ai/guidance";
 import { AI_TIMEOUT_LIMITS } from "@/lib/ai/provider-options";
 import { COVERS, coversFromScore, type Covers } from "@/lib/posting-coverage";
+import { DEFAULT_EMBED_APPEARANCE, storedEmbedAppearanceSchema } from "@/lib/public-resume/embed-appearance";
 import { DEFAULT_PUBLIC_FIELDS, publicFieldsSchema } from "@/lib/public-resume/fields";
 
 /** Date styles for documents (SET-6), labelled with an example as in the prototype. */
@@ -354,6 +355,8 @@ const settingsSchema = z.object({
   visitorBudgetUsd: z.coerce.number().min(0).max(1000).catch(5),
   /** When the Latest resume was last rendered and stored; null while there isn't one. */
   latestResumeRenderedAt: z.iso.datetime().nullable().catch(null),
+  /** How the widget on the Owner's site looks (#21): "Match my site", or a Custom look. Served inside embed.js as data. */
+  embedAppearance: json(storedEmbedAppearanceSchema).catch(DEFAULT_EMBED_APPEARANCE),
   // Content source (ADR-0002, #22): Dossier Air by default, or a connected Git repository
   // holding Portfolio content. They belong to the install, so exports leave them out (INSTALL_SETTINGS).
   contentSource: z.enum(["dossier", "git"]).catch("dossier"),

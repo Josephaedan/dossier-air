@@ -120,6 +120,7 @@ describe("stored settings", () => {
       publicOrigins: [],
       visitorBudgetUsd: 5,
       latestResumeRenderedAt: null,
+      embedAppearance: { mode: "match", accent: "#1f4e5f", background: "#ffffff", text: "#1a1a18", font: "inherit", radius: 10 },
       contentSource: "dossier",
       contentSourceRepo: null,
       contentSourceBranch: null,
@@ -209,6 +210,23 @@ describe("the Public resume's settings (#15)", () => {
     expect(settingsFromRows([{ key: "publicFields", value: "nonsense" }, { key: "visitorBudgetUsd", value: "-3" }])).toMatchObject({
       publicFields: { phone: false, address: false },
       visitorBudgetUsd: 5,
+    });
+  });
+});
+
+describe("the Embed's appearance setting (#21)", () => {
+  it("is Match my site by default", () => {
+    expect(settingsFromRows([]).embedAppearance).toMatchObject({ mode: "match", font: "inherit", radius: 10 });
+  });
+
+  it("reads what's stored, and a damaged value as its default", () => {
+    const stored = { mode: "custom", accent: "#38BDF8", background: "#111318", text: "#f3f4f6", font: "serif", radius: 16 };
+    expect(settingsFromRows([{ key: "embedAppearance", value: JSON.stringify(stored) }]).embedAppearance).toEqual({ ...stored, accent: "#38bdf8" });
+    expect(settingsFromRows([{ key: "embedAppearance", value: "nonsense" }]).embedAppearance.mode).toBe("match");
+    expect(settingsFromRows([{ key: "embedAppearance", value: JSON.stringify({ mode: "custom", accent: "red", font: "Comic Sans" }) }]).embedAppearance).toMatchObject({
+      mode: "custom",
+      accent: "#1f4e5f",
+      font: "inherit",
     });
   });
 });

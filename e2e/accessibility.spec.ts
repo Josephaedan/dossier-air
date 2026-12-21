@@ -54,6 +54,8 @@ const SCREENS = [
   "/inbox",
   "/leads",
   "/usage",
+  // The Embed page and its preview of the widget (#21).
+  "/embed",
   // The dashboard's calendar on another month.
   "/?date=2026-11-01",
   "/settings",

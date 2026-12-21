@@ -7,6 +7,7 @@ import { TONES } from "@/lib/tones";
 
 import { GUIDANCE, guidanceFor, isGuidanceKey, markedOwn, type Guidance, type WritingTask } from "../guidance";
 import type { AIProvider } from "../provider";
+import { MAX_POSTING_CHARACTERS } from "./posting-limit";
 
 /** A bullets field as lines, without its **bold** marks (#368). */
 const bulletLines = (bullets: string) =>
@@ -35,8 +36,7 @@ type TaskResult<T> = { data: T; promptVersion: string };
 
 export type Task<I, O> = (provider: AIProvider, input: I, options: TaskOptions) => Promise<TaskResult<O>>;
 
-/** Postings longer than this are cut: nothing useful is that long, and prompts must fit local models. */
-export const MAX_POSTING_CHARACTERS = 20_000;
+export { MAX_POSTING_CHARACTERS };
 
 /**
  * The profile as the model sees it. Only what writing needs: no email,
