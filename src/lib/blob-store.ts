@@ -1,6 +1,6 @@
 import "server-only";
 
-import { del, get, list, put } from "@vercel/blob";
+import { BlobNotFoundError, del, get, head, list, put } from "@vercel/blob";
 
 // Files that outlive a request (ADR-0008) live in a private Blob store. The
 // app only talks to this interface, so tests can put a fake in its place.
@@ -25,7 +25,15 @@ export const vercelBlobStore: BlobStore = {
     await put(pathname, data, { access: "private", contentType, addRandomSuffix: false, allowOverwrite: true });
   },
   async get(pathname) {
-    const result = await get(pathname, { access: "private", useCache: false });
+    // A private file is read from the URL its metadata gives, not from its pathname.
+    let url: string;
+    try {
+      url = (await head(pathname)).url;
+    } catch (error) {
+      if (error instanceof BlobNotFoundError) return null;
+      throw error;
+    }
+    const result = await get(url, { access: "private", useCache: false });
     if (!result || result.statusCode !== 200) return null;
     return new Uint8Array(await new Response(result.stream).arrayBuffer());
   },
