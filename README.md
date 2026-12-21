@@ -28,14 +28,14 @@ Dossier Air is designed to deploy to Vercel with a Postgres database. The button
 | --- | --- | --- | --- |
 | Hosting | One-click deploy to Vercel (or any Next.js host). No server to patch or keep running. | Docker, Compose, CapRover and the desktop app. Only Vercel is tested. | [ADR-0001](docs/adr/0001-hard-fork-for-vercel.md) |
 | Database | Any Postgres, such as the Neon or Supabase free tiers. | The single SQLite file install. | [ADR-0004](docs/adr/0004-postgres-only.md) |
-| AI | Vercel AI Gateway as the default, with spend budgets. Your own OpenAI, Anthropic or Mistral key still works. | Local models (Ollama, LM Studio). A hosted deployment can't reach a model on your own computer, so your profile and postings always go to a hosted provider. | [ADR-0005](docs/adr/0005-ai-gateway-default-no-local-models.md) |
-| Periodic work | No timers to keep alive. Schedules are secret-guarded endpoints that are safe to repeat or skip. | Exact times. On Vercel's Hobby plan, schedules run once a day, so the job agent, inbox and notifications need the GitHub Actions workflow (which GitHub pauses after 60 days without repository activity) or a paid Vercel plan. Runs can be late. | [ADR-0003](docs/adr/0003-github-actions-for-frequent-schedules.md) |
+| AI | Vercel AI Gateway as the default, with spend budgets. Your own OpenAI, Anthropic or Mistral key still works. | Local models (Ollama, LM Studio). A hosted deployment can't reach a model on your own computer, so your profile and postings leave it for whichever provider you choose. | [ADR-0005](docs/adr/0005-ai-gateway-default-no-local-models.md) |
+| Periodic work | No timers to keep alive. Schedules are secret-guarded endpoints that are safe to repeat or skip. | Exact times. On Vercel's Hobby plan, the job agent, inbox and notifications need the GitHub Actions workflow, and runs can be late (see [Schedules](#schedules-the-periodic-work)). | [ADR-0003](docs/adr/0003-github-actions-for-frequent-schedules.md) |
 | AI jobs | Jobs finish without a long-lived server. Their state is in the database, so any instance can report it. | Live server-sent progress: the page polls instead. A job that stops making progress is marked failed, and you retry it. There is no durable queue. | [ADR-0006](docs/adr/0006-ai-jobs-in-job-table-with-after.md) |
 | PDFs | All sixteen themes and the theme builder work as before, with no Chromium to install. | Speed on a cold start: the first PDF can be slow. Chromium is bundled only with the functions that print, so everything else stays small. | [ADR-0007](docs/adr/0007-serverless-chromium-for-pdfs.md) |
 | Files | Backups, PDF zips and large imports survive restarts, in a private Vercel Blob store. | A data directory on disk, and a Blob store you must connect. Requests have a size limit, so large imports upload to Blob first. | [ADR-0008](docs/adr/0008-files-in-private-blob.md) |
 | Upstream | A product you can run for free on free tiers. | Upstream releases. Fixes are copied by hand, if at all. | [ADR-0001](docs/adr/0001-hard-fork-for-vercel.md) |
 
-These limits come from the platforms, and they change. Check the current documentation before you rely on one: Vercel's [Functions limits](https://vercel.com/docs/functions/limitations) (function duration, request and response size), its [Cron Jobs limits](https://vercel.com/docs/cron-jobs/usage-and-pricing) (Hobby plan schedules run once a day) and GitHub's note on [disabling and enabling a workflow](https://docs.github.com/en/actions/using-workflows/disabling-and-enabling-a-workflow) (scheduled workflows stop after 60 days without repository activity in a public repository).
+The platforms' limits change, so check the current ones: Vercel's [Functions](https://vercel.com/docs/functions/limitations) and [Cron Jobs](https://vercel.com/docs/cron-jobs/usage-and-pricing), and GitHub's [scheduled workflows](https://docs.github.com/en/actions/using-workflows/disabling-and-enabling-a-workflow).
 
 **Choose the original Dossier if** you want your data and your AI model on your own hardware, a local model, a single-container or SQLite install, the desktop app, or frequent schedules with no GitHub Actions and no paid plan. Also choose it if you'd rather follow upstream releases.
 
@@ -68,7 +68,7 @@ Dossier Air forked from Dossier 1.16.0 (upstream commit `4810ce9`, 13 December 2
 - PDFs render with a serverless Chromium on Vercel.
 - AI jobs keep their state in the database. Pages poll for progress, and stalled jobs are marked failed and can be retried.
 - The job agent runs in short steps that each fit a function's time limit.
-- Start-up only checks the environment. The data backfills for databases older than Dossier 1.12 and 1.16 are a one-off script, `yarn backfill-old-export`.
+- Start-up only checks the environment. The data moves it used to make for older data are now a script, `yarn backfill-old-export`, to run once after importing an export from an older Dossier.
 - Sign-in blocks lift on their own after at most an hour. Upstream also lifted the block on everyone when the server restarted.
 
 **Removed**
@@ -77,9 +77,9 @@ Dossier Air forked from Dossier 1.16.0 (upstream commit `4810ce9`, 13 December 2
 - The Dockerfile, the Compose files and the CapRover definition.
 - SQLite support.
 - Local model providers: Ollama and LM Studio. An OpenAI-compatible address, such as Ollama's cloud, still works if the deployment can reach it.
-- The update check, announcements and the usage ping. One call to the upstream project is left: the job portal catalog, read from `api.dossier.aien.me` at most once a day and when you open **Browse portals**. It sends nothing about you or your searches.
+- The update check, announcements and the usage ping. One call to the upstream project is left: the job portal catalog, read from `api.dossier.aien.me` about once a day while you use the app, and when you open **Browse portals**. It sends nothing about you or your searches.
 - The Bundesagentur für Arbeit job portal. JSearch, Adzuna and FreeHire stay.
-- Live job progress over server-sent events.
+- Live progress over server-sent events for your own AI jobs (the pages poll). Visitors' tailoring still streams its progress.
 
 Everything else in Dossier 1.16.0 is still here: the profile, resumes and themes, job search, Startups, the job agent, tailored applications and the cover letter, the MCP connector, Gmail and Calendar, and export and import.
 
