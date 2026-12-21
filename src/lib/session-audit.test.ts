@@ -34,6 +34,9 @@ const OPEN_ROUTES = new Set([
   // Automatic portfolio sync (#23) is called by the content repository's
   // GitHub Actions workflow with CONTENT_SYNC_SECRET as a bearer token.
   "src/app/api/content-source/sync/route.ts",
+  // The Latest resume's render on Vercel (#62) is called by the app itself, with
+  // a token only this deployment can make (handoff-token.ts), never by a browser.
+  "src/app/api/internal/render-latest-resume/route.ts",
 ]);
 
 const sources = globSync("src/**/*.{ts,tsx}").filter((file) => !/\.test\.tsx?$/.test(file) && !file.startsWith("src/generated/"));
@@ -105,6 +108,12 @@ describe("session checks (E11-5)", () => {
     const source = read("src/app/api/content-source/sync/route.ts");
     expect(source).toContain("scheduleCallAllowed(");
     expect(source).toContain("env.CONTENT_SYNC_SECRET");
+  });
+
+  it("checks the handoff token before any database work in the render route (#62)", () => {
+    const source = read("src/app/api/internal/render-latest-resume/route.ts");
+    expect(source).toContain("verifyRenderHandoffToken(");
+    expect(source.indexOf("verifyRenderHandoffToken(")).toBeLessThan(source.indexOf("prisma."));
   });
 
   it("defines every route handler with route()", () => {

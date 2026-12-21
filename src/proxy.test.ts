@@ -37,6 +37,7 @@ describe("proxy matcher", () => {
       "/api/health",
       "/api/schedule/backups",
       "/api/schedule/job-agent",
+      "/api/internal/render-latest-resume",
       "/_next/static/chunks/app.js",
       "/_next/static/media/Geist.woff2",
       "/_next/image?url=/a.png&w=64&q=75",
@@ -46,6 +47,14 @@ describe("proxy matcher", () => {
     ]) {
       expect(matches(url), url).toBe(false);
     }
+  });
+});
+
+describe("proxy and the render handoff route (#62)", () => {
+  it("skips only that one internal route, which checks its own token; other internal addresses still need a session", async () => {
+    expect(matches("/api/internal/render-latest-resume/")).toBe(false);
+    for (const url of ["/api/internal", "/api/internal/other", "/api/internal/render-latest-resumes"]) expect(matches(url), url).toBe(true);
+    expect((await proxy(request("/api/internal/other"))).status).toBe(401);
   });
 });
 
