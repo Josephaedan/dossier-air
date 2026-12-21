@@ -249,6 +249,110 @@ describe("content-source frontmatter and portfolio format (#22)", () => {
     expect(parsed.skippedPaths).toEqual(["content/technologies/broken.json"]);
   });
 
+  it("skips unparseable markdown and JSON files with path and reason while valid files still parse (#23)", () => {
+    const parsed = parsePortfolioFiles([
+      {
+        path: "content/experience/no-frontmatter.md",
+        content: "- Just bullets without frontmatter",
+      },
+      {
+        path: "content/experience/unclosed-fence.md",
+        content: "---\nrole: Engineer\ncompany: Acme\n- Forgot closing fence",
+      },
+      {
+        path: "content/experience/bad-yaml-line.md",
+        content: "---\nrole: Engineer\nthis is not valid yaml\ncompany: Acme\n---\n- Bullet",
+      },
+      {
+        path: "content/experience/unclosed-array.md",
+        content: "---\nrole: Engineer\ncompany: Acme\ntechnologies: [typescript, rust\n---\n- Bullet",
+      },
+      {
+        path: "content/experience/bad-quote.md",
+        content: '---\nrole: "bad \\x escape"\ncompany: Acme\n---\n- Bullet',
+      },
+      {
+        path: "content/experience/unterminated-quote.md",
+        content: '---\nrole: "Engineer\ncompany: Acme\n---\n- Bullet',
+      },
+      {
+        path: "content/experience/empty-required.md",
+        content: "---\nlocation: Remote\n---\n- No role or company",
+      },
+      {
+        path: "content/projects/no-name.md",
+        content: "---\nlink: https://example.com\n---\n- No project name",
+      },
+      {
+        path: "content/education/empty-edu.md",
+        content: "---\nstartDate: 2020\n---\nJust notes",
+      },
+      {
+        path: "content/achievements/no-title.md",
+        content: "---\nsubtitle: Summit\ndate: 2023\n---\n- No title",
+      },
+      {
+        path: "content/technologies/bad-json.json",
+        content: "{ broken",
+      },
+      {
+        path: "content/technologies/array.json",
+        content: '["not", "an", "object"]',
+      },
+      {
+        path: "content/technologies/no-name.json",
+        content: JSON.stringify({ group: "Languages" }),
+      },
+      {
+        path: "content/technologies/numeric-name.json",
+        content: JSON.stringify({ name: 123 }),
+      },
+      {
+        path: "content/experience/stray-list.md",
+        content: "---\n- orphan item\nrole: Eng\ncompany: Acme\n---\n- Bullet",
+      },
+      // Valid files that must still parse cleanly
+      {
+        path: "content/experience/valid.md",
+        content: "---\nrole: Staff Engineer\ncompany: Acme\n---\n- Shipped it",
+      },
+      {
+        path: "content/technologies/valid.json",
+        content: JSON.stringify({ name: "TypeScript", group: "Languages" }),
+      },
+    ]);
+
+    expect(parsed.experience.map((e) => e.path)).toEqual(["content/experience/valid.md"]);
+    expect(parsed.technologies.map((t) => t.path)).toEqual(["content/technologies/valid.json"]);
+    expect(parsed.projects).toEqual([]);
+    expect(parsed.education).toEqual([]);
+    expect(parsed.achievements).toEqual([]);
+
+    const expectedSkipped = [
+      "content/experience/no-frontmatter.md",
+      "content/experience/unclosed-fence.md",
+      "content/experience/bad-yaml-line.md",
+      "content/experience/unclosed-array.md",
+      "content/experience/bad-quote.md",
+      "content/experience/unterminated-quote.md",
+      "content/experience/empty-required.md",
+      "content/projects/no-name.md",
+      "content/education/empty-edu.md",
+      "content/achievements/no-title.md",
+      "content/technologies/bad-json.json",
+      "content/technologies/array.json",
+      "content/technologies/no-name.json",
+      "content/technologies/numeric-name.json",
+      "content/experience/stray-list.md",
+    ];
+    expect(parsed.skippedPaths).toEqual(expectedSkipped);
+    expect(parsed.skippedFiles.map((f) => f.path)).toEqual(expectedSkipped);
+    for (const skipped of parsed.skippedFiles) {
+      expect(skipped.reason.length).toBeGreaterThan(0);
+      expect(parsed.warnings.some((w) => w.includes(skipped.path) && w.includes(skipped.reason))).toBe(true);
+    }
+  });
+
   it("enforces strict <content-path>/<kind>/<file> depth and case-insensitive extensions", () => {
     expect(contentKindForPath("content/experience/acme.md", "content")).toBe("experience");
     expect(contentKindForPath("content/experience/acme.MD", "content")).toBe("experience");

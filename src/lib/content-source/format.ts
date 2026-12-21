@@ -105,6 +105,11 @@ export type ParsedTechnology = {
   meta: TechMeta;
 };
 
+export type SkippedFile = {
+  path: string;
+  reason: string;
+};
+
 export type ParsedPortfolio = {
   experience: ParsedExperience[];
   projects: ParsedProject[];
@@ -113,6 +118,7 @@ export type ParsedPortfolio = {
   technologies: ParsedTechnology[];
   warnings: string[];
   skippedPaths: string[];
+  skippedFiles: SkippedFile[];
 };
 
 // ─── Path matching ───────────────────────────────────────────────────────────
@@ -160,34 +166,34 @@ const slugFromPath = (filePath: string) => {
 
 // ─── YAML frontmatter subset ─────────────────────────────────────────────────
 
-function unquote(raw: string): string {
+function parseScalarStrict(raw: string, label: string): { ok: true; value: unknown } | { ok: false; error: string } {
   const trimmed = raw.trim();
-  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+  if (trimmed === "" || trimmed === "null" || trimmed === "~") return { ok: true, value: null };
+  if (trimmed === "true") return { ok: true, value: true };
+  if (trimmed === "false") return { ok: true, value: false };
+  if (trimmed.startsWith('"')) {
+    if (trimmed.length < 2 || !trimmed.endsWith('"')) {
+      return { ok: false, error: `unterminated quote in "${label}"` };
+    }
     try {
-      return JSON.parse(trimmed) as string;
+      return { ok: true, value: JSON.parse(trimmed) as string };
     } catch {
-      return trimmed.slice(1, -1);
+      return { ok: false, error: `invalid quoted string in "${label}"` };
     }
   }
-  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
-    return trimmed.slice(1, -1).replace(/''/g, "'");
+  if (trimmed.startsWith("'")) {
+    if (trimmed.length < 2 || !trimmed.endsWith("'")) {
+      return { ok: false, error: `unterminated quote in "${label}"` };
+    }
+    return { ok: true, value: trimmed.slice(1, -1).replace(/''/g, "'") };
   }
-  return trimmed;
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return { ok: true, value: Number(trimmed) };
+  return { ok: true, value: trimmed };
 }
 
-function parseScalar(raw: string): unknown {
-  const trimmed = raw.trim();
-  if (trimmed === "" || trimmed === "null" || trimmed === "~") return null;
-  if (trimmed === "true") return true;
-  if (trimmed === "false") return false;
-  if (trimmed.startsWith('"') || trimmed.startsWith("'")) return unquote(trimmed);
-  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
-  return trimmed;
-}
-
-function parseInlineArray(raw: string): unknown[] {
+function parseInlineArrayStrict(raw: string, label: string): { ok: true; value: unknown[] } | { ok: false; error: string } {
   const inner = raw.slice(1, -1).trim();
-  if (!inner) return [];
+  if (!inner) return { ok: true, value: [] };
   const items: string[] = [];
   let current = "";
   let quote: string | null = null;
@@ -215,21 +221,35 @@ function parseInlineArray(raw: string): unknown[] {
     }
     current += ch;
   }
+  if (quote !== null) {
+    return { ok: false, error: `unterminated quote in "${label}"` };
+  }
   items.push(current);
-  return items.map((item) => parseScalar(item));
+  const parsed: unknown[] = [];
+  for (const item of items) {
+    const scalar = parseScalarStrict(item, label);
+    if (!scalar.ok) return scalar;
+    parsed.push(scalar.value);
+  }
+  return { ok: true, value: parsed };
 }
 
-/** Parses markdown with optional `---` YAML frontmatter into `{ data, body }`. */
-export function parseFrontmatter(input: string): { data: Record<string, unknown>; body: string } {
+function parseFrontmatterStrict(
+  input: string,
+): { ok: true; data: Record<string, unknown>; body: string } | { ok: false; error: string } {
   const normalized = input.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  if (!normalized.startsWith("---\n")) return { data: {}, body: normalized.trim() };
+  if (!normalized.startsWith("---\n")) {
+    return { ok: false, error: "missing YAML frontmatter" };
+  }
 
   const endIndex = normalized.indexOf("\n---", 3);
-  if (endIndex === -1) return { data: {}, body: normalized.trim() };
+  if (endIndex === -1) {
+    return { ok: false, error: "missing closing frontmatter delimiter (---)" };
+  }
 
   const afterFence = endIndex + 4;
   if (afterFence < normalized.length && normalized[afterFence] !== "\n") {
-    return { data: {}, body: normalized.trim() };
+    return { ok: false, error: "missing closing frontmatter delimiter (---)" };
   }
 
   const header = normalized.slice(4, endIndex);
@@ -245,13 +265,17 @@ export function parseFrontmatter(input: string): { data: Record<string, unknown>
 
     if (activeArrayKey && /^\s*-\s+/.test(line)) {
       const value = line.replace(/^\s*-\s+/, "");
-      (data[activeArrayKey] as unknown[]).push(parseScalar(value));
+      const scalar = parseScalarStrict(value, activeArrayKey);
+      if (!scalar.ok) return scalar;
+      (data[activeArrayKey] as unknown[]).push(scalar.value);
       continue;
     }
 
     activeArrayKey = null;
     const match = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line);
-    if (!match) continue;
+    if (!match) {
+      return { ok: false, error: `invalid frontmatter line "${trimmed}"` };
+    }
     const [, key, rawValue] = match;
     const value = rawValue.trim();
 
@@ -269,14 +293,30 @@ export function parseFrontmatter(input: string): { data: Record<string, unknown>
       } else {
         data[key] = "";
       }
-    } else if (value.startsWith("[") && value.endsWith("]")) {
-      data[key] = parseInlineArray(value);
+    } else if (value.startsWith("[")) {
+      if (!value.endsWith("]")) {
+        return { ok: false, error: `unclosed array in "${key}"` };
+      }
+      const array = parseInlineArrayStrict(value, key);
+      if (!array.ok) return array;
+      data[key] = array.value;
     } else {
-      data[key] = parseScalar(value);
+      const scalar = parseScalarStrict(value, key);
+      if (!scalar.ok) return scalar;
+      data[key] = scalar.value;
     }
   }
 
-  return { data, body };
+  return { ok: true, data, body };
+}
+
+/** Parses markdown with optional `---` YAML frontmatter into `{ data, body }`. */
+export function parseFrontmatter(input: string): { data: Record<string, unknown>; body: string } {
+  const parsed = parseFrontmatterStrict(input);
+  if (!parsed.ok) {
+    return { data: {}, body: input.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim() };
+  }
+  return { data: parsed.data, body: parsed.body };
 }
 
 const NEEDS_QUOTES = /^[\s"'[{&*!|>%@`#?:,-]|[:#]\s|[\s]$|^(true|false|null|~|-?\d+(\.\d+)?)$/i;
@@ -391,6 +431,13 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
     technologies: [],
     warnings: [],
     skippedPaths: [],
+    skippedFiles: [],
+  };
+
+  const skip = (filePath: string, reason: string) => {
+    result.warnings.push(`Skipped ${filePath}: ${reason}.`);
+    result.skippedPaths.push(filePath);
+    result.skippedFiles.push({ path: filePath, reason });
   };
 
   for (const file of files) {
@@ -402,20 +449,17 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
       try {
         json = JSON.parse(file.content);
       } catch {
-        result.warnings.push(`Skipped ${file.path}: invalid JSON.`);
-        result.skippedPaths.push(file.path);
+        skip(file.path, "invalid JSON");
         continue;
       }
       if (!json || typeof json !== "object" || Array.isArray(json)) {
-        result.warnings.push(`Skipped ${file.path}: expected a JSON object.`);
-        result.skippedPaths.push(file.path);
+        skip(file.path, "expected a JSON object");
         continue;
       }
       const data = json as Record<string, unknown>;
-      const name = str(data.name);
+      const name = typeof data.name === "string" ? data.name.trim() : "";
       if (!name) {
-        result.warnings.push(`Skipped ${file.path}: missing technology name.`);
-        result.skippedPaths.push(file.path);
+        skip(file.path, "missing technology name");
         continue;
       }
       const slug = str(data.slug) || slugFromPath(file.path);
@@ -442,17 +486,28 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
       continue;
     }
 
-    const { data, body } = parseFrontmatter(file.content);
+    const frontmatter = parseFrontmatterStrict(file.content);
+    if (!frontmatter.ok) {
+      skip(file.path, frontmatter.error);
+      continue;
+    }
+    const { data, body } = frontmatter;
     const dates = readDates(data);
     const sort = num(data.order ?? data.sort);
 
     if (kind === "experience") {
+      const role = str(data.role ?? data.title);
+      const company = str(data.company);
+      if (!role && !company) {
+        skip(file.path, "missing required role or company");
+        continue;
+      }
       const extra = extraKeys(data, EXPERIENCE_KEYS);
       result.experience.push({
         path: file.path,
         sha: file.sha,
-        role: str(data.role ?? data.title),
-        company: str(data.company),
+        role,
+        company,
         location: str(data.location),
         descriptor: str(data.descriptor),
         volunteering: bool(data.volunteering),
@@ -471,11 +526,16 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
         },
       });
     } else if (kind === "projects") {
+      const name = str(data.name ?? data.title);
+      if (!name) {
+        skip(file.path, "missing required project name");
+        continue;
+      }
       const extra = extraKeys(data, PROJECT_KEYS);
       result.projects.push({
         path: file.path,
         sha: file.sha,
-        name: str(data.name ?? data.title),
+        name,
         link: str(data.link ?? data.url),
         startYear: dates.startYear,
         startMonth: dates.startMonth,
@@ -492,12 +552,18 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
         },
       });
     } else if (kind === "education") {
+      const degree = str(data.degree ?? data.title);
+      const school = str(data.school ?? data.institution);
+      if (!degree && !school) {
+        skip(file.path, "missing required degree or school");
+        continue;
+      }
       const extra = extraKeys(data, EDUCATION_KEYS);
       result.education.push({
         path: file.path,
         sha: file.sha,
-        degree: str(data.degree ?? data.title),
-        school: str(data.school ?? data.institution),
+        degree,
+        school,
         startYear: dates.startYear,
         startMonth: dates.startMonth,
         endYear: dates.endYear,
@@ -512,11 +578,16 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
         },
       });
     } else if (kind === "achievements") {
+      const title = str(data.title ?? data.name);
+      if (!title) {
+        skip(file.path, "missing required achievement title");
+        continue;
+      }
       const extra = extraKeys(data, ACHIEVEMENT_KEYS);
       result.achievements.push({
         path: file.path,
         sha: file.sha,
-        title: str(data.title ?? data.name),
+        title,
         subtitle: str(data.subtitle ?? data.issuer ?? data.organization),
         startYear: dates.startYear,
         startMonth: dates.startMonth,

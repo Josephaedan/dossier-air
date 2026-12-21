@@ -85,6 +85,12 @@ Set these in the Vercel project under **Settings → Environment Variables**, fo
 
 Vercel's Hobby plan runs its schedules once a day. The frequent work (the job agent, inbox checks and notifications) needs the optional GitHub Actions workflow, described in step 6, or Vercel Pro.
 
+### Automatic portfolio sync (optional)
+
+| Variable | What it is |
+| --- | --- |
+| `CONTENT_SYNC_SECRET` | 32+ random characters, from step 2. A GitHub Actions workflow in your content repository sends it as `Authorization: Bearer <secret>` to `POST /api/content-source/sync` on pushes to the default branch. Unset, the sync endpoint refuses every call. |
+
 ### Public address
 
 | Variable | What it is |

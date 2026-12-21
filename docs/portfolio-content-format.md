@@ -125,3 +125,22 @@ Aliases accepted: `url` for `link`, `sort` for `order`.
 ## GitHub token scope
 
 When connecting a GitHub repository, create a **fine-grained personal access token** scoped to that single repository with **Contents: Read and write** (read-only works for import; write is needed for pull requests in future issues). Dossier Air encrypts the token with a key derived from `DOSSIER_SECRET` and never sends it back to the browser.
+
+## Automatic sync
+
+To re-sync the Public profile automatically whenever the content repository's default branch changes:
+
+1. Set `CONTENT_SYNC_SECRET` (at least 32 random characters, e.g. `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`) in Dossier Air's environment variables and redeploy.
+2. Copy [`docs/examples/sync-portfolio.yml`](examples/sync-portfolio.yml) to `.github/workflows/sync-portfolio.yml` in your content repository (adjust the branch name and optional `paths` filter to match your setup).
+3. In your content repository's **Settings → Secrets and variables → Actions**, add:
+   - `DOSSIER_URL`: your Dossier Air deployment address, e.g. `https://dossier.example.com`
+   - `CONTENT_SYNC_SECRET`: the same secret value set in Dossier Air
+
+On every push to the default branch, the workflow sends `POST /api/content-source/sync` with `Authorization: Bearer <CONTENT_SYNC_SECRET>`. The endpoint:
+
+- Refuses calls without the matching bearer secret (`401`).
+- Runs the same sync as **Sync from portfolio**.
+- Removes entries whose files were deleted from the repository (and deletes the synced **Achievements** section if all achievement files are gone).
+- Skips files that fail to parse (invalid frontmatter, missing closing `---`, invalid JSON, or missing required fields) and reports each by path and reason in `warnings` and `skippedFiles`, while valid files still sync.
+- Re-renders the **Latest resume** after a sync that changed the Public profile while the Public resume is enabled (no-op re-syncs skip rendering).
+- Fails loudly if the workflow receives a non-2xx response (for example `409` if Git mode isn't configured, or `502` if GitHub refuses access).

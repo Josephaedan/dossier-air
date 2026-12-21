@@ -16,6 +16,11 @@ vi.mock("@/lib/prisma", async () => {
 });
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32) } }));
 
+const renderLatestResumeMock = vi.hoisted(() => vi.fn(async () => {}));
+const logServerErrorMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/public-resume/latest", () => ({ renderLatestResume: renderLatestResumeMock }));
+vi.mock("@/lib/log", () => ({ logServerError: logServerErrorMock }));
+
 const prisma = () => db.client!;
 
 /** In-memory fake GitHub REST API server at the `fetch` HTTP boundary. */
@@ -161,6 +166,9 @@ const SAMPLE_FILES: Record<string, string> = {
 
 beforeEach(async () => {
   await resetDatabase(prisma());
+  renderLatestResumeMock.mockReset();
+  renderLatestResumeMock.mockResolvedValue(undefined);
+  logServerErrorMock.mockReset();
   await prisma().profile.update({
     where: { id: TEST_PROFILE_ID },
     data: { headline: "Original Headline", summary: "Original Summary" },
@@ -296,8 +304,9 @@ describe("syncFromPortfolio (#22)", () => {
 
     const second = await syncFromPortfolio(gh.adapter);
     expect(second.added).toBe(0);
-    expect(second.updated).toBe(5);
+    expect(second.updated).toBe(1);
     expect(second.removed).toBe(1);
+    expect(second.changed).toBe(true);
 
     const experiences = await prisma().experience.findMany({ where: { profileId: TEST_PROFILE_ID } });
     expect(experiences).toHaveLength(1);
@@ -507,5 +516,87 @@ describe("syncFromPortfolio (#22)", () => {
 
     await expect(syncFromPortfolio(gh.adapter, { db: prisma() })).rejects.toThrow(ContentSourceError);
     await expect(syncFromPortfolio(gh.adapter, { db: prisma() })).rejects.toThrow(/Public profile/i);
+  });
+
+  it("removes the empty synced Achievements section when all achievement files are deleted (#23)", async () => {
+    const gh = createFakeGitHub(SAMPLE_FILES);
+    await syncFromPortfolio(gh.adapter);
+    expect(await prisma().customSection.count({ where: { profileId: TEST_PROFILE_ID, title: "Achievements" } })).toBe(1);
+
+    gh.files.delete("content/achievements/oss-award.md");
+    const result = await syncFromPortfolio(gh.adapter);
+    expect(result.removed).toBe(1);
+    expect(result.changed).toBe(true);
+    expect(await prisma().customSection.count({ where: { profileId: TEST_PROFILE_ID, title: "Achievements" } })).toBe(0);
+    // Dossier-only Speaking section stays untouched.
+    expect(await prisma().customSection.count({ where: { profileId: TEST_PROFILE_ID, title: "Speaking" } })).toBe(1);
+  });
+
+  it("detects unchanged re-syncs as changed: false and skips renderLatestResume (#23)", async () => {
+    await prisma().setting.create({ data: { key: "publicResume", value: "true" } });
+    const gh = createFakeGitHub(SAMPLE_FILES);
+
+    const first = await syncFromPortfolio(gh.adapter);
+    expect(first.changed).toBe(true);
+    expect(first.latestResumeRendered).toBe(true);
+    expect(renderLatestResumeMock).toHaveBeenCalledTimes(1);
+
+    renderLatestResumeMock.mockClear();
+    const second = await syncFromPortfolio(gh.adapter);
+    expect(second.added).toBe(0);
+    expect(second.updated).toBe(0);
+    expect(second.removed).toBe(0);
+    expect(second.changed).toBe(false);
+    expect(second.latestResumeRendered).toBe(false);
+    expect(renderLatestResumeMock).not.toHaveBeenCalled();
+
+    // Changing only a linked technology triggers an update and re-render.
+    gh.files.set(
+      "content/experience/acme.md",
+      SAMPLE_FILES["content/experience/acme.md"].replace("technologies: [typescript, postgres]", "technologies: [typescript]"),
+    );
+    const third = await syncFromPortfolio(gh.adapter);
+    expect(third.updated).toBe(1);
+    expect(third.changed).toBe(true);
+    expect(third.latestResumeRendered).toBe(true);
+    expect(renderLatestResumeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not render the Latest resume while Public resume is off (#23)", async () => {
+    const gh = createFakeGitHub(SAMPLE_FILES);
+    const result = await syncFromPortfolio(gh.adapter);
+    expect(result.changed).toBe(true);
+    expect(result.latestResumeRendered).toBe(false);
+    expect(renderLatestResumeMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps synced profile changes, logs, and warns when renderLatestResume fails (#23)", async () => {
+    await prisma().setting.create({ data: { key: "publicResume", value: "true" } });
+    renderLatestResumeMock.mockRejectedValueOnce(new Error("Chromium crashed"));
+
+    const gh = createFakeGitHub(SAMPLE_FILES);
+    const result = await syncFromPortfolio(gh.adapter);
+    expect(result.added).toBe(6);
+    expect(result.changed).toBe(true);
+    expect(result.latestResumeRendered).toBe(false);
+    expect(result.warnings.some((w) => /Latest resume/i.test(w))).toBe(true);
+    expect(logServerErrorMock).toHaveBeenCalledTimes(1);
+    expect(await prisma().experience.count({ where: { profileId: TEST_PROFILE_ID } })).toBe(1);
+  });
+
+  it("skips unparseable files and reports them in skippedFiles while valid files sync (#23)", async () => {
+    const gh = createFakeGitHub({
+      ...SAMPLE_FILES,
+      "content/experience/bad.md": "---\nrole: Missing fence\ncompany: Oops",
+      "content/projects/empty.md": "---\nlink: https://example.com\n---\n",
+    });
+    const result = await syncFromPortfolio(gh.adapter);
+    expect(result.added).toBe(6);
+    expect(result.skippedFiles.map((f) => f.path)).toEqual([
+      "content/experience/bad.md",
+      "content/projects/empty.md",
+    ]);
+    expect(result.warnings.some((w) => w.includes("content/experience/bad.md"))).toBe(true);
+    expect(result.warnings.some((w) => w.includes("content/projects/empty.md"))).toBe(true);
   });
 });

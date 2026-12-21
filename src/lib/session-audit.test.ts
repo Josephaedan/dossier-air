@@ -29,6 +29,9 @@ const OPEN_ROUTES = new Set([
   "src/app/api/public/resume/route.ts",
   "src/app/api/public/tailor/route.ts",
   "src/app/api/public/tailor/[id]/route.ts",
+  // Automatic portfolio sync (#23) is called by the content repository's
+  // GitHub Actions workflow with CONTENT_SYNC_SECRET as a bearer token.
+  "src/app/api/content-source/sync/route.ts",
 ]);
 
 const sources = globSync("src/**/*.{ts,tsx}").filter((file) => !/\.test\.tsx?$/.test(file) && !file.startsWith("src/generated/"));
@@ -94,6 +97,12 @@ describe("session checks (E11-5)", () => {
     expect(read("src/lib/public-resume/api.ts")).toContain("if (!settings.publicResume || !(await publicProfileId(settings))) return new Response(null, { status: 404 });");
     // Nothing else is open without a session.
     expect(globSync("src/app/api/public/**/route.ts").map((file) => file.replaceAll("\\", "/")).sort()).toEqual([...OPEN_ROUTES].filter((file) => file.startsWith("src/app/api/public/")).sort());
+  });
+
+  it("checks CONTENT_SYNC_SECRET via scheduleCallAllowed in the portfolio sync route (#23)", () => {
+    const source = read("src/app/api/content-source/sync/route.ts");
+    expect(source).toContain("scheduleCallAllowed(");
+    expect(source).toContain("env.CONTENT_SYNC_SECRET");
   });
 
   it("defines every route handler with route()", () => {

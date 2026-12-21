@@ -2,8 +2,10 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { PortfolioEntryKind } from "@/generated/prisma/enums";
+import { logServerError } from "@/lib/log";
 import { prisma as defaultPrisma } from "@/lib/prisma";
 import { firstProfileId } from "@/lib/profiles";
+import { renderLatestResume } from "@/lib/public-resume/latest";
 import type { SettingsData } from "@/lib/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
@@ -16,6 +18,7 @@ import {
   serializeProject,
   serializeTechnology,
   type EntryMeta,
+  type SkippedFile,
   type TechMeta,
 } from "./format";
 
@@ -33,7 +36,10 @@ export type SyncResult = {
   added: number;
   updated: number;
   removed: number;
+  changed: boolean;
+  latestResumeRendered: boolean;
   warnings: string[];
+  skippedFiles: SkippedFile[];
 };
 
 const ACHIEVEMENTS_SECTION_TITLE = "Achievements";
@@ -42,6 +48,27 @@ const normalizeKey = (value: string) => value.trim().toLowerCase();
 
 const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entry]) => entry !== undefined)
+    .toSorted(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(",")}}`;
+}
+
+const jsonEqual = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b);
+
+function fieldsEqual<T extends Record<string, unknown>>(existing: T, next: Partial<T>): boolean {
+  return (Object.keys(next) as (keyof T)[]).every((key) => existing[key] === next[key]);
+}
+
+function sameIdSet(existingIds: readonly string[], nextIds: readonly string[]): boolean {
+  if (existingIds.length !== nextIds.length) return false;
+  const set = new Set(existingIds);
+  return nextIds.every((id) => set.has(id));
+}
 
 async function resolvePublicProfileId(settings: Pick<SettingsData, "publicProfileId">, db: PrismaClient): Promise<string | null> {
   if (settings.publicProfileId === null) return firstProfileId(db);
@@ -62,14 +89,15 @@ async function resolvePublicProfileId(settings: Pick<SettingsData, "publicProfil
  */
 export async function syncFromPortfolio(
   adapter: GitContentAdapter,
-  options: { profileId?: string; db?: PrismaClient } = {},
+  options: { profileId?: string; db?: PrismaClient; renderLatest?: boolean } = {},
 ): Promise<SyncResult> {
   const db = options.db ?? defaultPrisma;
   const files = await adapter.readContent();
   const parsed = parsePortfolioFiles(files, { contentPath: adapter.contentPath });
 
   const settings = await loadSettings(db);
-  const profileId = options.profileId ?? (await resolvePublicProfileId(settings, db));
+  const publicProfileId = await resolvePublicProfileId(settings, db);
+  const profileId = options.profileId ?? publicProfileId;
   if (!profileId) {
     throw new ContentSourceError("Choose a Public profile before syncing from portfolio.");
   }
@@ -78,9 +106,16 @@ export async function syncFromPortfolio(
   let updated = 0;
   let removed = 0;
   const warnings = [...parsed.warnings];
+  const skippedFiles: SkippedFile[] = [...parsed.skippedFiles];
   const seenPaths = new Set<string>(parsed.skippedPaths);
   const activeExpIds = new Set<string>();
   const activeProjIds = new Set<string>();
+
+  const recordSkip = (filePath: string, reason: string) => {
+    warnings.push(`Skipped ${filePath}: ${reason}.`);
+    skippedFiles.push({ path: filePath, reason });
+    seenPaths.add(filePath);
+  };
 
   await db.$transaction(async (tx) => {
     const existingEntries = await tx.portfolioEntry.findMany({ where: { profileId } });
@@ -116,28 +151,33 @@ export async function syncFromPortfolio(
 
         if (found) {
           if (conflictingId && conflictingId !== found.id) {
-            warnings.push(`Skipped ${tech.path}: skill name "${tech.name}" is already used by another entry.`);
-            seenPaths.add(tech.path);
+            recordSkip(tech.path, `skill name "${tech.name}" is already used by another entry`);
             continue;
           }
+          const techMeta: TechMeta = { ...tech.meta, ...(wasAdopted ? { adopted: true } : {}) };
+          const nextSha = tech.sha ?? "";
+          const rowChanged = !fieldsEqual(found, { name: tech.name, group: tech.group, sort });
+          const entryChanged = existing.entryId !== found.id || existing.sha !== nextSha || !jsonEqual(existing.meta, techMeta);
           skillIdByLowerName.delete(normalizeKey(found.name));
-          await tx.skill.update({
-            where: { id: found.id },
-            data: { name: tech.name, group: tech.group, sort },
-          });
+          if (rowChanged) {
+            await tx.skill.update({
+              where: { id: found.id },
+              data: { name: tech.name, group: tech.group, sort },
+            });
+          }
           skillIdByLowerName.set(lowerName, found.id);
           skillId = found.id;
-          updated += 1;
-          const techMeta: TechMeta = { ...tech.meta, ...(wasAdopted ? { adopted: true } : {}) };
-          await tx.portfolioEntry.update({
-            where: { id: existing.id },
-            data: { entryId: skillId, meta: techMeta as object, sha: tech.sha ?? "" },
-          });
+          if (entryChanged) {
+            await tx.portfolioEntry.update({
+              where: { id: existing.id },
+              data: { entryId: skillId, meta: techMeta as object, sha: nextSha },
+            });
+          }
+          if (rowChanged || entryChanged) updated += 1;
         } else if (conflictingId) {
           const otherEntry = existingTechEntryBySkillId.get(conflictingId);
           if (claimedSkillIds.has(conflictingId) || (otherEntry && otherEntry.path !== tech.path)) {
-            warnings.push(`Skipped ${tech.path}: duplicate technology name "${tech.name}".`);
-            seenPaths.add(tech.path);
+            recordSkip(tech.path, `duplicate technology name "${tech.name}"`);
             continue;
           }
           await tx.skill.update({ where: { id: conflictingId }, data: { group: tech.group, sort } });
@@ -165,6 +205,7 @@ export async function syncFromPortfolio(
           const otherEntry = existingTechEntryBySkillId.get(byNameId);
           if (claimedSkillIds.has(byNameId) || (otherEntry && otherEntry.path !== tech.path)) {
             warnings.push(`Skipped ${tech.path}: duplicate technology name "${tech.name}".`);
+            skippedFiles.push({ path: tech.path, reason: `duplicate technology name "${tech.name}"` });
             if (existing) seenPaths.add(tech.path);
             continue;
           }
@@ -246,20 +287,40 @@ export async function syncFromPortfolio(
       };
 
       let entryId: string;
+      const skillIds = resolveSkillIds(exp.technologies);
+      const nextSha = exp.sha ?? "";
+      let linksChanged = true;
       if (existing && existing.kind === PortfolioEntryKind.EXPERIENCE) {
-        const found = await tx.experience.findUnique({ where: { id: existing.entryId } });
+        const found = await tx.experience.findUnique({
+          where: { id: existing.entryId },
+          include: { skills: { select: { skillId: true } } },
+        });
         if (found) {
-          await tx.experience.update({ where: { id: found.id }, data });
+          const rowChanged = !fieldsEqual(found, data);
+          linksChanged = !sameIdSet(
+            found.skills.map((link) => link.skillId),
+            skillIds,
+          );
+          const entryChanged = existing.entryId !== found.id || existing.sha !== nextSha || !jsonEqual(existing.meta, meta);
+          if (rowChanged) {
+            await tx.experience.update({ where: { id: found.id }, data });
+          }
           entryId = found.id;
-          updated += 1;
+          if (entryChanged) {
+            await tx.portfolioEntry.update({
+              where: { id: existing.id },
+              data: { entryId, meta: meta as object, sha: nextSha },
+            });
+          }
+          if (rowChanged || linksChanged || entryChanged) updated += 1;
         } else {
           entryId = (await tx.experience.create({ data: { profileId, ...data } })).id;
           added += 1;
+          await tx.portfolioEntry.update({
+            where: { id: existing.id },
+            data: { entryId, meta: meta as object, sha: nextSha },
+          });
         }
-        await tx.portfolioEntry.update({
-          where: { id: existing.id },
-          data: { entryId, meta: meta as object, sha: exp.sha ?? "" },
-        });
       } else {
         entryId = (await tx.experience.create({ data: { profileId, ...data } })).id;
         added += 1;
@@ -271,20 +332,21 @@ export async function syncFromPortfolio(
             path: exp.path,
             entryId,
             meta: meta as object,
-            sha: exp.sha ?? "",
+            sha: nextSha,
           },
-          update: { entryId, meta: meta as object, sha: exp.sha ?? "" },
+          update: { entryId, meta: meta as object, sha: nextSha },
         });
       }
 
       activeExpIds.add(entryId);
-      const skillIds = resolveSkillIds(exp.technologies);
-      await tx.experienceSkill.deleteMany({ where: { experienceId: entryId } });
-      if (skillIds.length > 0) {
-        await tx.experienceSkill.createMany({
-          data: skillIds.map((skillId) => ({ experienceId: entryId, skillId })),
-          skipDuplicates: true,
-        });
+      if (linksChanged) {
+        await tx.experienceSkill.deleteMany({ where: { experienceId: entryId } });
+        if (skillIds.length > 0) {
+          await tx.experienceSkill.createMany({
+            data: skillIds.map((skillId) => ({ experienceId: entryId, skillId })),
+            skipDuplicates: true,
+          });
+        }
       }
     }
 
@@ -310,20 +372,40 @@ export async function syncFromPortfolio(
         ...(proj.technologies.length > 0 ? { techOrder: proj.technologies } : {}),
       };
       let entryId: string;
+      const skillIds = resolveSkillIds(proj.technologies);
+      const nextSha = proj.sha ?? "";
+      let linksChanged = true;
       if (existing && existing.kind === PortfolioEntryKind.PROJECT) {
-        const found = await tx.project.findUnique({ where: { id: existing.entryId } });
+        const found = await tx.project.findUnique({
+          where: { id: existing.entryId },
+          include: { skills: { select: { skillId: true } } },
+        });
         if (found) {
-          await tx.project.update({ where: { id: found.id }, data });
+          const rowChanged = !fieldsEqual(found, data);
+          linksChanged = !sameIdSet(
+            found.skills.map((link) => link.skillId),
+            skillIds,
+          );
+          const entryChanged = existing.entryId !== found.id || existing.sha !== nextSha || !jsonEqual(existing.meta, meta);
+          if (rowChanged) {
+            await tx.project.update({ where: { id: found.id }, data });
+          }
           entryId = found.id;
-          updated += 1;
+          if (entryChanged) {
+            await tx.portfolioEntry.update({
+              where: { id: existing.id },
+              data: { entryId, meta: meta as object, sha: nextSha },
+            });
+          }
+          if (rowChanged || linksChanged || entryChanged) updated += 1;
         } else {
           entryId = (await tx.project.create({ data: { profileId, ...data } })).id;
           added += 1;
+          await tx.portfolioEntry.update({
+            where: { id: existing.id },
+            data: { entryId, meta: meta as object, sha: nextSha },
+          });
         }
-        await tx.portfolioEntry.update({
-          where: { id: existing.id },
-          data: { entryId, meta: meta as object, sha: proj.sha ?? "" },
-        });
       } else {
         entryId = (await tx.project.create({ data: { profileId, ...data } })).id;
         added += 1;
@@ -335,20 +417,21 @@ export async function syncFromPortfolio(
             path: proj.path,
             entryId,
             meta: meta as object,
-            sha: proj.sha ?? "",
+            sha: nextSha,
           },
-          update: { entryId, meta: meta as object, sha: proj.sha ?? "" },
+          update: { entryId, meta: meta as object, sha: nextSha },
         });
       }
 
       activeProjIds.add(entryId);
-      const skillIds = resolveSkillIds(proj.technologies);
-      await tx.projectSkill.deleteMany({ where: { projectId: entryId } });
-      if (skillIds.length > 0) {
-        await tx.projectSkill.createMany({
-          data: skillIds.map((skillId) => ({ projectId: entryId, skillId })),
-          skipDuplicates: true,
-        });
+      if (linksChanged) {
+        await tx.projectSkill.deleteMany({ where: { projectId: entryId } });
+        if (skillIds.length > 0) {
+          await tx.projectSkill.createMany({
+            data: skillIds.map((skillId) => ({ projectId: entryId, skillId })),
+            skipDuplicates: true,
+          });
+        }
       }
     }
 
@@ -369,21 +452,32 @@ export async function syncFromPortfolio(
         sort,
       };
 
+      const nextSha = edu.sha ?? "";
       if (existing && existing.kind === PortfolioEntryKind.EDUCATION) {
         const found = await tx.education.findUnique({ where: { id: existing.entryId } });
         let entryId: string;
         if (found) {
-          await tx.education.update({ where: { id: found.id }, data });
+          const rowChanged = !fieldsEqual(found, data);
+          const entryChanged = existing.entryId !== found.id || existing.sha !== nextSha || !jsonEqual(existing.meta, edu.meta);
+          if (rowChanged) {
+            await tx.education.update({ where: { id: found.id }, data });
+          }
           entryId = found.id;
-          updated += 1;
+          if (entryChanged) {
+            await tx.portfolioEntry.update({
+              where: { id: existing.id },
+              data: { entryId, meta: edu.meta as object, sha: nextSha },
+            });
+          }
+          if (rowChanged || entryChanged) updated += 1;
         } else {
           entryId = (await tx.education.create({ data: { profileId, ...data } })).id;
           added += 1;
+          await tx.portfolioEntry.update({
+            where: { id: existing.id },
+            data: { entryId, meta: edu.meta as object, sha: nextSha },
+          });
         }
-        await tx.portfolioEntry.update({
-          where: { id: existing.id },
-          data: { entryId, meta: edu.meta as object, sha: edu.sha ?? "" },
-        });
       } else {
         const entryId = (await tx.education.create({ data: { profileId, ...data } })).id;
         added += 1;
@@ -395,9 +489,9 @@ export async function syncFromPortfolio(
             path: edu.path,
             entryId,
             meta: edu.meta as object,
-            sha: edu.sha ?? "",
+            sha: nextSha,
           },
-          update: { entryId, meta: edu.meta as object, sha: edu.sha ?? "" },
+          update: { entryId, meta: edu.meta as object, sha: nextSha },
         });
       }
     }
@@ -446,21 +540,32 @@ export async function syncFromPortfolio(
             sort,
           };
 
+          const nextSha = ach.sha ?? "";
           if (existing && existing.kind === PortfolioEntryKind.ACHIEVEMENT) {
             const found = await tx.customItem.findUnique({ where: { id: existing.entryId } });
             let entryId: string;
             if (found) {
-              await tx.customItem.update({ where: { id: found.id }, data });
+              const rowChanged = found.sectionId !== section.id || !fieldsEqual(found, data);
+              const entryChanged = existing.entryId !== found.id || existing.sha !== nextSha || !jsonEqual(existing.meta, ach.meta);
+              if (rowChanged) {
+                await tx.customItem.update({ where: { id: found.id }, data: { sectionId: section.id, ...data } });
+              }
               entryId = found.id;
-              updated += 1;
+              if (entryChanged) {
+                await tx.portfolioEntry.update({
+                  where: { id: existing.id },
+                  data: { entryId, meta: ach.meta as object, sha: nextSha },
+                });
+              }
+              if (rowChanged || entryChanged) updated += 1;
             } else {
               entryId = (await tx.customItem.create({ data: { sectionId: section.id, ...data } })).id;
               added += 1;
+              await tx.portfolioEntry.update({
+                where: { id: existing.id },
+                data: { entryId, meta: ach.meta as object, sha: nextSha },
+              });
             }
-            await tx.portfolioEntry.update({
-              where: { id: existing.id },
-              data: { entryId, meta: ach.meta as object, sha: ach.sha ?? "" },
-            });
           } else {
             const entryId = (await tx.customItem.create({ data: { sectionId: section.id, ...data } })).id;
             added += 1;
@@ -472,9 +577,9 @@ export async function syncFromPortfolio(
                 path: ach.path,
                 entryId,
                 meta: ach.meta as object,
-                sha: ach.sha ?? "",
+                sha: nextSha,
               },
-              update: { entryId, meta: ach.meta as object, sha: ach.sha ?? "" },
+              update: { entryId, meta: ach.meta as object, sha: nextSha },
             });
           }
         }
@@ -486,6 +591,7 @@ export async function syncFromPortfolio(
     // and projects don't keep an unused portfolio-created skill alive.
     const stale = existingEntries.filter((entry) => !seenPaths.has(entry.path));
     const staleTechnologies: typeof stale = [];
+    const affectedAchievementSectionIds = new Set<string>();
     for (const entry of stale) {
       if (entry.kind === PortfolioEntryKind.EXPERIENCE) {
         await tx.experience.deleteMany({ where: { id: entry.entryId, profileId } });
@@ -494,6 +600,8 @@ export async function syncFromPortfolio(
       } else if (entry.kind === PortfolioEntryKind.EDUCATION) {
         await tx.education.deleteMany({ where: { id: entry.entryId, profileId } });
       } else if (entry.kind === PortfolioEntryKind.ACHIEVEMENT) {
+        const item = await tx.customItem.findUnique({ where: { id: entry.entryId }, select: { sectionId: true } });
+        if (item) affectedAchievementSectionIds.add(item.sectionId);
         await tx.customItem.deleteMany({ where: { id: entry.entryId } });
       } else if (entry.kind === PortfolioEntryKind.TECHNOLOGY) {
         staleTechnologies.push(entry);
@@ -501,6 +609,13 @@ export async function syncFromPortfolio(
       }
       await tx.portfolioEntry.delete({ where: { id: entry.id } });
       removed += 1;
+    }
+
+    for (const sectionId of affectedAchievementSectionIds) {
+      const remaining = await tx.customItem.count({ where: { sectionId } });
+      if (remaining === 0) {
+        await tx.customSection.deleteMany({ where: { id: sectionId, profileId } });
+      }
     }
 
     for (const entry of staleTechnologies) {
@@ -523,6 +638,18 @@ export async function syncFromPortfolio(
   const syncedAt = new Date().toISOString();
   await saveSettings({ contentSourceLastSyncedAt: syncedAt }, db);
 
+  const changed = added + updated + removed > 0;
+  let latestResumeRendered = false;
+  if (changed && settings.publicResume && options.renderLatest !== false && profileId === publicProfileId) {
+    try {
+      await renderLatestResume();
+      latestResumeRendered = true;
+    } catch (error) {
+      logServerError("Rendering latest resume after portfolio sync", error);
+      warnings.push("Synced profile changes, but failed to re-render the Latest resume.");
+    }
+  }
+
   return {
     syncedAt,
     counts: {
@@ -535,7 +662,10 @@ export async function syncFromPortfolio(
     added,
     updated,
     removed,
+    changed,
+    latestResumeRendered,
     warnings,
+    skippedFiles,
   };
 }
 
