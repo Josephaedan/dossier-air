@@ -9,6 +9,7 @@ import { renderPdf } from "@/lib/pdf/render";
 import { cancelJob } from "@/lib/jobs/runner";
 import { saveProfileSettings } from "@/lib/profiles";
 import { loadPublicResumeDocument } from "@/lib/public-resume/document";
+import { POSTING_FILE_MESSAGES, POSTING_UPLOAD_MAX_BYTES } from "@/lib/public-resume/posting-file";
 import { DAY_MS, hashVisitorIp, HOUR_MS } from "@/lib/public-resume/rate-limit";
 import { latestResumeTiming } from "@/lib/public-resume/render-job";
 import { changePublicResume } from "@/lib/public-resume/settings";
@@ -17,6 +18,7 @@ import { DEFAULT_SECTION_LAYOUT } from "@/lib/resume-sections";
 import { saveSettings } from "@/lib/settings-data";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
+import { docxWith, pdfWith } from "@/test/resume-files";
 import { factorsAnswer } from "@/test/scoring";
 
 import { seedBuiltIns } from "../../../../../prisma/seed/built-ins";
@@ -91,6 +93,19 @@ const postRequest = (body: unknown, headers: Record<string, string> = {}) =>
     headers: { host: "dossier.example", "content-type": "application/json", ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
+
+const postFormRequest = (form: FormData, headers: Record<string, string> = {}) =>
+  new Request("https://dossier.example/api/public/tailor", {
+    method: "POST",
+    headers: { host: "dossier.example", ...headers },
+    body: form,
+  });
+
+const fileForm = (bytes: Uint8Array, filename: string, type: string) => {
+  const form = new FormData();
+  form.set("file", new File([Buffer.from(bytes)], filename, { type }));
+  return form;
+};
 
 const pdfRequest = (id: string, headers: Record<string, string> = {}, method = "GET") =>
   new Request(`https://dossier.example/api/public/tailor/${id}`, {
@@ -399,6 +414,182 @@ describe("POST /api/public/tailor: abuse guards (#17)", () => {
     expect(payload.kind).toBe("rate-limit");
     expect(payload.retryAfterSeconds).toBe(retryAfter);
     expect(payload.error).toMatch(/^You've reached the limit for tailored resumes\. Try again in \d+ hours\.$/);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+describe("POST /api/public/tailor: uploaded postings (#19)", () => {
+  it.each([
+    {
+      label: "PDF",
+      bytes: () => pdfWith(POSTING.split("\n")),
+      filename: "posting.pdf",
+      mimeType: "application/pdf",
+    },
+    {
+      label: "Word (.docx)",
+      bytes: () => docxWith(POSTING.split("\n")),
+      filename: "posting.docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+    {
+      label: "plain text (.txt)",
+      bytes: () => new TextEncoder().encode(POSTING),
+      filename: "posting.txt",
+      mimeType: "text/plain",
+    },
+    {
+      label: "Markdown (.md)",
+      bytes: () => new TextEncoder().encode(`# Senior Backend Engineer at Northwind\n\n- 5+ years **TypeScript**\n- Kubernetes experience`),
+      filename: "posting.md",
+      mimeType: "text/markdown",
+    },
+  ])("accepts an uploaded $label posting and streams Match notes and PDF link", async ({ bytes, filename, mimeType }) => {
+    await changePublicResume({ on: true, themeId: "classic" });
+    await saveSettings({ publicOrigins: [ME] });
+
+    const response = await POST(postFormRequest(fileForm(bytes(), filename, mimeType), { origin: ME }), undefined as never);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+    expect(response.headers.get("access-control-allow-origin")).toBe(ME);
+
+    const events = await readSse(response);
+    expect(events.filter((e) => e.event === "progress").map((e) => (e.data as { step: string }).step)).toEqual([
+      "reading",
+      "matching",
+      "writing",
+      "rendering",
+    ]);
+    const result = events.find((e) => e.event === "result")!.data as {
+      pdfUrl: string;
+      matchNotes: { band: string; hit: number; total: number };
+    };
+    expect(result.matchNotes.band).toBe("Good fit");
+    expect(result.matchNotes.hit).toBe(1);
+    expect(result.matchNotes.total).toBe(2);
+
+    // Extracted text actually flowed into the AI extraction call.
+    const extractPrompt = ai.calls.find((call) => call.json?.name === "extracted_posting")!.messages[0].content;
+    expect(extractPrompt).toContain("Senior Backend Engineer at Northwind");
+    expect(extractPrompt).toContain("Kubernetes experience");
+
+    const id = new URL(result.pdfUrl).pathname.split("/").pop()!;
+    const pdfResponse = await GET_PDF(pdfRequest(id, { origin: ME }), pdfContext(id));
+    expect(pdfResponse.status).toBe(200);
+    expect(pdfResponse.headers.get("content-type")).toBe("application/pdf");
+  });
+
+  it("accepts pasted posting text in the multipart posting field", async () => {
+    await changePublicResume({ on: true });
+    const form = new FormData();
+    form.set("posting", POSTING);
+
+    const response = await POST(postFormRequest(form), undefined as never);
+    expect(response.status).toBe(200);
+    const events = await readSse(response);
+    expect(events.some((e) => e.event === "result")).toBe(true);
+  });
+
+  it("uses the multipart posting field when file is an empty unselected input, and rejects when posting is absent", async () => {
+    await changePublicResume({ on: true });
+
+    const withPosting = new FormData();
+    withPosting.set("file", new File([], "", { type: "application/octet-stream" }));
+    withPosting.set("posting", POSTING);
+    const response = await POST(postFormRequest(withPosting), undefined as never);
+    expect(response.status).toBe(200);
+    const events = await readSse(response);
+    expect(events.some((e) => e.event === "result")).toBe(true);
+
+    // Browser form submissions send filename="" which parses back as a 0-byte unnamed File.
+    const boundary = "empty-file-boundary";
+    const browserBody = [
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="file"; filename=""',
+      "Content-Type: application/octet-stream",
+      "",
+      "",
+      `--${boundary}`,
+      'Content-Disposition: form-data; name="posting"',
+      "",
+      POSTING,
+      `--${boundary}--`,
+      "",
+    ].join("\r\n");
+    const browserResponse = await POST(
+      new Request("https://dossier.example/api/public/tailor", {
+        method: "POST",
+        headers: { host: "dossier.example", "content-type": `multipart/form-data; boundary=${boundary}` },
+        body: browserBody,
+      }),
+      undefined as never,
+    );
+    expect(browserResponse.status).toBe(200);
+    expect((await readSse(browserResponse)).some((e) => e.event === "result")).toBe(true);
+
+    const withoutPosting = new FormData();
+    withoutPosting.set("file", new File([], "", { type: "application/octet-stream" }));
+    const emptyResponse = await POST(postFormRequest(withoutPosting), undefined as never);
+    expect(emptyResponse.status).toBe(400);
+  });
+
+  it("rejects unsupported file types with 400 and makes zero AI calls", async () => {
+    await changePublicResume({ on: true });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+    const response = await POST(postFormRequest(fileForm(png, "posting.png", "image/png")), undefined as never);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: POSTING_FILE_MESSAGES.wrongType });
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("rejects uploads over 4 MB with 413 (both by content-length and actual bytes) and makes zero AI calls", async () => {
+    await changePublicResume({ on: true });
+
+    const byHeader = await POST(
+      postFormRequest(fileForm(new TextEncoder().encode(POSTING), "posting.txt", "text/plain"), {
+        "content-length": String(POSTING_UPLOAD_MAX_BYTES + 64 * 1024 + 1),
+      }),
+      undefined as never,
+    );
+    expect(byHeader.status).toBe(413);
+    expect(await byHeader.json()).toEqual({ error: POSTING_FILE_MESSAGES.tooBig });
+
+    const bySize = await POST(
+      postFormRequest(fileForm(new Uint8Array(POSTING_UPLOAD_MAX_BYTES + 1), "huge.pdf", "application/pdf")),
+      undefined as never,
+    );
+    expect(bySize.status).toBe(413);
+    expect(await bySize.json()).toEqual({ error: POSTING_FILE_MESSAGES.tooBig });
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("rejects uploaded files whose extracted text exceeds MAX_POSTING_CHARACTERS with 400 and kind too-large before any AI call", async () => {
+    await changePublicResume({ on: true });
+    const tooLong = new TextEncoder().encode("a".repeat(MAX_POSTING_CHARACTERS + 1));
+    const response = await POST(postFormRequest(fileForm(tooLong, "long.txt", "text/plain")), undefined as never);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: POSTING_FILE_MESSAGES.tooLarge,
+      kind: "too-large",
+    });
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("rejects malformed multipart bodies and missing fields with 400 and makes zero AI calls", async () => {
+    await changePublicResume({ on: true });
+
+    const malformed = await POST(
+      new Request("https://dossier.example/api/public/tailor", {
+        method: "POST",
+        headers: { host: "dossier.example", "content-type": "multipart/form-data; boundary=broken" },
+        body: "not valid multipart",
+      }),
+      undefined as never,
+    );
+    expect(malformed.status).toBe(400);
+
+    const empty = await POST(postFormRequest(new FormData()), undefined as never);
+    expect(empty.status).toBe(400);
     expect(ai.calls).toHaveLength(0);
   });
 });

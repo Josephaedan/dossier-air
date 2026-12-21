@@ -40,6 +40,7 @@ export const TAILOR_STEPS = [
 
 export type TailorProgress = (typeof TAILOR_STEPS)[number];
 
+/** Error message when a pasted or extracted posting exceeds `MAX_POSTING_CHARACTERS`. */
 export const POSTING_TOO_LARGE_MESSAGE = `Keep the job posting under ${MAX_POSTING_CHARACTERS.toLocaleString("en-US")} characters.`;
 
 /** Request body accepted by `POST /api/public/tailor`. */
