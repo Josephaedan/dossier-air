@@ -22,6 +22,9 @@ const OPEN_ROUTES = new Set([
   "src/app/api/oauth/protected-resource/route.ts",
   "src/app/api/oauth/register/route.ts",
   "src/app/api/oauth/token/route.ts",
+  // The Public resume's addresses (#15) are called by Visitors, who never sign
+  // in: publicApi() answers 404 while it's off and checks the allowed sites.
+  "src/app/api/public/resume/route.ts",
 ]);
 
 const sources = globSync("src/**/*.{ts,tsx}").filter((file) => !/\.test\.tsx?$/.test(file) && !file.startsWith("src/generated/"));
@@ -78,6 +81,15 @@ describe("session checks (E11-5)", () => {
     for (const file of [...OPEN_ROUTES].filter((entry) => /\/api\/(mcp|oauth)\//.test(entry))) {
       expect(read(file), file).toContain("if (!(await connectorSince())) return new Response(null, { status: 404 });");
     }
+  });
+
+  it("makes every Public resume address with publicApi(), which answers 404 while it's off and checks the allowed sites (#15)", () => {
+    const routes = globSync("src/app/api/public/**/route.ts");
+    expect(routes.length).toBeGreaterThan(0);
+    for (const file of routes) expect(read(file), file).toMatch(/=\s*publicApi\(/);
+    expect(read("src/lib/public-resume/api.ts")).toContain("if (!settings.publicResume) return new Response(null, { status: 404 });");
+    // Nothing else is open without a session.
+    expect(globSync("src/app/api/public/**/route.ts").map((file) => file.replaceAll("\\", "/")).sort()).toEqual([...OPEN_ROUTES].filter((file) => file.startsWith("src/app/api/public/")).sort());
   });
 
   it("defines every route handler with route()", () => {

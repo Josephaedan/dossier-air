@@ -10,7 +10,7 @@ import { messages } from "@/lib/messages";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** The host the browser used: `X-Forwarded-Host` from the reverse proxy, otherwise `Host`. */
-function requestHost(headers: Headers): string | undefined {
+export function requestHost(headers: Headers): string | undefined {
   const forwarded = headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   return (forwarded || headers.get("host"))?.toLowerCase();
 }

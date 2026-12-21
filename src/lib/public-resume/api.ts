@@ -1,0 +1,69 @@
+import "server-only";
+
+import { unstable_rethrow } from "next/navigation";
+import { NextResponse } from "next/server";
+
+import { logServerError } from "@/lib/log";
+import { messages } from "@/lib/messages";
+import { requestHost } from "@/lib/route";
+import { loadSettings } from "@/lib/settings-data";
+
+// The Public resume's addresses (ADR-0009) are called by Visitors' browsers,
+// from the Owner's own sites. Every one is made with publicApi(): while the
+// Public resume is off it answers 404 as if it didn't exist, and it answers a
+// browser only when its site is on the Owner's list (CORS), and no one else's.
+
+/** The methods the public addresses take. */
+const ALLOWED_METHODS = "GET, OPTIONS";
+
+type PublicHandler = (request: Request) => Promise<Response>;
+
+/**
+ * Whether a browser on `origin` may call: no Origin (a plain link, a download,
+ * a script) always may, as may the deployment's own pages; any other site
+ * must be on the Owner's list.
+ */
+function allowed(request: Request, origin: string | null, allowedOrigins: readonly string[]): boolean {
+  if (origin === null) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  try {
+    return new URL(origin).host.toLowerCase() === requestHost(request.headers);
+  } catch {
+    return false;
+  }
+}
+
+/** Wraps a public address's handler. Export the result as GET and as OPTIONS, for the browser's preflight. */
+export function publicApi(handler: PublicHandler): (request: Request, context?: unknown) => Promise<Response> {
+  return async (request) => {
+    const settings = await loadSettings();
+    if (!settings.publicResume) return new Response(null, { status: 404 });
+
+    const origin = request.headers.get("origin");
+    if (!allowed(request, origin, settings.publicOrigins)) return NextResponse.json({ error: messages.siteNotAllowed }, { status: 403, headers: { vary: "Origin" } });
+
+    let response: Response;
+    if (request.method === "OPTIONS") {
+      response = new Response(null, {
+        status: 204,
+        headers: {
+          "access-control-allow-methods": ALLOWED_METHODS,
+          "access-control-allow-headers": request.headers.get("access-control-request-headers") ?? "content-type",
+          "access-control-max-age": "86400",
+        },
+      });
+    } else {
+      try {
+        response = await handler(request);
+      } catch (error) {
+        unstable_rethrow(error);
+        logServerError(`${request.method} ${new URL(request.url).pathname}`, error);
+        response = NextResponse.json({ error: messages.unexpected }, { status: 500 });
+      }
+    }
+    // A browser's answer depends on who asked, so caches keep one per site.
+    response.headers.append("vary", "Origin");
+    if (origin !== null && settings.publicOrigins.includes(origin)) response.headers.set("access-control-allow-origin", origin);
+    return response;
+  };
+}
