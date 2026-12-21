@@ -47,7 +47,7 @@ jobs:
       - uses: ./.github/actions/e2e-setup
 
       - name: Record the spec
-        run: yarn test:e2e:record "$SPEC"
+        run: yarn test:e2e:record e2e/agent.spec.ts  # TEMPORARY: the spec is hard-coded until the cleanup commit
         env:
           SPEC: ${{ inputs.spec }}
 
