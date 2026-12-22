@@ -4,15 +4,16 @@ Next.js 16 (App Router) + Prisma 7 + PostgreSQL, with Yarn 4. You run it on your
 
 ## Getting started
 
-You need Node 24, a Postgres database and a Blob store token if you want PDFs (see below). Any local or hosted Postgres works: create an empty database and put its address in `DATABASE_URL`.
+You need Node 24 and an empty Postgres database (any local or hosted Postgres works), and a Blob store token for the features listed below.
 
 ```bash
+createdb dossier                # an empty database; or: psql -U postgres -c 'CREATE DATABASE dossier'
 cp .env.example .env
 corepack enable                 # makes the Yarn version in package.json available
 yarn install
 yarn hash-password              # set DOSSIER_PASSWORD in .env to what it prints
 # set DOSSIER_SECRET (openssl rand -base64 32) in .env
-# set DATABASE_URL in .env to your Postgres database
+# set DATABASE_URL in .env to that database's address
 yarn generate                   # the Prisma Client
 yarn prisma migrate deploy
 yarn prisma db seed             # the built-in themes, an empty profile and default settings
@@ -30,7 +31,7 @@ import { env } from "@/lib/env";
 
 Starting the app only validates the environment. It doesn't migrate or seed the database, so run `yarn prisma migrate deploy` after pulling changes that add a migration, and `yarn generate` after any change to `prisma/schema.prisma`.
 
-PDFs, backups, imports and the Latest resume are kept in a private Vercel Blob store, so they need `BLOB_READ_WRITE_TOKEN` (there is no local-folder fallback; see [Your data](#your-data)). Without it the rest of the app still works. Printing a PDF locally uses the Chromium Playwright installs: run `yarn playwright install chromium` once.
+Files that outlive a request are kept in a private Vercel Blob store, and there is no local-folder fallback (see [Your data](#your-data)). These need `BLOB_READ_WRITE_TOKEN`: PDF downloads and Download all PDFs, backups (nightly, manual, and the one an import or a restore writes first), restoring a backup, large imports, the Latest resume, a Visitor's tailored PDF, and Delete everything (it clears the database first and then fails on the Blob deletions). Settings → Data and backups also lists the backups from Blob. Export and the pages that don't touch those files don't use it. Printing a PDF locally uses the Chromium Playwright installs: run `yarn playwright install chromium` once.
 
 ## Yarn
 
@@ -108,6 +109,17 @@ Change an application's status only through `setStatus` in `src/lib/status-actio
 yarn prisma db seed -- --demo           # refuses if you already have a profile or applications
 yarn prisma db seed -- --demo --reset   # deletes your profile and applications first
 ```
+
+### Reset
+
+To start over with an empty database, drop and recreate it, apply the migrations and seed it (this deletes everything in the database `DATABASE_URL` points to):
+
+```bash
+yarn prisma migrate reset --force
+yarn prisma db seed
+```
+
+The files in your Blob store are not touched; Delete everything in Settings clears those too.
 
 ## Resume themes
 
@@ -212,7 +224,7 @@ Dossier Air reads job postings and writes drafts with the model you choose in Se
 
 A server that speaks OpenAI's API with a difference (an address people tend to get wrong, a header it requires, a field every request needs) doesn't need a provider of its own: give it an entry in `src/lib/ai/providers/servers.ts` and a case in `servers.test.ts`. DeepSeek, OpenRouter and OpenCode are there already.
 
-Long AI tasks run as background jobs (`src/lib/jobs`): the page follows their named steps as they happen and picks them up again after a reload. A job's input and result hold personal data, so they don't last: a job that works on an application names it (`startJob(…, { applicationId })`) and is deleted with it, and finished jobs are deleted once they're older than **Keep task data for** in Settings → Your data (`src/lib/jobs/retention.ts`). Keep nothing in a job that has to outlast that; Undo on a toast and a page reattaching after a reload are fine. The prompts live in `src/lib/ai/tasks`; in strict mode ("Never invent experience", on by default) a fact guard flags names and numbers that aren't in the profile or the posting.
+Long AI tasks run as background jobs (`src/lib/jobs`): the page follows their named steps as they happen and picks them up again after a reload. A job's input and result hold personal data, so they don't last: a job that works on an application names it (`startJob(…, { applicationId })`) and is deleted with it, and finished jobs are deleted once they're older than **Keep task data for** in Settings → Data and backups (`src/lib/jobs/retention.ts`). Keep nothing in a job that has to outlast that; Undo on a toast and a page reattaching after a reload are fine. The prompts live in `src/lib/ai/tasks`; in strict mode ("Never invent experience", on by default) a fact guard flags names and numbers that aren't in the profile or the posting.
 
 A provider's failure reaches people as an `AiError` with Dossier Air's own words (`src/lib/ai/errors.ts`), never the server's. When the provider can't be reached, `createProvider()` says which one and at what address (`src/lib/ai/unreachable.ts`, E37-2), since "couldn't reach the server" reads as if Dossier Air were down. Scoring remembers it: `loadPostingScorer()` keeps `scoringUnreachable` in the settings when a score fails that way and clears it at the next score that works, and Settings → Overview shows Scoring as needing a look in between. Changing the provider or the scoring model, or a Test connection that works, clears it too.
 
@@ -308,7 +320,7 @@ JEV_LIVE=check yarn vitest run src/lib/scoring/jev.live.test.ts
 
 ## Your data
 
-Settings → Your data exports everything (profile, custom themes, settings, applications with their history, documents, chat and notes, and Positions with its searches) as one JSON file, and imports such a file to restore it. An import replaces all data in one transaction, after writing a backup of the current data to the private Blob store (`backups/`, ADR-0008). "Download all PDFs" zips every tailored document there too, in `downloads/`, and removes the zip once it's downloaded. Nothing is written to a local folder: the app runs on hosts with no persistent disk, so set `BLOB_READ_WRITE_TOKEN` (Vercel sets it when you connect a Blob store) and the same store serves both.
+Settings → Data and backups exports everything (profile, custom themes, settings, applications with their history, documents, chat and notes, and Positions with its searches) as one JSON file, and imports such a file to restore it. An import replaces all data in one transaction, after writing a backup of the current data to the private Blob store (`backups/`, ADR-0008). "Download all PDFs" zips every tailored document there too, in `downloads/`, and removes the zip once it's downloaded. Nothing is written to a local folder: the app runs on hosts with no persistent disk, so set `BLOB_READ_WRITE_TOKEN` (Vercel sets it when you connect a Blob store) and the same store serves both.
 
 With "Nightly backups" on (the default), the same export is written to `backups/` every night and older backups deleted after `DOSSIER_BACKUP_RETENTION_DAYS` (14 by default). Nothing runs in the background (A5, ADR-0003): `/api/schedule/backups` writes the night's backup once it's night in the Owner's time zone and none was written that day there, and Vercel's daily schedule or the GitHub Actions workflow calls it. Settings → Data and backups lists the backups kept there, newest first, and each can be downloaded (`/api/backups/[name]`, a JSON file) or restored in place of the current data, which backs the current data up first, as an import does (issue #12). These are the app's own backups: back up the PostgreSQL database itself too, the way your host does it (for example `pg_dump` on a schedule).
 

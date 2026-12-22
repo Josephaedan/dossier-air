@@ -37,10 +37,10 @@ These answer without a session. Each is meant to, and each checks something else
 
 Turning it on lets strangers get your Latest resume and ask for a Tailored resume, and costs you money when they do. What limits that:
 
-- **Public fields.** Email, city and country and links are on by default; phone number and street address are off. Your date of birth, references, facts about you, photo and the items you keep off resumes aren't in the Latest resume, the Content API or a Tailored resume.
+- **Public fields.** You choose which contact details Visitors see. The defaults, and what is never shown, are in [PRIVACY.md](PRIVACY.md#what-visitors-and-leads-leave-behind).
 - **Allowed sites** limit which sites a browser lets call the public addresses. They don't hide anything from a plain link or another program: the Latest resume and the Content API answer anyone who asks while the Public resume is on.
 - **Postings are read as text.** A Tailored resume is made from a posting the Visitor pastes or uploads (a PDF, Word or text file, up to 4 MB), and the text is limited to 20,000 characters. A Visitor can't give a link for the server to fetch, and links in the text aren't followed.
-- **Bot check.** On Vercel, each tailoring request is checked with Vercel BotID before anything is read, and a request judged automated is refused. Elsewhere there's no bot check.
+- **Bot check.** On Vercel, the tailoring route calls BotID's server-side check (`checkBotId()`) before it reads the request, and refuses a request that check reports as a bot (HTTP 403). Elsewhere it skips the check. The code has no BotID setup in the browser, and how well the check works for the embed hasn't been measured, so rely on the rate limits and the Visitor budget, not on this.
 - **Rate limits.** 3 Tailored resumes an hour and 10 a day for each address, counted on a keyed hash of the address. See [PRIVACY.md](PRIVACY.md#what-visitors-and-leads-leave-behind).
 - **Visitor budget.** Visitors' AI use is counted in estimated dollars per UTC month, apart from your own, and tailoring pauses once it reaches the budget you set (US$5 by default). Set a spend limit at your AI provider too: the estimate is a guide.
 - **The fact guard** is always on for Visitors, even if you turned strict mode off for your own documents, and a Tailored resume never includes a cover letter.
@@ -65,10 +65,14 @@ So the worst a hostile posting or mail can do is get odd wording into its own dr
 |---|---|---|
 | `DOSSIER_PASSWORD` | A hash of your sign-in password | The hash can be attacked offline, so use a long password. A different hash signs every session out |
 | `DOSSIER_SECRET` | Signs sessions and the connector's tokens, and every key that encrypts a saved secret or hashes a Visitor's address | Someone with it and your database can read your saved keys. Changing it signs you out, signs apps out, revokes personal tokens and makes saved API keys unreadable: enter them again |
-| `CRON_SECRET` | Lets the schedule endpoints run | Anyone with it can make the endpoints do the work that is due, which can cost AI and portal requests. Rotate it in Vercel and in the repository's secrets |
+| `CRON_SECRET` | Lets the schedule endpoints run (see the [deployment guide](docs/deploying-to-vercel.md)) | Anyone with it can make the endpoints do the work that is due, which can cost AI and portal requests. Rotate it in Vercel and in the repository's secrets |
 | `CONTENT_SYNC_SECRET` | Lets a content repository's workflow sync the Public profile | Anyone with it can trigger a sync, which reads your repository and re-renders the Latest resume |
 | `BLOB_READ_WRITE_TOKEN` | Reads and writes your private Blob store: backups, zips, the Latest resume | Anyone with it can read your backups. Rotate it in Vercel |
-| `DOSSIER_AI_KEY` and the keys saved in Settings | Your AI provider, job portals, scoring models | They spend your credit or quota. Revoke them at the provider |
+| `DOSSIER_AI_KEY` and the keys saved in Settings | Your AI provider, scoring models and job portals | They spend your credit or quota. Revoke them at the provider |
+| `DOSSIER_JSEARCH_KEY`, `DOSSIER_ADZUNA_KEY` | Your JSearch and Adzuna accounts | Searches spend your quota. Revoke the key at the portal |
+| `DOSSIER_TYPESAFE_KEY` | Your TypeSafe account, for scoring with Jev | It spends your tokens, and anyone with it can send postings and profiles to TypeSafe as you. Revoke it at TypeSafe |
+| `DOSSIER_GOOGLE_CLIENT_SECRET` | Your Google OAuth client, which Gmail and Calendar sign in through | Rotate it in Google Cloud Console. The saved Google token is separate, and encrypted with a key from `DOSSIER_SECRET` |
+| A notification channel's secret (SMTP password, webhook signing secret, ntfy token) | Sends events to that channel, or lets the receiver check them | Saved encrypted in the database, never exported. Rotate it at the channel, or remove the channel and add it again |
 | The GitHub token of the Content source | Reads one repository | Make it fine-grained, scoped to that repository's contents. Dossier Air only reads |
 | Each Portfolio webhook's signing secret | Lets your Portfolio check that a `profile.changed` call came from Dossier Air | Remove the webhook and add it again for a new one |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Set by Vercel when you turn on Protection Bypass for Automation. On a preview deployment, the render handoff sends it to that preview's own address so Deployment Protection lets the call through | It also opens the preview to anyone who has it. Not needed in production |
@@ -77,7 +81,7 @@ So the worst a hostile posting or mail can do is get odd wording into its own dr
 
 ## Running it safely
 
-- **Use HTTPS.** Vercel serves your deployment over HTTPS. If you host elsewhere, put Dossier Air behind a reverse proxy that ends TLS and sets `X-Forwarded-Proto`; Dossier Air adds `upgrade-insecure-requests` to its policy when that header says the request came over HTTPS.
+- **Use HTTPS.** Vercel serves your deployment over HTTPS. Dossier Air doesn't send `Strict-Transport-Security` itself (`next.config.ts` leaves it to whatever serves HTTPS), so on a proxy other than Vercel's set it there. If you host elsewhere, put Dossier Air behind a reverse proxy that ends TLS and sets `X-Forwarded-Proto`; Dossier Air adds `upgrade-insecure-requests` to its policy when that header says the request came over HTTPS.
 - **Don't expose the server directly.** Rate limits take the address from the last `X-Forwarded-For` entry, which is the real client only behind a proxy or platform that appends it. Vercel does.
 - **Pick long secrets** (at least 32 random characters for `DOSSIER_SECRET`, `CRON_SECRET` and `CONTENT_SYNC_SECRET`) and keep `DOSSIER_SECRET` with your backups: without it, saved API keys can't be read.
 - **Keep Deployment Protection on for previews.** Preview deployments run the same code and get no database, but they can still be reached.
@@ -85,18 +89,16 @@ So the worst a hostile posting or mail can do is get odd wording into its own dr
 
 ## Dependencies
 
-`yarn npm audit --all --recursive` reported these on 22 December 2026. They are what the audit prints, not a review of whether the affected code is reachable in Dossier Air:
+`yarn npm audit --all --recursive` lists what Yarn's audit reports. This table is that output as of 22 December 2026; run the command again to refresh it. The reasons are read from this repository's code and `package.json`: they say whether Dossier Air loads the package, not that the advisory can't matter.
 
-| Package | Advisories | Pulled in by |
-|---|---|---|
-| `tar` 7.5.22 | 23, high and moderate | `node-gyp`, through the optional macOS `fsevents` |
-| `cross-spawn` 7.0.6 | 3, critical and high | ESLint |
-| `minimatch` 10.2.6 | 2, moderate | typescript-eslint |
-| `eslint` 9.39.5 | No longer supported | Development only. Waits for `eslint-config-next` to support ESLint 10 |
-| `semver` 6.3.1 and 7.8.5 | 2, moderate | `eslint-plugin-import` and Next.js, through `sharp` |
-| `css-what` 6.2.2 | 3, moderate | `node-html-parser`, through `css-select` |
-| `parse5` 8.0.1 | 1, high | `@types/jsdom` |
-| `effect` 3.20.0 | 1, high | Prisma's config tool, `@prisma/config` |
-| `mysql2` 3.24.4 | 1, high | Prisma's CLI |
-
-`mysql2`, which Prisma's CLI ships but Dossier Air doesn't load (it uses PostgreSQL), is pinned in `package.json` `resolutions`. The pin predates the fix for the advisory above, so move or remove it once Prisma updates.
+| Package | Advisories | Pulled in by | Why it's accepted for now |
+|---|---|---|---|
+| `tar` 7.5.22 | 23, mostly high | `node-gyp`, through the optional macOS `fsevents` | The advisories are about extracting archives. Nothing in `src` or `scripts` imports it |
+| `cross-spawn` 7.0.6 | 3, critical and high | ESLint | The advisories name Windows. ESLint is in `devDependencies` |
+| `minimatch` 10.2.6 | 2, moderate | typescript-eslint | A development tool (`devDependencies`) |
+| `eslint` 9.39.5 | No longer supported | Development only | Waits for `eslint-config-next` to support ESLint 10 |
+| `semver` 6.3.1 and 7.8.5 | 2, moderate | `eslint-plugin-import` and Next.js, through `sharp` | The ESLint path is a development tool. The Next.js and `sharp` path hasn't been checked |
+| `css-what` 6.2.2 | 3, moderate | `node-html-parser`, through `css-select` | `node-html-parser` is a runtime dependency (`posting-fetch.ts`, `portals/jobposting.ts`, `job-search/text.ts`), so this one is loaded. The advisories are about crafted selectors, and the selectors Dossier Air passes are written in its own code. Not a reason to leave it: update when a release fixes it |
+| `parse5` 8.0.1 | 1, high | `@types/jsdom` | A types package in `devDependencies` |
+| `effect` 3.20.0 | 1, high | Prisma's config tool, `@prisma/config` | Nothing in `src` or `scripts` imports it, and it comes with Prisma's CLI (`prisma` is in `devDependencies`) |
+| `mysql2` 3.24.4 | 1, high | Prisma's CLI | Dossier Air uses PostgreSQL and doesn't load it; the advisory is about a MySQL server mode. It's pinned in `package.json` `resolutions`, and the pin predates the fix, so move or remove it once Prisma updates |
