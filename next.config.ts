@@ -28,6 +28,8 @@ const nextConfig: NextConfig = {
     "/api/public/tailor": [SERVERLESS_CHROMIUM],
     "/applications/**": [SERVERLESS_CHROMIUM],
     "/settings": [SERVERLESS_CHROMIUM],
+    // Onboarding creates the tables itself (src/lib/setup/migrate.ts).
+    "/setup": ["./prisma/migrations/**/*.sql"],
   },
   // Route keys match as substrings, so "/api/pdf" and "/api/public/tailor"
   // reach their "[id]" downloads too; those only read the Blob store, so

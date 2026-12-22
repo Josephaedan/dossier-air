@@ -4,6 +4,7 @@ import { decodeSession, SESSION_COOKIE, sessionTokenOptions } from "@/lib/auth/s
 import { contentSecurityPolicy, createNonce } from "@/lib/csp";
 import { messages } from "@/lib/messages";
 import { PRINT_TOKEN_HEADER, verifyPrintToken } from "@/lib/pdf/print-token";
+import { setupStatus } from "@/lib/setup/state";
 
 /** The Claude connector's endpoint, its sign-in and the metadata that points to them. */
 const CONNECTOR_PATHS = /^\/(?:api\/(?:mcp|oauth)(?:\/|$)|\.well-known\/oauth-(?:authorization-server|protected-resource)(?:\/|$))/;
@@ -20,6 +21,13 @@ const PUBLIC_PATHS = /^\/api\/public(?:\/|$)/;
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  // Until the deployment is set up, onboarding is all there is; afterwards it's gone.
+  if ((await setupStatus()) !== "ready") {
+    if (pathname === "/setup") return pass(request);
+    if (pathname.startsWith("/api/")) return NextResponse.json({ error: messages.notSetUp }, { status: 503 });
+    return NextResponse.redirect(new URL("/setup", request.url));
+  }
+  if (pathname === "/setup") return NextResponse.redirect(new URL("/", request.url));
   if (pathname === "/login") return pass(request);
   // The Claude connector (#221) brings its own credentials, an OAuth token,
   // which its routes check; they answer 404 while it's off.
