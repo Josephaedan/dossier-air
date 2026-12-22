@@ -43,6 +43,8 @@ import { ScoringSection } from "./scoring-section";
 import { AboutSection, type AboutFacts } from "./about-section";
 import { ConnectorSection } from "./connector-section";
 import { PublicResumeSection } from "./public-resume-section";
+import { loadProposalView } from "@/lib/content-source/proposals";
+
 import { ContentSourceSection } from "./content-source-section";
 import { PortfolioWebhooksSection } from "./portfolio-webhooks-section";
 import { NotificationsSection } from "./notifications-section";
@@ -56,6 +58,12 @@ import { listPortfolioWebhooks } from "@/lib/public-resume/webhooks";
 import { listProfiles, profileSearchDefaults } from "@/lib/profiles";
 import { loadThemes } from "@/lib/theme-data";
 import { listChannels, listDeliveries } from "@/lib/notifications/store";
+
+/** Proposed changes to the Public profile (#24), for the Content source section; null without Git mode. */
+async function loadSettingsProposals(settings: Awaited<ReturnType<typeof loadSettings>>) {
+  const profileId = await publicProfileId(settings);
+  return profileId ? loadProposalView(profileId) : null;
+}
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -165,6 +173,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               tokenState: secretState(CONTENT_SOURCE_TOKEN, settings.contentSourceTokenEnc),
               lastSyncedAt: settings.contentSourceLastSyncedAt,
             }}
+            proposals={await loadSettingsProposals(settings)}
           />
           <PortfolioWebhooksSection initial={await listPortfolioWebhooks()} />
         </>

@@ -17,6 +17,7 @@ import { cn } from "@/lib/cn";
 import type { RoleUsage } from "@/lib/role-usage-count";
 import type { Demand } from "@/lib/demand-count";
 import { Card } from "@/components/ui/card";
+import type { ProposalView } from "@/lib/content-source/proposals";
 
 import { saveResumeSections } from "../resume/actions";
 
@@ -37,6 +38,7 @@ import { StrengthMeter } from "./strength-meter";
 import { SummarySection } from "./summary-section";
 import { SectionNav, type SectionStatus } from "./section-nav";
 import { AskedEntryProvider, ProfileIdProvider } from "./profile-id";
+import { ProposedChangesBanner, ProposedChangesProvider } from "./proposed-changes";
 import { ProfileSwitcher, type ProfileChoice } from "./profile-switcher";
 import { LevelsField } from "./levels-field";
 import { WorkplaceField } from "./workplace-field";
@@ -61,6 +63,7 @@ export function ProfileEditor({
   sections,
   roleUsage,
   demand,
+  proposals = null,
   entry = null,
 }: {
   /** The entry `?entry=` asks for (E36-11): its card starts open. */
@@ -81,6 +84,8 @@ export function ProfileEditor({
   roleUsage: RoleUsage;
   /** What employers ask for (E33-3), with the skills marked "I don't have this". */
   demand: Demand & { hidden: string[]; notHere: string[] };
+  /** Git mode (#24): how the Public profile differs from the Portfolio content; null for any other profile or source. */
+  proposals?: ProposalView | null;
 }) {
   const [profile, setProfile] = useState(initial);
   const [levels, setLevels] = useState(initialLevels);
@@ -169,6 +174,7 @@ export function ProfileEditor({
   return (
     <ProfileIdProvider value={profileId}>
       <AskedEntryProvider value={entry}>
+      <ProposedChangesProvider value={proposals?.marks ?? {}}>
     <TrackSaveContext value={saves.track}>
       <PageHeader
         title="Your profile"
@@ -222,6 +228,7 @@ export function ProfileEditor({
         </div>
 
         <div className="flex max-w-[860px] min-w-0 flex-[999_1_420px] flex-col gap-6">
+          {proposals && <ProposedChangesBanner proposals={proposals} />}
           {section === "target" ? (
             <>
               <div className="flex flex-col gap-1.5">
@@ -294,6 +301,7 @@ export function ProfileEditor({
         </div>
       </div>
     </TrackSaveContext>
+      </ProposedChangesProvider>
       </AskedEntryProvider>
     </ProfileIdProvider>
   );

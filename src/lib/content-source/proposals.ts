@@ -117,6 +117,17 @@ export async function reconcileInTransaction(tx: Prisma.TransactionClient, conte
   return items;
 }
 
+/**
+ * Forgets every Proposed change and the pull request they were sent in, for when the repository is
+ * disconnected or another is connected: what was proposed no longer belongs anywhere. Rows the Owner
+ * added or changed stay in the profile; they just aren't proposed any more.
+ */
+export async function clearProposals(db: Db = defaultPrisma): Promise<void> {
+  await db.contentProposal.deleteMany();
+  await db.portfolioEntry.deleteMany({ where: { proposal: { in: ["ADDED", "DELETED"] } } });
+  await db.portfolioEntry.updateMany({ where: { OR: [{ proposal: { not: null } }, { pushedHash: { not: null } }] }, data: { proposal: null, pushedHash: null, baseline: null } });
+}
+
 /** Works out the Public profile's Proposed changes now. Does nothing without Git mode. */
 export async function reconcileProposals(db: PrismaClient = defaultPrisma): Promise<void> {
   const context = await loadGitContext(db);
@@ -131,8 +142,6 @@ export type ProposalView = {
   /** Entry id (of the Experience, Project, Education, CustomItem or Skill) to how it differs from the content. */
   marks: Record<string, "ADDED" | "EDITED" | "DELETED">;
   counts: { added: number; edited: number; deleted: number };
-  /** Names of what has been deleted: there's no entry on screen to mark. */
-  deleted: string[];
   pullRequest: { number: number; url: string } | null;
   /** Why the last attempt to reach GitHub failed. */
   error: string | null;
@@ -146,7 +155,6 @@ export async function loadProposalView(profileId: string, db: Db = defaultPrisma
   const view: ProposalView = {
     marks: {},
     counts: { added: 0, edited: 0, deleted: 0 },
-    deleted: [],
     pullRequest: round?.prNumber && round.prUrl ? { number: round.prNumber, url: round.prUrl } : null,
     error: round?.error ?? null,
   };

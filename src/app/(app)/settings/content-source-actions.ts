@@ -5,6 +5,7 @@ import { z } from "zod";
 import { action, ActionError } from "@/lib/action";
 import { ContentSourceError } from "@/lib/content-source/adapter";
 import { normalizeContentPath, parseRepoSlug } from "@/lib/content-source/github";
+import { clearProposals, pushProposals } from "@/lib/content-source/proposals";
 import { loadGitHubContentAdapter, syncFromPortfolio } from "@/lib/content-source/sync";
 import { logServerError } from "@/lib/log";
 import { applySecretChange, CONTENT_SOURCE_TOKEN, secretState, type SecretState } from "@/lib/secrets";
@@ -49,6 +50,15 @@ export const saveContentSource = action(
     const normalizedPath = normalizeContentPath(contentPath);
     const repoValue = normalizedRepo ? (parseRepoSlug(normalizedRepo) ? `${parseRepoSlug(normalizedRepo)!.owner}/${parseRepoSlug(normalizedRepo)!.repo}` : normalizedRepo) : null;
 
+    const sameRepository =
+      source === "git" &&
+      current.contentSource === "git" &&
+      current.contentSourceRepo === repoValue &&
+      (current.contentSourceBranch ?? "main") === normalizedBranch &&
+      (current.contentSourcePath ?? "content") === normalizedPath;
+    // What was proposed belongs to the repository it was sent to.
+    if (!sameRepository) await clearProposals();
+
     await saveSettings({
       contentSource: source,
       contentSourceRepo: repoValue,
@@ -85,4 +95,16 @@ export const syncPortfolioNow = action(z.object({}), async (_input, { toast }) =
     logServerError("Syncing from portfolio", error);
     throw new ActionError("Couldn't sync from portfolio. Try again.");
   }
+});
+
+/** Sends the Proposed changes now, for when GitHub couldn't be reached before (#24). */
+export const sendProposedChanges = action(z.object({}), async (_input, { toast }) => {
+  const loaded = await loadGitHubContentAdapter();
+  if (!loaded.ok) throw new ActionError(loaded.error);
+  const outcome = await pushProposals(loaded.adapter);
+  if (outcome.status === "failed") throw new ActionError(outcome.error);
+  if (outcome.status === "pushed") toast("Sent the Proposed changes to GitHub.");
+  else if (outcome.status === "busy") toast("They're being sent already.");
+  else toast("Nothing to send.");
+  return { status: outcome.status, pullRequest: outcome.status === "pushed" ? outcome.pullRequest : null };
 });

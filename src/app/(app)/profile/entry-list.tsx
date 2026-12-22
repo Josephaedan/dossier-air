@@ -14,6 +14,7 @@ import { AddEntryButton, DragHandle, EmptyEntries, EntryCard, type Reorder } fro
 import { useTrackSave } from "@/components/save-tracker";
 
 import { useAskedEntry } from "./profile-id";
+import { useProposedMarks } from "./proposed-changes";
 
 type Summary = {
   title: string;
@@ -70,6 +71,7 @@ export function EntryList<T extends { id: string }>({
   const track = useTrackSave();
   // A link can ask for one entry (E36-11): it starts open, and comes into view.
   const asked = useAskedEntry();
+  const marks = useProposedMarks();
   const [openId, setOpenId] = useState<string | null>(() => (asked !== null && items.some((item) => item.id === asked) ? asked : null));
   const intoView = useCallback((card: HTMLElement | null) => card?.scrollIntoView?.({ block: "center" }), []);
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -166,6 +168,7 @@ export function EntryList<T extends { id: string }>({
     const card = (reorder?: Reorder) => (
       <EntryCard
         {...summary(item)}
+        proposed={marks[item.id]}
         open={openId === item.id}
         onToggle={() => setOpenId((current) => (current === item.id ? null : item.id))}
         onRemove={() => void removeItem(item)}
