@@ -31,7 +31,7 @@ import { env } from "@/lib/env";
 
 Starting the app only validates the environment. It doesn't migrate or seed the database, so run `yarn prisma migrate deploy` after pulling changes that add a migration, and `yarn generate` after any change to `prisma/schema.prisma`.
 
-Files that outlive a request are kept in a private Vercel Blob store, and there is no local-folder fallback (see [Your data](#your-data)). These need `BLOB_READ_WRITE_TOKEN`: PDF downloads and Download all PDFs, backups (nightly, manual, and the one an import or a restore writes first), restoring a backup, large imports, the Latest resume, a Visitor's tailored PDF, and Delete everything (it clears the database first and then fails on the Blob deletions). Settings → Data and backups also lists the backups from Blob. Export and the pages that don't touch those files don't use it. Printing a PDF locally uses the Chromium Playwright installs: run `yarn playwright install chromium` once.
+Files that outlive a request are kept in a private Vercel Blob store, and there is no local-folder fallback (see [Your data](#your-data)). These need `BLOB_READ_WRITE_TOKEN`: PDF downloads and Download all PDFs, backups (nightly, manual, and the one an import or a restore writes first), restoring a backup, large imports, the Latest resume, and a Visitor's tailored PDF. Delete everything works without a store, and with one it deletes the files before the database. Settings → Data and backups also lists the backups from Blob. Export and the pages that don't touch those files don't use it. Printing a PDF locally uses the Chromium Playwright installs: run `yarn playwright install chromium` once.
 
 ## Yarn
 
