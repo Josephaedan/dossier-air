@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -66,6 +67,18 @@ describe("the README", () => {
 
   it("no longer says the guide is still to come", () => {
     expect(readme).not.toMatch(/is coming/);
+  });
+});
+
+describe("the package manager", () => {
+  // Vercel starts Yarn 1, which can't read the lockfile. It hands over to the release at yarnPath, and to nothing else.
+  it("is in the repository, as the version and the exact file that package.json pins", () => {
+    const release = /^yarnPath: (\S+)$/m.exec(read(".yarnrc.yml"))?.[1];
+    expect(release).toBeDefined();
+    expect(existsSync(path.join(root, release!))).toBe(true);
+    const sha512 = createHash("sha512").update(readFileSync(path.join(root, release!))).digest("hex");
+    const { packageManager } = JSON.parse(read("package.json")) as { packageManager: string };
+    expect(packageManager).toBe(`yarn@${/yarn-(.+)\.cjs$/.exec(release!)![1]}+sha512.${sha512}`);
   });
 });
 
