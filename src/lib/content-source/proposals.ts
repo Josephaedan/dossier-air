@@ -11,7 +11,8 @@ import { publicProfileId } from "@/lib/public-resume/profile";
 import { settingsFromRows } from "@/lib/settings";
 
 import { ContentSourceError, type GitContentAdapter } from "./adapter";
-import { serializeTrackedEntries, type SerializedEntry } from "./export";
+import { asObject, KIND_FOLDER, serializeTrackedEntries, type SerializedEntry } from "./export";
+import { normalizeContentPath } from "./github";
 
 // Proposed changes (#24, ADR-0002). In Git mode an edit to the Public profile counts at
 // once; it's a *Proposed change* for as long as the entry's file would read differently
@@ -46,18 +47,72 @@ export async function loadGitContext(db: Db = defaultPrisma): Promise<GitContext
   return profileId ? { profileId, contentPath: settings.contentSourcePath ?? "content" } : null;
 }
 
-/** Marks entries whose file would now read differently from the content, and unmarks ones that no longer do. Call it in a transaction that holds the lock, or one that has no other writer. */
+/** Where a new entry's file is until it has a name to give it one. */
+const PENDING = "pending/";
+
+/** A name as a file name: lower case letters, digits and dashes. */
+export const slugOf = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+
+/** The path for a new entry's file, named after it and not taken by another. */
+function newPath(context: GitContext, item: SerializedEntry, taken: Set<string>): string {
+  const folder = KIND_FOLDER[item.entry.kind];
+  const base = normalizeContentPath(context.contentPath);
+  const meta = asObject(item.entry.meta);
+  const name = item.entry.kind === "TECHNOLOGY" && typeof meta.slug === "string" ? meta.slug : slugOf(item.fileName) || "entry";
+  const extension = item.entry.kind === "TECHNOLOGY" ? "json" : "md";
+  for (let suffix = 1; ; suffix += 1) {
+    const file = suffix === 1 ? name : `${name}-${suffix}`;
+    const path = `${base ? `${base}/` : ""}${folder}/${file}.${extension}`;
+    if (!taken.has(path)) return path;
+  }
+}
+
+/**
+ * Marks entries whose file would now read differently from the content, and unmarks ones that no
+ * longer do; a row that's gone is a deletion, and a new entry gets the path of its file once it has a
+ * name. Call it in a transaction that holds the lock, or one that is the only writer.
+ */
 export async function reconcileInTransaction(tx: Prisma.TransactionClient, context: GitContext): Promise<SerializedEntry[]> {
-  const items = await serializeTrackedEntries(context.profileId, tx);
-  for (const item of items) {
+  const found = await serializeTrackedEntries(context.profileId, tx);
+  const taken = new Set(found.map((item) => item.entry.path));
+  const items: SerializedEntry[] = [];
+  for (const item of found) {
     const { entry } = item;
     let proposal = entry.proposal;
-    if (item.normalized !== null && entry.baseline !== null) proposal = item.normalized !== entry.baseline ? "EDITED" : null;
-    const baseline = entry.baseline ?? item.normalized;
-    if (proposal === entry.proposal && baseline === entry.baseline) continue;
+    let path = entry.path;
+    let baseline = entry.baseline;
+    let gone = false;
+    if (item.normalized === null) {
+      if (entry.proposal !== "ADDED") proposal = "DELETED";
+      // Added and deleted again: nothing to take back unless it already went to the branch.
+      else if (entry.pushedHash !== null && entry.pushedHash !== "deleted") proposal = "DELETED";
+      else gone = true;
+    } else if (entry.proposal === "ADDED") {
+      if (entry.path.startsWith(PENDING) && !item.blank) path = newPath(context, item, taken);
+    } else if (entry.baseline !== null) {
+      proposal = item.normalized !== entry.baseline ? "EDITED" : null;
+    } else {
+      baseline = item.normalized;
+    }
+    if (!gone) items.push(item);
+    if (!gone && proposal === entry.proposal && baseline === entry.baseline && path === entry.path) continue;
+    taken.add(path);
     // Only if nothing else has touched the entry since it was read: a sync's write wins, and the next pass looks again.
-    const { count } = await tx.portfolioEntry.updateMany({ where: { id: entry.id, updatedAt: entry.updatedAt }, data: { proposal, baseline } });
-    if (count > 0) entry.proposal = proposal;
+    const where = { id: entry.id, updatedAt: entry.updatedAt };
+    const { count } = gone ? await tx.portfolioEntry.deleteMany({ where }) : await tx.portfolioEntry.updateMany({ where, data: { proposal, baseline, path } });
+    if (count > 0) {
+      entry.proposal = proposal;
+      entry.baseline = baseline;
+      entry.path = path;
+    }
   }
   return items;
 }
@@ -99,6 +154,8 @@ export async function loadProposalView(profileId: string, db: Db = defaultPrisma
     const { entry } = item;
     if (!entry.proposal || item.blank) continue;
     if (entry.proposal === "EDITED") view.counts.edited += 1;
+    else if (entry.proposal === "ADDED") view.counts.added += 1;
+    else view.counts.deleted += 1;
     view.marks[entry.entryId] = entry.proposal;
   }
   return view;
@@ -231,7 +288,8 @@ export async function pushProposals(adapter: GitContentAdapter, db: PrismaClient
       const result = await pushRound(adapter, db, context, lease.id);
       // The pull request had ended: the sync has settled it, and what's still proposed goes in a new one.
       if (result === "settled" && rounds < 4) continue;
-      if (result !== "settled") outcome = result;
+      // A later round that found nothing more to do doesn't take back what an earlier one did.
+      if (result !== "settled" && (result.status !== "nothing" || outcome.status === "nothing")) outcome = result;
       if (!(await endRound(db, lease.id))) return outcome;
     }
   } catch (error) {
@@ -264,9 +322,11 @@ async function pushRound(adapter: GitContentAdapter, db: PrismaClient, context: 
   const operations: Operation[] = [];
   for (const item of items) {
     const { entry } = item;
-    if (entry.proposal === "EDITED" && item.content !== null && !item.blank) {
+    if ((entry.proposal === "EDITED" || entry.proposal === "ADDED") && item.content !== null && !item.blank) {
       const hash = hashOf(item.content);
       if (hash !== entry.pushedHash) operations.push({ entryId: entry.id, path: entry.path, content: item.content, pushedHash: hash });
+    } else if (entry.proposal === "DELETED" && item.content === null) {
+      if (entry.pushedHash !== "deleted") operations.push({ entryId: entry.id, path: entry.path, content: null, pushedHash: "deleted" });
     } else if (!entry.proposal && entry.pushedHash !== null && entry.original !== null) {
       // Edited, sent, then put back: the branch gets the file as the content has it.
       operations.push({ entryId: entry.id, path: entry.path, content: entry.original, pushedHash: null });
@@ -278,8 +338,13 @@ async function pushRound(adapter: GitContentAdapter, db: PrismaClient, context: 
 
   if (operations.length > 0) {
     await adapter.writeContent(
-      operations.map((operation) => ({ path: operation.path, content: operation.content! })),
-      { message: "Update portfolio content from Dossier Air", branch: round.branch, fresh: round.committedAt === null },
+      operations.flatMap((operation) => (operation.content === null ? [] : [{ path: operation.path, content: operation.content }])),
+      {
+        message: "Update portfolio content from Dossier Air",
+        branch: round.branch,
+        fresh: round.committedAt === null,
+        remove: operations.filter((operation) => operation.content === null).map((operation) => operation.path),
+      },
     );
   }
   const pull = await adapter.openOrUpdatePullRequest({

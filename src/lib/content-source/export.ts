@@ -43,6 +43,8 @@ export type SerializedEntry = {
   blank: boolean;
   /** A short name for the pull request's description, e.g. "Senior Engineer at Acme". */
   label: string;
+  /** What a new entry's file is named after, e.g. "Acme Senior Engineer". */
+  fileName: string;
 };
 
 const joinLabel = (...parts: string[]) => parts.map((part) => part.trim()).filter(Boolean).join(" at ");
@@ -87,13 +89,14 @@ export async function serializeTrackedEntries(profileId: string, db: Db = defaul
     });
   };
 
-  const gone = (entry: PortfolioEntry): SerializedEntry => ({ entry, content: null, normalized: null, blank: false, label: "" });
-  const done = (entry: PortfolioEntry, normalized: string, blank: boolean, label: string): SerializedEntry => ({
+  const gone = (entry: PortfolioEntry): SerializedEntry => ({ entry, content: null, normalized: null, blank: false, label: "", fileName: "" });
+  const done = (entry: PortfolioEntry, normalized: string, blank: boolean, label: string, fileName = label): SerializedEntry => ({
     entry,
     normalized,
     content: keepOriginalBody(normalized, entry.original, KIND_FOLDER[entry.kind]),
     blank,
     label,
+    fileName,
   });
 
   const result: SerializedEntry[] = [];
@@ -113,7 +116,7 @@ export async function serializeTrackedEntries(profileId: string, db: Db = defaul
       }
       const meta = asObject(entry.meta) as EntryMeta;
       const refs = orderTechRefs(exp.skills.map((link) => techRef(link.skill)), meta.techOrder);
-      result.push(done(entry, serializeExperience(exp, refs, meta), !exp.role.trim() && !exp.company.trim(), joinLabel(exp.role, exp.company)));
+      result.push(done(entry, serializeExperience(exp, refs, meta), !exp.role.trim() && !exp.company.trim(), joinLabel(exp.role, exp.company), `${exp.company} ${exp.role}`));
     } else if (entry.kind === PortfolioEntryKind.PROJECT) {
       const proj = projById.get(entry.entryId);
       if (!proj) {
@@ -129,7 +132,7 @@ export async function serializeTrackedEntries(profileId: string, db: Db = defaul
         result.push(gone(entry));
         continue;
       }
-      result.push(done(entry, serializeEducation(edu, asObject(entry.meta) as EntryMeta), !edu.degree.trim() && !edu.school.trim(), joinLabel(edu.degree, edu.school)));
+      result.push(done(entry, serializeEducation(edu, asObject(entry.meta) as EntryMeta), !edu.degree.trim() && !edu.school.trim(), joinLabel(edu.degree, edu.school), `${edu.school} ${edu.degree}`));
     } else if (entry.kind === PortfolioEntryKind.ACHIEVEMENT) {
       const item = itemById.get(entry.entryId);
       if (!item) {

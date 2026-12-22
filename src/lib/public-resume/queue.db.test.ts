@@ -14,6 +14,7 @@ import { latestResumeTiming } from "./render-job";
 // Edits to the Public profile's content bring the Latest resume up to date in the
 // background (#15): a job, not the edit's own request, and one for a burst of edits.
 const db = vi.hoisted(() => ({ raw: undefined as ReturnType<typeof createTestClient> | undefined, client: undefined as ReturnType<typeof createTestClient> | undefined }));
+vi.mock("@/lib/content-source/proposal-hook", () => ({ onProposalWrite: vi.fn(async () => {}) }));
 vi.mock("@/lib/prisma", async () => {
   const { createTestClient } = await import("@/test/db");
   const { watchProfileWrites } = await import("./watch-writes");

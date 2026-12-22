@@ -25,6 +25,13 @@ vi.mock("./webhook-job", () => ({
     if (written.webhookFail) throw new Error("webhook queue is down");
   },
 }));
+const proposed = vi.hoisted(() => ({ calls: [] as { model: string; operation: string; profileId?: string }[], fail: false }));
+vi.mock("@/lib/content-source/proposal-hook", () => ({
+  onProposalWrite: async (write: { model: string; operation: string; profileId?: string }) => {
+    proposed.calls.push({ model: write.model, operation: write.operation, profileId: write.profileId });
+    if (proposed.fail) throw new Error("proposals are down");
+  },
+}));
 vi.mock("@/lib/log", () => ({ logServerError: vi.fn(), logServerWarning: vi.fn() }));
 
 const raw = createTestClient();
@@ -36,6 +43,8 @@ beforeEach(async () => {
   written.webhookCalls = 0;
   written.webhookProfileIds = [];
   written.webhookFail = false;
+  proposed.calls = [];
+  proposed.fail = false;
   await resetDatabase(raw);
 });
 afterAll(() => raw.$disconnect());
@@ -100,5 +109,26 @@ describe("watchProfileWrites (#15)", () => {
     written.webhookFail = true;
     await expect(prisma.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } })).resolves.toMatchObject({ name: "Figma" });
     expect(await raw.skill.count()).toBe(1);
+  });
+
+  it("tells the Proposed changes hook about writes to Portfolio content, and no others (#24)", async () => {
+    const skill = await prisma.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } });
+    const role = await prisma.experience.create({ data: { profileId: TEST_PROFILE_ID, role: "A", company: "B" } });
+    await prisma.experienceSkill.create({ data: { experienceId: role.id, skillId: skill.id } });
+    await prisma.experience.update({ where: { id: role.id }, data: { role: "C" } });
+    await prisma.reference.create({ data: { profileId: TEST_PROFILE_ID, name: "Ada" } });
+    await prisma.language.create({ data: { name: "Dutch", level: "NATIVE" } });
+    await prisma.profile.update({ where: { id: TEST_PROFILE_ID }, data: { headline: "Lead" } });
+    expect(proposed.calls).toEqual([
+      { model: "Skill", operation: "create", profileId: TEST_PROFILE_ID },
+      { model: "Experience", operation: "create", profileId: TEST_PROFILE_ID },
+      { model: "ExperienceSkill", operation: "create", profileId: undefined },
+      { model: "Experience", operation: "update", profileId: TEST_PROFILE_ID },
+    ]);
+  });
+
+  it("never fails the write when noting a Proposed change fails (#24)", async () => {
+    proposed.fail = true;
+    await expect(prisma.experience.create({ data: { profileId: TEST_PROFILE_ID, role: "A", company: "B" } })).resolves.toMatchObject({ role: "A" });
   });
 });
