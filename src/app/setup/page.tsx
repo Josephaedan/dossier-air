@@ -42,6 +42,18 @@ export default async function SetupPage() {
   const status = await setupStatus();
   if (status === "ready") redirect("/");
 
+  if (status === "preview") {
+    return (
+      <Frame
+        title="This is a preview"
+        lead={
+          <>
+            Previews don&apos;t use your site&apos;s data, so there&apos;s nothing to set up here. To try this one with data, set <Code>DOSSIER_PASSWORD</Code>, <Code>DOSSIER_SECRET</Code> and <Code>DATABASE_URL</Code> for the Preview environment in your Vercel project, with a database made for it, then redeploy.
+          </>
+        }
+      />
+    );
+  }
   if (status === "storage-error") {
     return <Frame title="Can't reach the file storage" lead="Dossier Air keeps its setup in this project's Blob store, which isn't answering. Reload the page in a minute. If it goes on, check the store under Storage in your Vercel project." />;
   }

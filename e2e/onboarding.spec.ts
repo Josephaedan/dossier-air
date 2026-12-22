@@ -11,6 +11,7 @@ import { appEnv } from "./support";
 
 const PORTS = [3101, 3102] as const;
 const BLOB_PORT = 3103;
+const PREVIEW_PORT = 3104;
 const SETUP_PASSWORD = "only-for-this-once";
 const PASSWORD = "my own long password";
 
@@ -47,11 +48,11 @@ test.beforeAll(async () => {
   await query(databaseUrl(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
   await start(["e2e/fake-blob.mts"], { FAKE_BLOB_PORT: String(BLOB_PORT) }, `http://localhost:${BLOB_PORT}/health`);
   await Promise.all(
-    PORTS.map((port) =>
+    [...PORTS, PREVIEW_PORT].map((port) =>
       start(
         ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)],
         // Set but empty, so an .env file doesn't fill them in.
-        { ...appEnv(), DATABASE_URL: "", DOSSIER_PASSWORD: "", DOSSIER_SECRET: "", SETUP_PASSWORD, VERCEL_BLOB_API_URL: `http://127.0.0.1:${BLOB_PORT}`, PORT: String(port) },
+        { ...appEnv(), DATABASE_URL: "", DOSSIER_PASSWORD: "", DOSSIER_SECRET: "", SETUP_PASSWORD, VERCEL_BLOB_API_URL: `http://127.0.0.1:${BLOB_PORT}`, PORT: String(port), VERCEL_ENV: port === PREVIEW_PORT ? "preview" : "production" },
         `http://localhost:${port}/setup`,
       ),
     ),
@@ -124,5 +125,14 @@ test("a new deployment is set up in the browser, once", async ({ page, browser }
     await visitor.getByRole("button", { name: "Sign in" }).click();
     await expect(visitor).toHaveURL(new RegExp(`^${second}/(welcome.*)?$`));
     await context.close();
+  });
+
+  await test.step("a preview that shares the store stays out of it (#80)", async () => {
+    const preview = `http://localhost:${PREVIEW_PORT}`;
+    await page.goto(`${preview}/login`);
+    await expect(page).toHaveURL(`${preview}/setup`);
+    await expect(page.getByRole("heading", { name: "This is a preview" })).toBeVisible();
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    expect((await page.request.get(`${preview}/api/export`)).status()).toBe(503);
   });
 });

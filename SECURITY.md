@@ -86,7 +86,7 @@ So the worst a hostile posting or mail can do is get odd wording into its own dr
 - **Use HTTPS.** Vercel serves your deployment over HTTPS. Dossier Air doesn't send `Strict-Transport-Security` itself (`next.config.ts` leaves it to whatever serves HTTPS), so on a proxy other than Vercel's set it there. If you host elsewhere, put Dossier Air behind a reverse proxy that ends TLS and sets `X-Forwarded-Proto`; Dossier Air adds `upgrade-insecure-requests` to its policy when that header says the request came over HTTPS.
 - **Don't expose the server directly.** Rate limits take the address from the last `X-Forwarded-For` entry, which is the real client only behind a proxy or platform that appends it. Vercel does.
 - **Pick long secrets** (at least 32 random characters for `DOSSIER_SECRET`, `CRON_SECRET` and `CONTENT_SYNC_SECRET`) and keep `DOSSIER_SECRET` with your backups: without it, saved API keys can't be read.
-- **Keep Deployment Protection on for previews.** Preview deployments run the same code and get no database, but they can still be reached.
+- **Keep Deployment Protection on for previews.** Preview deployments run the same code and get no database: they never read the setup saved in the browser. But they can still be reached, and Vercel gives them the Blob store too, so a pull request's code could read the setup and your backups there. Only push branches you trust to your repository, or limit the store to Production in your Vercel project.
 - **Keep it updated.** Nothing tells you when a new version is out: watch the repository. No update bot is set up in it, so dependency updates are made by hand.
 
 ## Dependencies
