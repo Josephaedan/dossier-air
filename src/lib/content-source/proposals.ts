@@ -312,7 +312,8 @@ async function endRound(db: PrismaClient, id: string): Promise<boolean> {
       await tx.contentProposal.update({ where: { id }, data: { rerun: false, lockedUntil: new Date(Date.now() + LEASE_MS) } });
       return true;
     }
-    await tx.contentProposal.update({ where: { id }, data: { lockedUntil: null } });
+    // It got through, so an earlier failure is over, even if there was nothing to send.
+    await tx.contentProposal.update({ where: { id }, data: { lockedUntil: null, error: null } });
     return false;
   });
 }

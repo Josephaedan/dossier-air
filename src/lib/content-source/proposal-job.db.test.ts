@@ -9,6 +9,7 @@ import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { loadGitHubContentAdapter } from "./load";
 import { proposalTiming } from "./proposal-job";
+import { sendDueProposals } from "./proposal-schedule";
 import { loadProposalView, ROLLING_BRANCH } from "./proposals";
 import { syncFromPortfolio } from "./sync";
 
@@ -97,6 +98,22 @@ describe("sending Proposed changes in the background (#24)", () => {
     await prisma().project.update({ where: { id: (await prisma().project.findFirstOrThrow()).id }, data: { link: "https://example.com" } });
     await until(() => expect(gh.pulls).toHaveLength(1));
     await until(() => expect(gh.files(ROLLING_BRANCH).get("content/experience/acme.md")).toContain("role: Staff Engineer"));
+    // Cleared once the push has recorded what it sent, a moment after GitHub has it.
+    await until(async () => expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.error).toBeNull());
+  });
+
+  it("takes the error back once GitHub answers again, even with nothing left to send", async () => {
+    const experience = await prisma().experience.findFirstOrThrow();
+    await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
+    await until(async () => expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.pullRequest).not.toBeNull());
+    await until(async () => expect(await prisma().job.count({ where: { type: "push-proposed-changes", status: { in: ["QUEUED", "RUNNING"] } } })).toBe(0));
+    gh.fail = () => ({ status: 500, body: {} });
+    expect((await sendDueProposals()).status).toBe("failed");
+    expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.error).toMatch(/GitHub returned an error/);
+
+    gh.fail = null;
+    expect((await sendDueProposals()).status).toBe("nothing");
+
     expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.error).toBeNull();
   });
 });
