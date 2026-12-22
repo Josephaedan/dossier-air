@@ -32,7 +32,9 @@ test("records a Lead from a Visitor tailoring request, badges the dashboard, con
     await expect(page.getByText(/^Rendered /)).toBeVisible({ timeout: 30_000 });
   }
   await expect(
-    page.getByText(/Your job posting is shared with the resume owner so they know who is hiring\. No personal details or IP address are stored\./),
+    page.getByText(
+      /Your job posting is read by AI and shared with the resume owner, who may keep it, so leave out anything private\. Your IP address isn't stored with it; a scrambled code made from it limits how often you can ask\./,
+    ),
   ).toBeVisible();
 
   // A Visitor (no session cookie) sends a tailoring request for Ledgerly.

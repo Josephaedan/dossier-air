@@ -64,7 +64,7 @@ describe("leads helpers", () => {
   it("exports the exact retention window, visitor notice and UTC day", () => {
     expect(LEAD_RETENTION_DAYS).toBe(180);
     expect(VISITOR_POSTING_NOTICE).toBe(
-      "Your job posting is shared with the resume owner so they know who is hiring. No personal details or IP address are stored.",
+      "Your job posting is read by AI and shared with the resume owner, who may keep it, so leave out anything private. Your IP address isn't stored with it; a scrambled code made from it limits how often you can ask.",
     );
     expect(leadDay(new Date("2026-12-21T23:59:59Z"))).toBe("2026-12-21");
     expect(leadDay(new Date("2026-12-22T00:00:00Z"))).toBe("2026-12-22");

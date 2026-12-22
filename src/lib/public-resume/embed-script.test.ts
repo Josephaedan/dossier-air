@@ -4,7 +4,9 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildEmbedScript, PRIVACY_NOTICE } from "./embed-script";
+import { VISITOR_POSTING_NOTICE } from "@/lib/leads";
+
+import { buildEmbedScript } from "./embed-script";
 import { DEFAULT_EMBED_APPEARANCE, EMBED_FONTS, type EmbedAppearance } from "./embed-appearance";
 
 const API_ORIGIN = "https://dossier.example";
@@ -152,7 +154,7 @@ describe("buildEmbedScript", () => {
     expect(fileInput).not.toBeNull();
     expect(fileInput.accept).toBe(".pdf,.docx,.txt,.md");
 
-    expect(shadow.textContent).toContain(PRIVACY_NOTICE);
+    expect(shadow.textContent).toContain(VISITOR_POSTING_NOTICE);
   });
 
   it("mounts into the element specified by data-target and stays idempotent on re-run", () => {
