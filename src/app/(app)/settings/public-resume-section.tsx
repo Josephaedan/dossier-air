@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { useTrackSave } from "@/components/save-tracker";
@@ -26,8 +27,6 @@ export type PublicResumeView = {
   profileMissing: boolean;
   profiles: { id: string; name: string }[];
   fields: PublicFields;
-  themeId: string;
-  themes: { id: string; name: string }[];
   origins: string[];
   budgetUsd: number;
   /** This UTC month's Visitor spend against the budget. */
@@ -74,7 +73,7 @@ function VisitorBudgetMeter({ budgetUsd, spend }: { budgetUsd: number; spend: { 
  * Settings → Public resume (#15, ADR-0009): lets Visitors get the Latest
  * resume from the Owner's own site, off until it's turned on here. Then the
  * Owner chooses the Public profile, which contact details are Public fields
- * (phone and street address are hidden until ticked), the Visitor theme, the
+ * (phone and street address are hidden until ticked), the
  * sites allowed to call it from a browser, and the monthly Visitor budget.
  */
 export function PublicResumeSection({ initial, address }: { initial: PublicResumeView; address: string }) {
@@ -179,18 +178,14 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
               ))}
             </fieldset>
 
-            <Select
-              label="Visitor theme"
-              hint="Every Visitor's resume looks like this, whatever your own resumes use."
-              value={view.themeId}
-              onChange={(event) => void save({ themeId: event.target.value }, { themeId: event.target.value })}
-            >
-              {view.themes.map((theme) => (
-                <option key={theme.id} value={theme.id}>
-                  {theme.name}
-                </option>
-              ))}
-            </Select>
+            <p className="text-sm text-pretty text-muted">
+              Visitors get this profile&apos;s{" "}
+              <Link href={`/resume?profile=${view.profileId}`} className="font-medium text-ink underline underline-offset-2">
+                Base resume
+              </Link>
+              : the same items, order and theme, with only these fields and no references. A resume tailored to their posting uses the theme too, and draws on the
+              whole profile.
+            </p>
           </Card>
 
           <Card className="flex flex-col gap-4">
@@ -271,8 +266,8 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
               </Button>
             </div>
             <p className="text-meta text-muted">
-              It&apos;s rendered when you turn this on, when you change the Public profile, the Public fields or the Visitor theme, and a few seconds after you edit the profile
-              itself. Render again only if it looks out of date.
+              It&apos;s rendered when you turn this on, when you change the Public profile or the Public fields, and a few seconds after you edit the profile
+              or its Base resume. Render again only if it looks out of date.
             </p>
             <p className="text-meta text-muted">
               When Visitors tailor your resume, the embed tells them: &ldquo;{VISITOR_POSTING_NOTICE}&rdquo;

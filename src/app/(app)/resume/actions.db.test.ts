@@ -8,7 +8,7 @@ import { seedBuiltIns } from "../../../../prisma/seed/built-ins";
 import { themeFile } from "@/lib/theme-file";
 import { BUILT_IN_THEMES } from "@/lib/themes";
 
-import { deleteTheme, duplicateTheme, importTheme, saveResumeSections, saveTheme, setBaseTheme, setTailoringCaps } from "./actions";
+import { deleteTheme, duplicateTheme, importTheme, saveBaseSelection, saveResumeSections, saveTheme, setBaseTheme, setTailoringCaps } from "./actions";
 
 // The actions run against the test database, signed in.
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
@@ -167,6 +167,16 @@ describe("what a tailored resume carries (E36-13)", () => {
     expect(await setTailoringCaps({ profileId: TEST_PROFILE_ID, projects: 99 })).toMatchObject({ ok: false });
     expect(await setTailoringCaps({ profileId: "gone", projects: 2 })).toEqual({ ok: false, error: "That profile no longer exists. Reload the page." });
     expect(await loadProfileSettings()).toMatchObject({ projectsOnResume: 3, sectionItemsOnResume: 5 });
+  });
+});
+
+describe("what's on the Base resume (#88)", () => {
+  it("saves the choices with the profile, and refuses what isn't one", async () => {
+    const selection = { hidden: ["project:p"], order: { projects: ["project:q", "project:p"] }, bullets: { "experience:e": { moved: false, lines: [{ text: "Led", hidden: true }] } } };
+    expect(await saveBaseSelection({ profileId: TEST_PROFILE_ID, ...selection })).toMatchObject({ ok: true });
+    expect((await loadProfileSettings()).baseSelection).toEqual(selection);
+    expect(await saveBaseSelection({ profileId: TEST_PROFILE_ID, ...selection, hidden: "all" } as never)).toMatchObject({ ok: false });
+    expect(await saveBaseSelection({ profileId: "gone", ...selection })).toMatchObject({ ok: false });
   });
 });
 

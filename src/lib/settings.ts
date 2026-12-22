@@ -347,8 +347,6 @@ const settingsSchema = z.object({
   publicProfileId: z.string().nullable().catch(null),
   /** Which contact details Visitors' resumes show. */
   publicFields: json(publicFieldsSchema).catch(DEFAULT_PUBLIC_FIELDS),
-  /** The one theme Visitors' resumes use (a theme's id). */
-  visitorThemeId: z.string().min(1).catch(DEFAULT_BASE_THEME),
   /** Sites allowed to call the public addresses from a browser, as origins ("https://me.example"). */
   publicOrigins: stringList.catch([]),
   /** The monthly budget for Visitors' AI use, in US dollars; spent in a later issue (#18). */

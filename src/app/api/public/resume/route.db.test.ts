@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { saveProfileSettings } from "@/lib/profiles";
 import { loadPublicResumeDocument } from "@/lib/public-resume/document";
 import { changePublicResume } from "@/lib/public-resume/settings";
 import { saveSettings } from "@/lib/settings-data";
@@ -103,12 +104,12 @@ describe("GET /api/public/resume: Public fields and re-rendering", () => {
     expect(await text(await get())).not.toContain("+31 6 1234 5678");
   });
 
-  it("follows a change of Public profile and of Visitor theme", async () => {
+  it("follows a change of Public profile, in its Base resume's theme (#88)", async () => {
     await changePublicResume({ on: true });
     expect(await text(await get())).toContain("Backend engineer");
+    await saveProfileSettings("second", { baseThemeId: "classic" });
     await changePublicResume({ profileId: "second" });
     expect(await text(await get())).toContain("Design engineer");
-    await changePublicResume({ themeId: "classic" });
     expect(await text(await get())).toMatch(/^%PDF classic /);
   });
 

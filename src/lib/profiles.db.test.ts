@@ -27,6 +27,7 @@ const {
 } = await import("./profiles");
 const { DEFAULT_WORKPLACE } = await import("./profile-workplace");
 const { loadProfile } = await import("./profile-data");
+const { curatedProfile, EMPTY_SELECTION, hideBullet, hideItems, moveItems } = await import("./resume-selection");
 const { loadSettings } = await import("./settings-data");
 const { translatableParts } = await import("./ai/tasks/translate-profile");
 
@@ -73,6 +74,27 @@ describe("profiles (E24-2)", () => {
     await prisma().experience.updateMany({ where: { profileId: copyId }, data: { role: "Lead Designer" } });
     expect((await loadProfile(TEST_PROFILE_ID)).experience[0].role).toBe("Designer");
     expect((await listProfiles()).map((profile) => profile.name)).toEqual(["My profile", "Copy"]);
+  });
+
+  it("copies what's on the Base resume, pointing at the copy's own rows, and keeps it through a translation (#88)", async () => {
+    const own = { profileId: TEST_PROFILE_ID };
+    await prisma().experience.createMany({ data: [{ ...own, id: "x1", role: "Designer", bullets: "One\nTwo", sort: 0 }, { ...own, id: "x2", role: "Intern", sort: 1 }] });
+    await prisma().certification.create({ data: { ...own, id: "c1", name: "CPACC" } });
+    await prisma().customSection.create({ data: { ...own, title: "Awards", format: "LINES", items: { create: { id: "i1", title: "Best app" } } } });
+    const original = await loadProfile(TEST_PROFILE_ID);
+    const selection = moveItems(hideBullet(hideItems(EMPTY_SELECTION, ["certification:c1", "item:i1"]), original, "experience:x1", 0), original, "experience", ["experience:x2", "experience:x1"]);
+    await saveProfileSettings(TEST_PROFILE_ID, { baseSelection: selection });
+
+    const copyId = await copyProfile(TEST_PROFILE_ID, "Copy");
+    const shown = async () => curatedProfile(await loadProfile(copyId), (await loadProfileSettings(copyId)).baseSelection);
+    const curated = await shown();
+    expect(curated.experience.map(({ role, bullets }) => [role, bullets])).toEqual([["Intern", ""], ["Designer", "Two"]]);
+    expect(curated.certifications).toEqual([]);
+    expect(curated.customSections[0].items).toEqual([]);
+
+    const parts = translatableParts(await loadProfile(copyId));
+    await saveProfileTranslation(copyId, { ...parts, experience: parts.experience.map((entry) => ({ ...entry, bullets: entry.bullets && "Uno\nDos" })) }, "spanish");
+    expect((await shown()).experience.map((entry) => entry.bullets)).toEqual(["", "Dos"]);
   });
 
   it("writes a translation into a copy by id, leaving the original, names that stay and clashing skill names alone (#148)", async () => {

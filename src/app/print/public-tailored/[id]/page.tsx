@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: PageProps<"/print/public-tail
 
 /**
  * A Visitor's Tailored resume on its own, for headless Chromium to print (#16):
- * rendered from its short-lived Blob snapshot in the Visitor theme, with Public
+ * rendered from its short-lived Blob snapshot in the Base resume's theme, with Public
  * fields applied and references excluded.
  */
 export default async function PrintPublicTailoredResumePage({ params }: PageProps<"/print/public-tailored/[id]">) {

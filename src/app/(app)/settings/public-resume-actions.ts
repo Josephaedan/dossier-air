@@ -12,10 +12,9 @@ import { publicProfileId } from "@/lib/public-resume/profile";
 import { MAX_PUBLIC_ORIGINS, normalizeOrigin } from "@/lib/public-resume/origins";
 import { changePublicResume } from "@/lib/public-resume/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
-import { loadTheme } from "@/lib/theme-data";
 
 // Settings → Public resume (#15): whether Visitors can get the Latest resume,
-// from which profile, showing which contact details, in which theme, from
+// from which profile, showing which contact details, from
 // which sites, and the monthly Visitor budget.
 
 /** What the section shows after a change. */
@@ -43,12 +42,10 @@ export const savePublicResume = action(
     on: z.boolean().optional(),
     profileId: z.string().max(100).nullable().optional(),
     fields: publicFieldsSchema.optional(),
-    themeId: z.string().min(1).max(100).optional(),
     budgetUsd: z.number().min(0).max(1000).optional(),
   }),
   async (change) => {
     if (change.profileId && !(await prisma.profile.findUnique({ where: { id: change.profileId }, select: { id: true } }))) throw new ActionError("That profile no longer exists.");
-    if (change.themeId && !(await loadTheme(change.themeId))) throw new ActionError("That theme no longer exists.");
     await rendering(changePublicResume({ ...change, budgetUsd: change.budgetUsd === undefined ? undefined : Math.round(change.budgetUsd * 100) / 100 }), COULDNT_RENDER);
     return view();
   },

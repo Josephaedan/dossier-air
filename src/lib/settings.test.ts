@@ -116,7 +116,6 @@ describe("stored settings", () => {
       publicResume: false,
       publicProfileId: null,
       publicFields: { email: true, phone: false, address: false, location: true, links: true },
-      visitorThemeId: "editorial",
       publicOrigins: [],
       visitorBudgetUsd: 5,
       latestResumeRenderedAt: null,
@@ -190,7 +189,6 @@ describe("the Public resume's settings (#15)", () => {
     expect(settings.publicResume).toBe(false);
     expect(settings.publicProfileId).toBeNull();
     expect(settings.publicFields).toEqual({ email: true, phone: false, address: false, location: true, links: true });
-    expect(settings.visitorThemeId).toBe("editorial");
     expect(settings.publicOrigins).toEqual([]);
     expect(settings.visitorBudgetUsd).toBe(5);
     expect(settings.latestResumeRenderedAt).toBeNull();
@@ -201,11 +199,10 @@ describe("the Public resume's settings (#15)", () => {
       { key: "publicResume", value: "true" },
       { key: "publicProfileId", value: "p2" },
       { key: "publicFields", value: JSON.stringify({ phone: true }) },
-      { key: "visitorThemeId", value: "slate" },
       { key: "publicOrigins", value: JSON.stringify(["https://me.example"]) },
       { key: "visitorBudgetUsd", value: "12.5" },
     ]);
-    expect(settings).toMatchObject({ publicResume: true, publicProfileId: "p2", visitorThemeId: "slate", publicOrigins: ["https://me.example"], visitorBudgetUsd: 12.5 });
+    expect(settings).toMatchObject({ publicResume: true, publicProfileId: "p2", publicOrigins: ["https://me.example"], visitorBudgetUsd: 12.5 });
     expect(settings.publicFields).toEqual({ email: true, phone: true, address: false, location: true, links: true });
     expect(settingsFromRows([{ key: "publicFields", value: "nonsense" }, { key: "visitorBudgetUsd", value: "-3" }])).toMatchObject({
       publicFields: { phone: false, address: false },

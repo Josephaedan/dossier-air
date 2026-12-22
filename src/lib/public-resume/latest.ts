@@ -1,9 +1,13 @@
 import "server-only";
 
 import { blobStore } from "@/lib/blob-store";
-import { PRINT_PUBLIC_PATH } from "@/lib/pdf/pages";
+import { fittedRender } from "@/lib/pdf/fit";
+import { printPublicPath } from "@/lib/pdf/pages";
 import { renderPdfWithPreview } from "@/lib/pdf/render";
+import { loadProfileSettings } from "@/lib/profiles";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
+
+import { publicProfileId } from "./profile";
 
 // The Latest resume is rendered ahead of time and kept in the private Blob
 // store (ADR-0008, ADR-0009), so Visitors never wait for Chromium to start and
@@ -29,9 +33,15 @@ export async function storeLatestResume({ pdf, preview }: { pdf: Uint8Array; pre
   await saveSettings({ latestResumeRenderedAt: new Date().toISOString() });
 }
 
+/** Prints the Latest resume, squeezed to one page as the Base resume is, unless that's off (#88). */
+export async function printLatestResume(): Promise<{ pdf: Uint8Array; preview: Uint8Array | null }> {
+  const { fitBaseResume } = await loadProfileSettings(await publicProfileId(await loadSettings()));
+  return fittedRender((fit) => renderPdfWithPreview(printPublicPath(fit)), ({ pdf }) => pdf, fitBaseResume);
+}
+
 /** Renders the Latest resume from the Public resume's settings as they are now, and keeps it in place of the last one. */
 export async function renderLatestResume(): Promise<void> {
-  await storeLatestResume(await renderPdfWithPreview(PRINT_PUBLIC_PATH));
+  await storeLatestResume(await printLatestResume());
 }
 
 /** Removes the stored Latest resume, so nothing of it stays while it can't be trusted or the Public resume is off. */

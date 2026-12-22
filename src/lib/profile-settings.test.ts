@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { profileSettingsFrom, profileSettingValues } from "./profile-settings";
 import { DEFAULT_SECTION_LAYOUT } from "./resume-sections";
+import { EMPTY_SELECTION } from "./resume-selection";
 
 describe("a profile's own settings (E24-1)", () => {
   it("reads nothing stored as the defaults the global settings had", () => {
@@ -9,7 +10,9 @@ describe("a profile's own settings (E24-1)", () => {
       baseThemeId: "editorial",
       resumeLanguage: null,
       resumeSections: DEFAULT_SECTION_LAYOUT,
-      fitBaseResume: false,
+      // On unless it was turned off (#88).
+      fitBaseResume: true,
+      baseSelection: EMPTY_SELECTION,
       skillOrder: "relevance",
       experienceOrder: "date",
       projectOrder: "date",
@@ -21,6 +24,10 @@ describe("a profile's own settings (E24-1)", () => {
       gapsNotHere: [],
     });
     expect(profileSettingsFrom(null)).toEqual(profileSettingsFrom({}));
+  });
+
+  it("keeps Fit to one page off where it was turned off (#88)", () => {
+    expect(profileSettingsFrom({ fitBaseResume: "false" }).fitBaseResume).toBe(false);
   });
 
   it("reads how many projects and section items a tailored resume carries, 0 for all, and the default for what isn't a count (E36-13)", () => {

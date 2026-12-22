@@ -11,7 +11,7 @@ import { ResumeWorkspace } from "./resume-workspace";
 
 export const metadata: Metadata = { title: "Base resume" };
 
-/** The base resume: a live preview of the profile in the chosen theme (RES-1). */
+/** The base resume: a live preview of what's chosen of the profile (#88), in the chosen theme (RES-1). */
 export default async function BaseResumePage({ searchParams }: PageProps<"/resume">) {
   const { panel, profile: asked } = await searchParams;
   // Each profile has its own Base resume (E24-2): the one asked for, or the one last opened.
@@ -39,6 +39,7 @@ export default async function BaseResumePage({ searchParams }: PageProps<"/resum
       entrySkills={settings.entrySkills}
       language={own.resumeLanguage}
       sections={own.resumeSections}
+      selection={own.baseSelection}
       fitToPage={own.fitBaseResume}
       tailoring={{ projects: own.projectsOnResume, items: own.sectionItemsOnResume }}
       initialPanel={panel === "sections" ? "sections" : "themes"}

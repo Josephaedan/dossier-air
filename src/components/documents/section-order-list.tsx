@@ -31,6 +31,7 @@ export function SectionOrderList({
   onRemove,
   onRename,
   actions,
+  details,
 }: {
   rows: SectionRow[];
   /** The resume has a sidebar, so Skills and Languages are listed apart. */
@@ -42,11 +43,13 @@ export function SectionOrderList({
   onRename?: (key: string, title: string) => void;
   /** More for a row, on a line of their own, such as an Edit link. */
   actions?: (row: SectionRow) => ReactNode;
+  /** What's in the section, under its row, while it's open (#88). */
+  details?: (row: SectionRow) => ReactNode;
 }) {
   const [announcement, setAnnouncement] = useState("");
   const list = (items: SectionRow[], label?: string) =>
     items.length > 0 && (
-      <SectionGroup key={label ?? "all"} rows={items} label={label} onMove={onMove} onRemove={onRemove} onRename={onRename} actions={actions} announce={setAnnouncement} />
+      <SectionGroup key={label ?? "all"} rows={items} label={label} onMove={onMove} onRemove={onRemove} onRename={onRename} actions={actions} details={details} announce={setAnnouncement} />
     );
 
   return (
@@ -73,6 +76,7 @@ function SectionGroup({
   onRemove,
   onRename,
   actions,
+  details,
   announce,
 }: {
   rows: SectionRow[];
@@ -81,6 +85,7 @@ function SectionGroup({
   onRemove: (key: string) => void;
   onRename?: (key: string, title: string) => void;
   actions?: (row: SectionRow) => ReactNode;
+  details?: (row: SectionRow) => ReactNode;
   announce: (message: string) => void;
 }) {
   const keys = rows.map((row) => row.key);
@@ -103,6 +108,7 @@ function SectionGroup({
                 onRemove={() => onRemove(row.key)}
                 onRename={onRename && ((title) => onRename(row.key, title))}
                 actions={actions?.(row)}
+                details={details?.(row)}
               />
             ))}
           </ul>
@@ -121,6 +127,7 @@ function SortableRow({
   onRemove,
   onRename,
   actions,
+  details,
 }: {
   row: SectionRow;
   first: boolean;
@@ -130,6 +137,7 @@ function SortableRow({
   onRemove: () => void;
   onRename?: (title: string) => void;
   actions?: ReactNode;
+  details?: ReactNode;
 }) {
   const [renaming, setRenaming] = useState(false);
   const canRename = onRename && row.usual !== undefined;
@@ -186,6 +194,7 @@ function SortableRow({
           </div>
         )
       )}
+      {details && <div className="pb-1 pl-2">{details}</div>}
     </li>
   );
 }

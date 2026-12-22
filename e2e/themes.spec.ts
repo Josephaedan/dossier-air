@@ -160,6 +160,8 @@ test("prints a theme with a page colour and an edge bar to the paper's edge, on 
     `INSERT INTO "Theme" (id, name, "headFont", "bodyFont", accent, density, "updatedAt", highlight, "pageStyle", "edgeBar") VALUES ('e2e-bleed', 'Painted', ${look}, '#f6b27a', 'FADE_DOWN', true)`,
   );
   try {
+    // Several pages, to compare (#88: it fits one page unless that's off).
+    await setProfileSetting("fitBaseResume", "false");
     await setProfileSetting("baseThemeId", "e2e-plain");
     const plain = await basePdf();
     await setProfileSetting("baseThemeId", "e2e-bleed");
@@ -192,7 +194,7 @@ test("prints a theme with a page colour and an edge bar to the paper's edge, on 
     await page.reload();
     await expect(sheets).toHaveCount(1);
   } finally {
-    await setProfileSetting("fitBaseResume", null);
+    await setProfileSetting("fitBaseResume", "false");
     await setProfileSetting("baseThemeId", "editorial");
     await sql(`DELETE FROM "Theme" WHERE id IN ('e2e-plain', 'e2e-bleed')`);
   }
@@ -216,6 +218,7 @@ test("prints Poster, Halo, Spine and Sorbet with a photo, fitted, in German and 
     await sql(`INSERT INTO "ProfileField" (key, value, "updatedAt") VALUES ($1, $2, now()) ON CONFLICT (key) DO UPDATE SET value = $2, "updatedAt" = now()`, [key, value]);
   }
   try {
+    await setProfileSetting("fitBaseResume", "false");
     for (const id of ["poster", "halo", "spine", "sorbet"]) {
       await setProfileSetting("baseThemeId", id);
       const plain = await print(id);
@@ -225,7 +228,7 @@ test("prints Poster, Halo, Spine and Sorbet with a photo, fitted, in German and 
       // A large photo and name take room: fitted, the sample profile may still need a second page, never more than before.
       await setProfileSetting("fitBaseResume", "true");
       expect(pagesOf(await print(`${id}-fitted`)), `${id}, fitted`).toBeLessThanOrEqual(pagesOf(plain));
-      await setProfileSetting("fitBaseResume", null);
+      await setProfileSetting("fitBaseResume", "false");
 
       for (const language of ["German", "Arabic"]) {
         await setProfileSetting("resumeLanguage", language);
@@ -234,7 +237,7 @@ test("prints Poster, Halo, Spine and Sorbet with a photo, fitted, in German and 
       await setProfileSetting("resumeLanguage", null);
     }
   } finally {
-    await setProfileSetting("fitBaseResume", null);
+    await setProfileSetting("fitBaseResume", "false");
     await setProfileSetting("resumeLanguage", null);
     await setProfileSetting("baseThemeId", "editorial");
     await sql(`DELETE FROM "ProfileField" WHERE key IN ('photo', 'photoOnResumes')`);

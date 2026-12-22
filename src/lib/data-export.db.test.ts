@@ -91,8 +91,7 @@ describe("buildExport (E10-4)", () => {
         { key: "publicResume", value: "true" },
         { key: "publicProfileId", value: "first" },
         { key: "publicFields", value: JSON.stringify({ phone: true }) },
-        { key: "visitorThemeId", value: "slate" },
-        { key: "publicOrigins", value: JSON.stringify(["https://me.example"]) },
+          { key: "publicOrigins", value: JSON.stringify(["https://me.example"]) },
         { key: "visitorBudgetUsd", value: "9" },
         { key: "latestResumeRenderedAt", value: "2026-09-28T10:00:00.000Z" },
         // What the embed script shows strangers on the Owner's site (#21).
@@ -100,7 +99,7 @@ describe("buildExport (E10-4)", () => {
       ],
     });
     const keys = (await buildExport(prisma(), { now })).settings.map((setting) => setting.key);
-    for (const key of ["publicResume", "publicProfileId", "publicFields", "visitorThemeId", "publicOrigins", "visitorBudgetUsd", "latestResumeRenderedAt", "embedAppearance"]) {
+    for (const key of ["publicResume", "publicProfileId", "publicFields", "publicOrigins", "visitorBudgetUsd", "latestResumeRenderedAt", "embedAppearance"]) {
       expect(keys).not.toContain(key);
     }
   });

@@ -9,7 +9,9 @@ import type { SearchQuery } from "@/lib/job-search/search";
 import { basicsFromFields, profileStrength } from "@/lib/profile";
 import { levelRange, type LevelRange } from "@/lib/profile-levels";
 import { workplaceFrom, type Workplace } from "@/lib/profile-workplace";
+import { loadProfile } from "@/lib/profile-data";
 import { profileSettingsFrom, profileSettingValues, type ProfileSettings } from "@/lib/profile-settings";
+import { renamedSelection, translatedBullets } from "@/lib/resume-selection";
 import { DEFAULT_BASE_THEME } from "@/lib/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 
@@ -213,18 +215,30 @@ export async function copyProfile(fromId: string, name: string, db: PrismaClient
       return { ...rest, profileId } as Omit<T, "id" | "updatedAt">;
     };
     const skillIds = new Map<string, string>();
+    /** Each copied row's key on the Base resume ("experience:<id>"), and the copy's. */
     const renamed = new Map<string, string>();
-    for (const skill of skills) skillIds.set(skill.id, (await tx.skill.create({ data: copied(skill), select: { id: true } })).id);
+    const copyEach = async <T extends { id: string }>(prefix: string, rows: readonly T[], create: (row: T) => Promise<{ id: string }>) => {
+      for (const row of rows) renamed.set(`${prefix}:${row.id}`, `${prefix}:${(await create(row)).id}`);
+    };
+    const select = { id: true } as const;
+    await copyEach("skill", skills, async (skill) => {
+      const created = await tx.skill.create({ data: copied(skill), select });
+      skillIds.set(skill.id, created.id);
+      return created;
+    });
     const links = (entry: { skills: { skillId: string }[] }) => entry.skills.flatMap((link) => (skillIds.has(link.skillId) ? [{ skillId: skillIds.get(link.skillId)! }] : []));
-    for (const { skills: used, ...role } of experience) await tx.experience.create({ data: { ...copied(role), skills: { create: links({ skills: used }) } } });
-    for (const { skills: used, ...project } of projects) await tx.project.create({ data: { ...copied(project), skills: { create: links({ skills: used }) } } });
-    await tx.education.createMany({ data: education.map(copied) });
-    await tx.certification.createMany({ data: certifications.map(copied) });
-    await tx.publication.createMany({ data: publications.map(copied) });
-    await tx.reference.createMany({ data: references.map(copied) });
+    await copyEach("experience", experience, ({ skills: used, ...role }) => tx.experience.create({ data: { ...copied(role), skills: { create: links({ skills: used }) } }, select }));
+    await copyEach("project", projects, ({ skills: used, ...project }) => tx.project.create({ data: { ...copied(project), skills: { create: links({ skills: used }) } }, select }));
+    await copyEach("education", education, (row) => tx.education.create({ data: copied(row), select }));
+    await copyEach("certification", certifications, (row) => tx.certification.create({ data: copied(row), select }));
+    await copyEach("publication", publications, (row) => tx.publication.create({ data: copied(row), select }));
+    await copyEach("reference", references, (row) => tx.reference.create({ data: copied(row), select }));
     for (const { items, ...section } of customSections) {
-      // The Base resume's order and headings name custom sections by id: the copy's point at its own.
-      const itemData = items.map((item) => ({
+      // The Base resume's order, headings and choices name sections and items by id: the copy's point at its own.
+      const created = await tx.customSection.create({ data: copied(section), select });
+      renamed.set(`custom:${section.id}`, `custom:${created.id}`);
+      const itemData = (item: (typeof items)[number]) => ({
+        sectionId: created.id,
         title: item.title,
         subtitle: item.subtitle,
         startYear: item.startYear,
@@ -237,17 +251,17 @@ export async function copyProfile(fromId: string, name: string, db: PrismaClient
         onResumes: item.onResumes,
         sort: item.sort,
         createdAt: item.createdAt,
-      }));
-      const created = await tx.customSection.create({ data: { ...copied(section), items: { create: itemData } }, select: { id: true } });
-      renamed.set(section.id, created.id);
+      });
+      await copyEach("item", items, (item) => tx.customItem.create({ data: itemData(item), select }));
     }
     if (renamed.size > 0) {
       const settings = profileSettingsFrom(from.settings);
-      const key = (old: string) => (old.startsWith("custom:") && renamed.has(old.slice(7)) ? `custom:${renamed.get(old.slice(7))}` : old);
+      const key = (old: string) => renamed.get(old) ?? old;
       const layout = settings.resumeSections;
       await saveProfileSettings(
         profileId,
         {
+          baseSelection: renamedSelection(settings.baseSelection, key),
           resumeSections: {
             ...layout,
             order: layout.order.map(key),
@@ -271,6 +285,16 @@ export async function copyProfile(fromId: string, name: string, db: PrismaClient
 export async function saveProfileTranslation(profileId: string, translated: TranslatedProfile, language: string, db: PrismaClient = prisma): Promise<void> {
   await db.$transaction(async (tx) => {
     const own = { profileId };
+    // The Base resume knows bullets by their words (#88), which are about to change.
+    const { baseSelection } = await loadProfileSettings(profileId, tx);
+    if (Object.keys(baseSelection.bullets).length > 0) {
+      const texts = new Map([
+        ...translated.experience.map(({ id, bullets }) => [`experience:${id}`, bullets] as const),
+        ...translated.projects.map(({ id, bullets }) => [`project:${id}`, bullets] as const),
+        ...translated.customSections.flatMap((section) => section.items.map(({ id, details }) => [`item:${id}`, details] as const)),
+      ]);
+      await saveProfileSettings(profileId, { baseSelection: translatedBullets(baseSelection, await loadProfile(profileId, tx), texts) }, tx);
+    }
     await tx.profile.update({ where: { id: profileId }, data: { headline: translated.headline, summary: translated.summary } });
     const taken = new Set((await tx.skill.findMany({ where: own, select: { name: true } })).map((skill) => skill.name.toLowerCase()));
     for (const { id, name, group } of translated.skills) {

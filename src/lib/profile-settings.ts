@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { DEFAULT_SECTION_LAYOUT, sectionLayoutSchema } from "@/lib/resume-sections";
+import { EMPTY_SELECTION, resumeSelectionSchema } from "@/lib/resume-selection";
 import { DEFAULT_TAILORING_CAPS, TAILORING_CAP_MAX } from "@/lib/tailoring-caps";
 import { DEFAULT_BASE_THEME, flag, json } from "@/lib/settings";
 
@@ -15,8 +16,10 @@ const profileSettingsSchema = z.object({
   resumeLanguage: z.string().nullable().catch(null),
   /** The Base resume's sections: their order, which are off, and the headings it renames (#297, #339). */
   resumeSections: json(sectionLayoutSchema).catch(DEFAULT_SECTION_LAYOUT),
-  /** "Fit to one page" on the Base resume (public issue 69): spacing, then type, tightened until it fits. */
-  fitBaseResume: flag(false),
+  /** "Fit to one page" on the Base resume (public issue 69): spacing, then type, tightened until it fits. On unless it was turned off (#88). */
+  fitBaseResume: flag(true),
+  /** What the Base resume leaves out, and the order of its items and bullets (#88). Tailored resumes don't follow it. */
+  baseSelection: json(resumeSelectionSchema).catch(EMPTY_SELECTION),
   /** Skills (public issue 62): the most relevant first on tailored resumes, until the user sets their own order, which is then kept. */
   skillOrder: z.enum(["relevance", "manual"]).catch("relevance"),
   /** Experience, projects and education: newest first by date, or the order set by hand (E4-9). */

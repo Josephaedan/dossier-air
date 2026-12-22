@@ -107,7 +107,7 @@ export function formatSseEvent(event: string, data: unknown): string {
 
 /**
  * Tailors the Public profile to pasted posting text, streaming progress steps
- * through `onProgress`, rendering the PDF in the Visitor theme with Public
+ * through `onProgress`, rendering the PDF in the Base resume's theme with Public
  * fields applied, and returning Match notes and the PDF download URL.
  */
 export async function tailorPublicResume({
@@ -133,13 +133,13 @@ export async function tailorPublicResume({
   };
 
   try {
-    const [fullProfile, own, theme, provider, options] = await Promise.all([
+    const [fullProfile, own, provider, options] = await Promise.all([
       loadProfile(profileId),
       loadProfileSettings(profileId),
-      loadTheme(settings.visitorThemeId),
       getAiProvider(onUsage),
       loadTaskOptions(),
     ]);
+    const theme = await loadTheme(own.baseThemeId);
 
     // Contact details hidden by Public fields, private facts, and references are never sent or printed.
     const publicProfile = { ...applyPublicFields(fullProfile, settings.publicFields), facts: [], references: [] };
@@ -212,7 +212,7 @@ export async function tailorPublicResume({
         : [],
     );
 
-    // 4. Render the PDF in the Visitor theme with Public fields applied, then remove the temp snapshot.
+    // 4. Render the PDF in the Base resume's theme with Public fields applied, then remove the temp snapshot.
     abortSignal.throwIfAborted();
     onProgress(TAILOR_STEPS[3]);
     const id = randomUUID();

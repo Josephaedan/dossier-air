@@ -64,7 +64,6 @@ export const INSTALL_SETTINGS: readonly string[] = [
   "publicResume",
   "publicProfileId",
   "publicFields",
-  "visitorThemeId",
   "publicOrigins",
   "visitorBudgetUsd",
   "latestResumeRenderedAt",

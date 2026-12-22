@@ -246,12 +246,12 @@ describe("Portfolio webhooks CRUD & delivery (#28)", () => {
     expect(await jobs()).toHaveLength(0);
   });
 
-  it("triggers webhooks when publicResume turns on, or when publicProfileId or publicFields change, not for theme or budget", async () => {
+  it("triggers webhooks when publicResume turns on, or when publicProfileId or publicFields change, not for the budget", async () => {
     await publicResume(false);
     await raw().profile.create({ data: { id: "second", name: "Design", sort: 1 } });
     await addPortfolioWebhook("https://hooks.example/deploy");
 
-    await changePublicResume({ themeId: "classic", budgetUsd: 25 });
+    await changePublicResume({ budgetUsd: 25 });
     expect(await jobs()).toHaveLength(0);
 
     // Turning Public resume on notifies Portfolios that the Content API is now live.
@@ -259,7 +259,7 @@ describe("Portfolio webhooks CRUD & delivery (#28)", () => {
     await until(() => expect(receiver.calls).toHaveLength(1));
     await until(async () => expect((await jobs()).every((j) => j.status === "DONE")).toBe(true));
 
-    await changePublicResume({ themeId: "editorial", budgetUsd: 10 });
+    await changePublicResume({ budgetUsd: 10 });
     expect(await jobs()).toHaveLength(1);
 
     await changePublicResume({ profileId: "second" });

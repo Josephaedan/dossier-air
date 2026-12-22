@@ -66,9 +66,17 @@ test("turns the Public resume on, serves the Latest resume to a Visitor, re-rend
   await expect.poll(renderedAt, { timeout: 60_000 }).not.toBe(afterPhone);
   await page.goto("/settings?section=public");
 
-  // Another theme and the monthly budget.
-  await page.getByRole("combobox", { name: "Visitor theme" }).selectOption({ label: "Classic" });
-  await expect.poll(async () => (await sql<{ value: string }>(`SELECT value FROM "Setting" WHERE key = 'visitorThemeId'`))[0]?.value).toBe("classic");
+  // It's the Base resume Visitors get (#88): what's hidden there goes from it too, a few seconds later.
+  const links = async () => (await (await visitor.get("/api/public/resume")).body()).toString("latin1");
+  const certification = "https://verify.example.org/IDI-20481";
+  expect(await links()).toContain(certification);
+  await page.getByRole("link", { name: "Base resume", exact: true }).last().click();
+  await page.locator('[data-unit^="certification:"]').first().hover();
+  await page.locator('[data-unit^="certification:"]').first().getByRole("button", { name: /^Hide/ }).click();
+  await expect.poll(async () => (await links()).includes(certification), { timeout: 60_000 }).toBe(false);
+  await page.goto("/settings?section=public");
+
+  // The monthly budget.
   const budget = page.getByLabel("Monthly Visitor budget (US dollars)");
   await expect(budget).toHaveValue("5");
   await budget.fill("12.5");

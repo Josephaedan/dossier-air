@@ -242,7 +242,7 @@ export function ResumeDocument({ theme, profile, paper, layout, sections = DEFAU
     ),
     references: content.references.length > 0 && (
       <DocumentSection key="references" title={sectionHeading(sections, "references", labels.references)}>
-        <div className={styles.references}>
+        <div className={styles.references} data-unit="references">
           {content.references.map((reference) => (
             <div key={reference.id}>
               <p className={styles.entryTitle}>{reference.name}</p>
