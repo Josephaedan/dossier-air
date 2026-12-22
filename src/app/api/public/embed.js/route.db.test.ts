@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PRIVACY_NOTICE } from "@/lib/public-resume/embed-script";
+import { VISITOR_POSTING_NOTICE } from "@/lib/leads";
 import { saveSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
@@ -60,7 +60,7 @@ describe("GET /api/public/embed.js", () => {
     const script = await response.text();
     expect(script).toContain('"use strict"');
     expect(script).toContain("https://dossier.example");
-    expect(script).toContain(PRIVACY_NOTICE);
+    expect(script).toContain(VISITOR_POSTING_NOTICE);
     expect(() => new Function(script)).not.toThrow();
   });
 

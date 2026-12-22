@@ -139,7 +139,7 @@ All server responses are rendered with safe DOM APIs (`textContent`) and validat
 
 Under the posting form, the embed visibly displays:
 
-> Your job posting is shared with the resume owner so they know who is hiring. No personal details or IP address are stored.
+> Your job posting is read by AI and shared with the resume owner, who may keep it, so leave out anything private. Your IP address isn't stored with it; a scrambled code made from it limits how often you can ask.
 
 ## Manual check on a static site
 

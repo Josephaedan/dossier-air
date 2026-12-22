@@ -6,6 +6,9 @@ import { devices, type Page } from "@playwright/test";
 import { expect, test } from "./record";
 import { resetData } from "./support";
 
+const VISITOR_NOTICE =
+  "Your job posting is read by AI and shared with the resume owner, who may keep it, so leave out anything private. Your IP address isn't stored with it; a scrambled code made from it limits how often you can ask.";
+
 // Embed script (#21, ADR-0009): split into focused tests so each stays
 // comfortably under the recording timeout.
 // 1. Embed page snippet + static site mount + Latest resume PDF + real
@@ -136,11 +139,7 @@ test("embeds the Public resume on a static site and streams tailored Match notes
     expect(latestResponse.status()).toBe(200);
     expect(latestResponse.headers()["content-type"]).toBe("application/pdf");
 
-    await expect(
-      embedHost.getByText(
-        "Your job posting is shared with the resume owner so they know who is hiring. No personal details or IP address are stored.",
-      ),
-    ).toBeVisible();
+    await expect(embedHost.getByText(VISITOR_NOTICE)).toBeVisible();
 
     await embedHost.getByLabel("Tailor for a role").fill("Senior TypeScript Engineer at Ledgerly\n- TypeScript\n- PostgreSQL");
     await embedHost.getByRole("button", { name: "Tailor resume" }).click();
@@ -494,6 +493,10 @@ test("on a phone the thumbnail opens the PDF in a new tab, and there's no frame 
     await expect(embedHost.getByRole("link", { name: /View latest resume/i })).toBeVisible();
     await expect(embedHost.getByRole("button", { name: /preview/i })).toHaveCount(0);
     await expect(embedHost.locator("iframe")).toHaveCount(0);
+    // The longer notice wraps inside the embed at phone width rather than running past it.
+    const notice = await embedHost.getByText(VISITOR_NOTICE).boundingBox();
+    const host = await embedHost.boundingBox();
+    expect(notice!.x + notice!.width).toBeLessThanOrEqual(host!.x + host!.width);
 
     await phonePage.close();
   } finally {

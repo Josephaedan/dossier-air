@@ -1,13 +1,10 @@
 import { MAX_POSTING_CHARACTERS } from "@/lib/ai/tasks/posting-limit";
+import { VISITOR_POSTING_NOTICE } from "@/lib/leads";
 
 import { DEFAULT_EMBED_APPEARANCE, scriptAppearance, type EmbedAppearance } from "./embed-appearance";
 
 /** Public path where the deployment serves the embed script. */
 export const EMBED_SCRIPT_PATH = "/api/public/embed.js";
-
-/** Required privacy notice shown visibly under the posting form (#21). */
-export const PRIVACY_NOTICE =
-  "Your job posting is shared with the resume owner so they know who is hiring. No personal details or IP address are stored.";
 
 /** Escapes a value as a JS literal safe inside inline or external `<script>` tags. */
 function jsonForScript(value: unknown): string {
@@ -503,7 +500,7 @@ export function buildEmbedScript(fallbackOrigin: string, appearance: EmbedAppear
 
   var FALLBACK_ORIGIN = ${jsonForScript(normalizedFallback)};
   var MAX_CHARS = ${jsonForScript(MAX_POSTING_CHARACTERS)};
-  var PRIVACY_NOTICE = ${jsonForScript(PRIVACY_NOTICE)};
+  var PRIVACY_NOTICE = ${jsonForScript(VISITOR_POSTING_NOTICE)};
   var STYLES = ${jsonForScript(EMBED_STYLES)};
   var ACCEPTED_FILES = ".pdf,.docx,.txt,.md";
   var APPEARANCE = ${jsonForScript(scriptAppearance(appearance))};
