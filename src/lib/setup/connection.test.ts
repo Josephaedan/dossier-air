@@ -32,6 +32,21 @@ describe("parseConnection", () => {
     expect(new URL(url).searchParams.get("sslmode")).toBe("no-verify");
   });
 
+  it("runs the app in transaction mode from Supabase's session string too, which allows only 15 connections (#82)", () => {
+    for (const address of [`${SUPABASE}:5432/postgres`, `${SUPABASE}/postgres`]) {
+      const { url, directUrl } = parseConnection(address);
+      expect(new URL(url).port).toBe("6543");
+      expect(new URL(directUrl).port || "5432").toBe("5432");
+      expect(new URL(url).password).toBe("pw");
+    }
+  });
+
+  it("leaves another server's port alone", () => {
+    const { url, directUrl } = parseConnection("postgresql://u:p@db.example.com:5432/x");
+    expect(new URL(url).port).toBe("5432");
+    expect(directUrl).toBe(url);
+  });
+
   it("never sends a password unencrypted unless the string says so", () => {
     expect(new URL(parseConnection("postgresql://u:p@db.example.com/x").url).searchParams.get("sslmode")).toBe("verify-full");
     expect(new URL(parseConnection("postgresql://u:p@db.example.com/x?sslmode=disable").url).searchParams.get("sslmode")).toBe("disable");
