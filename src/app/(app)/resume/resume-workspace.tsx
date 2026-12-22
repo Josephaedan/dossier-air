@@ -283,172 +283,179 @@ export function ResumeWorkspace({
 
   return (
     <ProfileIdProvider value={profileId}>
-      <PageHeader
-        breadcrumb={[{ label: "Profile", href: `/profile?profile=${profileId}` }, { label: "Base resume" }]}
-        title="Base resume"
-        description="The best of your profile, on one page if you like. It's what Visitors to your public resume get. Tailored resumes still draw on your whole profile."
-        actions={
-          <>
-            <ProfileSwitcher profiles={profiles} current={profiles.find((entry) => entry.id === profileId) ?? { id: profileId, name: "" }} path="/resume" />
-            <Link href={`/profile?profile=${profileId}`} className={buttonClassName("secondary")}>
-              Edit profile
-            </Link>
-            <DownloadPdfButton href={`/api/pdf?doc=base&profile=${profileId}`}>Download PDF</DownloadPdfButton>
-          </>
-        }
-      />
-      <div className="@container flex flex-1 flex-wrap border-t border-line">
-        <DocumentPreview
-          label={theme.name}
-          meta={(pages) => `${PAPER_SIZES[paper].label} · ${pages} ${pages === 1 ? "page" : "pages"}${fit > 0 ? " · squeezed to fit" : ""}`}
-          onPages={onPages}
-          notice={() =>
-            empty ? (
-              // E11-4: an empty page needs a way forward.
-              <p role="note" className="rounded-card bg-card px-4 py-2.5 text-meta text-muted">
-                Your resume fills in from your profile. Add your name and a role or two, and it takes shape here.{" "}
-                <Link href="/profile" className="text-ink underline underline-offset-2">
-                  Go to your profile
+      {/* Beside each other, the screen keeps to the window, and the resume and its controls each scroll on
+          their own, so the resume stays in view (#88). On a narrow screen they stack and the page scrolls. */}
+      <div className="@container/page flex flex-1 flex-col">
+        <div className="flex flex-1 flex-col @min-[780px]/page:h-panel @min-[780px]/page:min-h-[560px] @min-[780px]/page:flex-none">
+          <PageHeader
+            breadcrumb={[{ label: "Profile", href: `/profile?profile=${profileId}` }, { label: "Base resume" }]}
+            title="Base resume"
+            description="The best of your profile, on one page if you like. It's what Visitors to your public resume get. Tailored resumes still draw on your whole profile."
+            actions={
+              <>
+                <ProfileSwitcher profiles={profiles} current={profiles.find((entry) => entry.id === profileId) ?? { id: profileId, name: "" }} path="/resume" />
+                <Link href={`/profile?profile=${profileId}`} className={buttonClassName("secondary")}>
+                  Edit profile
                 </Link>
-              </p>
-            ) : null
-          }
-        >
-          <ResumeDocument
-            theme={theme}
-            profile={curated}
-            paper={paper}
-            includeReferences={includeReferences}
-            entrySkills={entrySkills}
-            language={language}
-            sections={sections}
-            fit={fitToPage ? fit : 0}
-            // Each part leads to where it's written in the profile (E36-11).
-            renderUnit={({ id, className, head, children }) => {
-              const [label, itemKey] = [partNames[id] ?? "Part", itemKeyOfUnit(id)];
-              return (
-                <ProfilePart part={id} label={label} href={partHref(id, profile, profileId)} onHide={itemKey ? () => hide(itemKey, label) : undefined} className={className}>
-                  {head}
-                  {children}
-                </ProfilePart>
-              );
-            }}
-            renderPart={({ id, className, children }) => (
-              <ProfilePart element={id === "header" ? "header" : "div"} part={id} label={id === "header" ? "Name and headline" : "Contact details"} href={partHref(id, profile, profileId)} className={className}>
-                {children}
-              </ProfilePart>
-            )}
-          />
-        </DocumentPreview>
-        <aside
-          ref={panelArea}
-          aria-label="Theme and sections"
-          className="flex flex-[1_0_300px] flex-col gap-6 border-t border-line bg-paper px-7 pt-7 pb-12 @min-[780px]:border-t-0 @min-[780px]:border-l"
-        >
-          <Toggle
-            label="Fit to one page"
-            description={
-              !fitToPage
-                ? "Off. The resume takes the pages it needs."
-                : fit === 0
-                  ? "On. It fits as it is."
-                  : pages > 1
-                    ? "On, but it runs over one page even at its tightest."
-                    : `On. Tighter spacing${fit >= 3 ? " and smaller type" : fit >= 2 ? " and lines" : ""}, so it fits; the PDF does the same.`
+                <DownloadPdfButton href={`/api/pdf?doc=base&profile=${profileId}`}>Download PDF</DownloadPdfButton>
+              </>
             }
-            checked={fitToPage}
-            onCheckedChange={(next) => void toggleFit(next)}
           />
-          {fitToPage && fit === FIT_LEVELS && pages > 1 && (
-            <FitHelp theme={theme} profile={curated} paper={paper} includeReferences={includeReferences} entrySkills={entrySkills} language={language} sections={sections} onCut={cut} />
-          )}
-          <Select
-            label="Language"
-            hint="For its headings and dates. Tailored documents use their application's language."
-            value={language ?? "English"}
-            onChange={(event) => void changeLanguage(event.target.value === "English" ? null : event.target.value)}
-          >
-            {DOCUMENT_LANGUAGES.map(({ name }) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </Select>
-          <fieldset className="flex flex-col gap-3">
-            <legend className="mb-1 text-label text-muted">On a resume tailored to a job</legend>
-            <Select
-              label="Projects on a tailored resume"
-              hint="The ones that fit the posting best. The rest wait under “Left out” on the application, each with Put back. Roles always stay."
-              value={String(caps.projects)}
-              onChange={(event) => void changeCap("projects", Number(event.target.value))}
+          <div className="flex flex-1 flex-wrap border-t border-line @min-[780px]/page:min-h-0 @min-[780px]/page:flex-nowrap">
+            <DocumentPreview
+              className="relative"
+              label={theme.name}
+              meta={(pages) => `${PAPER_SIZES[paper].label} · ${pages} ${pages === 1 ? "page" : "pages"}${fit > 0 ? " · squeezed to fit" : ""}`}
+              onPages={onPages}
+              notice={() =>
+                empty ? (
+                  // E11-4: an empty page needs a way forward.
+                  <p role="note" className="rounded-card bg-card px-4 py-2.5 text-meta text-muted">
+                    Your resume fills in from your profile. Add your name and a role or two, and it takes shape here.{" "}
+                    <Link href="/profile" className="text-ink underline underline-offset-2">
+                      Go to your profile
+                    </Link>
+                  </p>
+                ) : null
+              }
             >
-              {capChoices(caps.projects).map((choice) => (
-                <option key={choice} value={choice}>
-                  {capLabel(choice)}
-                </option>
-              ))}
-            </Select>
-            {hasOwnItems && (
+              <ResumeDocument
+                theme={theme}
+                profile={curated}
+                paper={paper}
+                includeReferences={includeReferences}
+                entrySkills={entrySkills}
+                language={language}
+                sections={sections}
+                fit={fitToPage ? fit : 0}
+                // Each part leads to where it's written in the profile (E36-11).
+                renderUnit={({ id, className, head, children }) => {
+                  const [label, itemKey] = [partNames[id] ?? "Part", itemKeyOfUnit(id)];
+                  return (
+                    <ProfilePart part={id} label={label} href={partHref(id, profile, profileId)} onHide={itemKey ? () => hide(itemKey, label) : undefined} className={className}>
+                      {head}
+                      {children}
+                    </ProfilePart>
+                  );
+                }}
+                renderPart={({ id, className, children }) => (
+                  <ProfilePart element={id === "header" ? "header" : "div"} part={id} label={id === "header" ? "Name and headline" : "Contact details"} href={partHref(id, profile, profileId)} className={className}>
+                    {children}
+                  </ProfilePart>
+                )}
+              />
+            </DocumentPreview>
+            <aside
+              ref={panelArea}
+              aria-label="Theme and sections"
+              className="relative flex flex-[1_0_300px] flex-col gap-6 border-t border-line bg-paper px-7 pt-7 pb-12 @min-[780px]/page:basis-[350px] @min-[780px]/page:overflow-y-auto @min-[780px]/page:border-t-0 @min-[780px]/page:border-l"
+            >
+              <Toggle
+                label="Fit to one page"
+                description={
+                  !fitToPage
+                    ? "Off. The resume takes the pages it needs."
+                    : fit === 0
+                      ? "On. It fits as it is."
+                      : pages > 1
+                        ? "On, but it runs over one page even at its tightest."
+                        : `On. Tighter spacing${fit >= 3 ? " and smaller type" : fit >= 2 ? " and lines" : ""}, so it fits; the PDF does the same.`
+                }
+                checked={fitToPage}
+                onCheckedChange={(next) => void toggleFit(next)}
+              />
+              {fitToPage && fit === FIT_LEVELS && pages > 1 && (
+                <FitHelp theme={theme} profile={curated} paper={paper} includeReferences={includeReferences} entrySkills={entrySkills} language={language} sections={sections} onCut={cut} />
+              )}
               <Select
-                label="Items in each section of your own"
-                hint="Chosen the same way, in the sections you made. A section whose items share one line stays whole."
-                value={String(caps.items)}
-                onChange={(event) => void changeCap("items", Number(event.target.value))}
+                label="Language"
+                hint="For its headings and dates. Tailored documents use their application's language."
+                value={language ?? "English"}
+                onChange={(event) => void changeLanguage(event.target.value === "English" ? null : event.target.value)}
               >
-                {capChoices(caps.items).map((choice) => (
-                  <option key={choice} value={choice}>
-                    {capLabel(choice)}
+                {DOCUMENT_LANGUAGES.map(({ name }) => (
+                  <option key={name} value={name}>
+                    {name}
                   </option>
                 ))}
               </Select>
-            )}
-          </fieldset>
-          <Tabs value={panel} onValueChange={(value) => openPanel(value as Panel)} className="flex flex-col gap-6">
-            <TabsList variant="segmented">
-              <TabsTrigger value="themes">Themes</TabsTrigger>
-              <TabsTrigger value="customize">Customize</TabsTrigger>
-              <TabsTrigger value="sections">Sections</TabsTrigger>
-            </TabsList>
-            <TabsContent value="themes">
-              <ThemePicker
-                themes={themes}
-                activeId={theme.id}
-                userName={profile.basics.name.trim() || "Your name"}
-                onSelect={selectTheme}
-                onCustomize={() => openPanel("customize", true)}
-                actions={{
-                  duplicate: () => void duplicate(),
-                  exportFile,
-                  remove: () => setDeleting(base),
-                  importFile: (file) => void importFile(file),
-                }}
-              />
-            </TabsContent>
-            <TabsContent value="customize">
-              {draft && (
-                <ThemeBuilder
-                  draft={draft}
-                  onChange={setDraft}
-                  onSave={saveDraft}
-                  onCancel={() => openPanel("themes", true)}
-                  saving={saving}
-                />
-              )}
-            </TabsContent>
-            <TabsContent value="sections">
-              <SectionsPanel
-                profile={profile}
-                includeReferences={includeReferences}
-                entrySkills={entrySkills}
-                sections={sections}
-                sidebar={hasSidebar(theme.layout)}
-                onChange={(next) => void changeSections(next)}
-                selection={selection}
-                onSelect={changeSelection}
-              />
-            </TabsContent>
-          </Tabs>
-        </aside>
+              <fieldset className="flex flex-col gap-3">
+                <legend className="mb-1 text-label text-muted">On a resume tailored to a job</legend>
+                <Select
+                  label="Projects on a tailored resume"
+                  hint="The ones that fit the posting best. The rest wait under “Left out” on the application, each with Put back. Roles always stay."
+                  value={String(caps.projects)}
+                  onChange={(event) => void changeCap("projects", Number(event.target.value))}
+                >
+                  {capChoices(caps.projects).map((choice) => (
+                    <option key={choice} value={choice}>
+                      {capLabel(choice)}
+                    </option>
+                  ))}
+                </Select>
+                {hasOwnItems && (
+                  <Select
+                    label="Items in each section of your own"
+                    hint="Chosen the same way, in the sections you made. A section whose items share one line stays whole."
+                    value={String(caps.items)}
+                    onChange={(event) => void changeCap("items", Number(event.target.value))}
+                  >
+                    {capChoices(caps.items).map((choice) => (
+                      <option key={choice} value={choice}>
+                        {capLabel(choice)}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </fieldset>
+              <Tabs value={panel} onValueChange={(value) => openPanel(value as Panel)} className="flex flex-col gap-6">
+                <TabsList variant="segmented">
+                  <TabsTrigger value="themes">Themes</TabsTrigger>
+                  <TabsTrigger value="customize">Customize</TabsTrigger>
+                  <TabsTrigger value="sections">Sections</TabsTrigger>
+                </TabsList>
+                <TabsContent value="themes">
+                  <ThemePicker
+                    themes={themes}
+                    activeId={theme.id}
+                    userName={profile.basics.name.trim() || "Your name"}
+                    onSelect={selectTheme}
+                    onCustomize={() => openPanel("customize", true)}
+                    actions={{
+                      duplicate: () => void duplicate(),
+                      exportFile,
+                      remove: () => setDeleting(base),
+                      importFile: (file) => void importFile(file),
+                    }}
+                  />
+                </TabsContent>
+                <TabsContent value="customize">
+                  {draft && (
+                    <ThemeBuilder
+                      draft={draft}
+                      onChange={setDraft}
+                      onSave={saveDraft}
+                      onCancel={() => openPanel("themes", true)}
+                      saving={saving}
+                    />
+                  )}
+                </TabsContent>
+                <TabsContent value="sections">
+                  <SectionsPanel
+                    profile={profile}
+                    includeReferences={includeReferences}
+                    entrySkills={entrySkills}
+                    sections={sections}
+                    sidebar={hasSidebar(theme.layout)}
+                    onChange={(next) => void changeSections(next)}
+                    selection={selection}
+                    onSelect={changeSelection}
+                  />
+                </TabsContent>
+              </Tabs>
+            </aside>
+          </div>
+        </div>
       </div>
       <ConfirmDialog
         open={deleting !== null}

@@ -119,6 +119,34 @@ test("leads from a part of the Base resume to its place in the profile editor, b
   await expect(page.getByRole("heading", { name: "The basics" })).toBeVisible();
 });
 
+// The controls are far longer than the window: they scroll on their own, beside the resume.
+test("keeps the resume in view while its controls scroll", async ({ page }) => {
+  await page.goto("/resume?panel=sections");
+  const name = page.getByRole("article", { name: "Resume" }).getByText("Jane Doe").first();
+  const panel = page.getByRole("complementary", { name: "Theme and sections" });
+  await expect(name).toBeInViewport();
+  const before = await name.boundingBox();
+
+  const last = panel.getByRole("radio", { name: "Short address" });
+  await panel.hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, 1000);
+    await expect(last).toBeInViewport({ timeout: 200 });
+  }).toPass({ timeout: 10_000 });
+  expect(await name.boundingBox()).toEqual(before);
+  // Nothing drawn off screen, such as the copy the advice measures, makes either side scroll further than its content.
+  expect(await page.evaluate(() => [scrollY, document.documentElement.scrollHeight - innerHeight])).toEqual([0, 0]);
+
+  // The resume scrolls on its own too, down to its last part.
+  await page.getByRole("article", { name: "Resume" }).hover();
+  const languages = page.getByRole("article", { name: "Resume" }).locator("[data-unit]").last();
+  await expect(async () => {
+    await page.mouse.wheel(0, 500);
+    await expect(languages).toBeInViewport({ timeout: 200 });
+  }).toPass({ timeout: 10_000 });
+  await expect(last).toBeInViewport();
+});
+
 // Choosing what's on it (#88): a long profile becomes a one-page resume, and the profile keeps everything.
 test("takes a long profile to a one-page PDF by following the recommended cuts, after moving and hiding items by keyboard", async ({ page }, testInfo) => {
   const pagesOf = async () => ((await (await page.request.get("/api/pdf?doc=base")).body()).toString("latin1").match(/\/Type\s*\/Page(?![A-Za-z])/g) ?? []).length;
