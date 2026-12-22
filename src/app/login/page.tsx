@@ -25,11 +25,15 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           </div>
         </div>
         <LoginForm next={typeof next === "string" ? next : undefined} />
-        <p className="text-meta leading-[1.6] text-pretty text-muted">
-          Your password is set on the server, as a hash in{" "}
-          <code className="font-mono text-label">DOSSIER_PASSWORD</code>. Forgot it? Make a new hash with{" "}
-          <code className="font-mono text-label">hash-password</code> and restart.
-        </p>
+        {process.env.DOSSIER_PASSWORD?.trim() ? (
+          <p className="text-meta leading-[1.6] text-pretty text-muted">
+            Your password is set on the server, as a hash in{" "}
+            <code className="font-mono text-label">DOSSIER_PASSWORD</code>. Forgot it? Make a new hash with{" "}
+            <code className="font-mono text-label">hash-password</code> and restart.
+          </p>
+        ) : (
+          <p className="text-meta leading-[1.6] text-pretty text-muted">Use the password you chose when you set up Dossier Air.</p>
+        )}
       </div>
       </div>
       <div

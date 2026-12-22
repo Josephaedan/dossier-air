@@ -61,6 +61,12 @@ describe("the README", () => {
     expect(readme).not.toMatch(/integration-ids/);
   });
 
+  it("asks only for the temporary password, and creates the private Blob store that onboarding saves to", () => {
+    const button = new URL(/\((https:\/\/vercel\.com\/new\/clone\?[^)]+)\)/.exec(readme)![1]);
+    expect(button.searchParams.get("env")).toBe("SETUP_PASSWORD");
+    expect(JSON.parse(button.searchParams.get("stores")!)).toEqual([{ type: "blob", access: "private" }]);
+  });
+
   it("links the guide", () => {
     expect(readme).toContain("docs/deploying-to-vercel.md");
   });

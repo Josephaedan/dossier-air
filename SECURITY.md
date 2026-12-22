@@ -8,7 +8,7 @@ Please report it privately through GitHub: on the repository's **Security** tab,
 
 ## What Dossier Air does
 
-- **Sign-in.** One password, kept only as an argon2id hash in `DOSSIER_PASSWORD`, so the environment doesn't reveal it; the server won't start with the password itself there. The session is an encrypted, HttpOnly, SameSite=Lax cookie, marked Secure over HTTPS. Failed sign-ins are rate-limited per IP, per browser that signed in before, and overall. See [Sign-in](DEVELOPMENT.md#sign-in).
+- **Sign-in.** One password, kept only as an argon2id hash, in `DOSSIER_PASSWORD` or in the setup saved from the browser, so neither reveals it; the server won't start with the password itself in the variable. The session is an encrypted, HttpOnly, SameSite=Lax cookie, marked Secure over HTTPS. Failed sign-ins are rate-limited per IP, per browser that signed in before, and overall. See [Sign-in](DEVELOPMENT.md#sign-in).
 - **Every request checks the session, unless it's one of the open addresses below.** The proxy does a quick check before a page renders, so each page, Server Action and route handler checks the session again next to the data. Server Actions go through `action()`, route handlers through `route()`, and a test (`src/lib/session-audit.test.ts`) fails when one doesn't. The exceptions are signing in and out, and the addresses listed under [Open addresses](#open-addresses), each of which does its own check.
 - **Cross-site requests.** Next.js refuses Server Actions from another origin, and `route()` does the same for route handlers. The Public resume's addresses answer a browser only for the sites you list (see below).
 - **Content-Security-Policy.** Every page gets a policy with a fresh nonce: scripts run only when they carry it, no scripts, fonts or images load from other hosts, and the one other address a page may connect to is Vercel Blob's upload address, for an import too big for a request. No other site may frame Dossier Air, except through the two PDF addresses of the Public resume, which allow your Allowed sites to show them (`frame-ancestors`). `next.config.ts` adds `X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` to every response, `X-Frame-Options` to every response but those two addresses, and `Cross-Origin-Opener-Policy` behind HTTPS.
@@ -24,6 +24,7 @@ These answer without a session. Each is meant to, and each checks something else
 | Address | Who calls it | What it checks |
 |---|---|---|
 | `/login`, and signing out | You | The password; failed attempts are rate-limited |
+| `/setup` | You, once, on a new deployment | `SETUP_PASSWORD`, compared in constant time, then a signed cookie that lasts an hour. It works only while nothing is set up: once the setup is saved it can't be saved again, and while the Blob store can't be read it stays closed. After 10 wrong tries a server instance refuses more for 15 minutes; there is no database yet to count them across instances, so choose a long one |
 | `/api/health` | A health check | Nothing. It answers with `ok` or `unavailable`, the version and whether the database answers |
 | `/api/public/*`: `resume`, `resume/preview`, `profile`, `embed.js`, `tailor` and `tailor/<id>` | Visitors' browsers and your Portfolio's build | Every one is made with `publicApi()`: it answers a bare 404 while the Public resume is off or the Public profile you chose is deleted, and a browser from another site only if you list it under Allowed sites. A request with no `Origin`, such as a plain link or a build step, always passes |
 | `/api/schedule/*` | Vercel's schedule, GitHub Actions | `CRON_SECRET` as `Authorization: Bearer <secret>`, compared in constant time. Without a secret set, every call is refused |
@@ -62,11 +63,13 @@ So the worst a hostile posting or mail can do is get odd wording into its own dr
 
 | Secret | What it does | If it leaks, or changes |
 |---|---|---|
+| `SETUP_PASSWORD` | Opens onboarding on a new deployment | Until you finish, anyone with it can set up your site as theirs. Afterwards it opens nothing; you can delete it |
+| `setup/setup.json` in the Blob store | What onboarding saved: the hash of your sign-in password, the secret that `DOSSIER_SECRET` would hold, and the database's connection strings with their password. Not encrypted: the store is private | Anyone who can read the store can read your database and your saved keys. Change the database's password and set `DATABASE_URL`, `DOSSIER_SECRET` and `DOSSIER_PASSWORD` in Vercel, which win over the file |
 | `DOSSIER_PASSWORD` | A hash of your sign-in password | The hash can be attacked offline, so use a long password. A different hash signs every session out |
 | `DOSSIER_SECRET` | Signs sessions and the connector's tokens, and every key that encrypts a saved secret or hashes a Visitor's address | Someone with it and your database can read your saved keys. Changing it signs you out, signs apps out, revokes personal tokens and makes saved API keys unreadable: enter them again |
 | `CRON_SECRET` | Lets the schedule endpoints run (see the [deployment guide](docs/deploying-to-vercel.md)) | Anyone with it can make the endpoints do the work that is due, which can cost AI and portal requests. Rotate it in Vercel and in the repository's secrets |
 | `CONTENT_SYNC_SECRET` | Lets a content repository's workflow sync the Public profile | Anyone with it can trigger a sync, which reads your repository and re-renders the Latest resume |
-| `BLOB_READ_WRITE_TOKEN` | Reads and writes your private Blob store: backups, zips, the Latest resume | Anyone with it can read your backups. Rotate it in Vercel |
+| `BLOB_READ_WRITE_TOKEN` | Reads and writes your private Blob store: the saved setup, backups, zips, the Latest resume | Anyone with it can read your backups and the saved setup (above). Rotate it in Vercel |
 | `DOSSIER_AI_KEY` and the keys saved in Settings | Your AI provider, scoring models and job portals | They spend your credit or quota. Revoke them at the provider |
 | `DOSSIER_JSEARCH_KEY`, `DOSSIER_ADZUNA_KEY` | Your JSearch and Adzuna accounts | Searches spend your quota. Revoke the key at the portal |
 | `DOSSIER_TYPESAFE_KEY` | Your TypeSafe account, for scoring with Jev | It spends your tokens, and anyone with it can send postings and profiles to TypeSafe as you. Revoke it at TypeSafe |
@@ -76,7 +79,7 @@ So the worst a hostile posting or mail can do is get odd wording into its own dr
 | Each Portfolio webhook's signing secret | Lets your Portfolio check that a `profile.changed` call came from Dossier Air | Remove the webhook and add it again for a new one |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Set by Vercel when you turn on Protection Bypass for Automation. On a preview deployment, the render handoff sends it to that preview's own address so Deployment Protection lets the call through | It also opens the preview to anyone who has it. Not needed in production |
 
-`DATABASE_URL` and `DIRECT_URL` hold your database's password.
+`DATABASE_URL` and `DIRECT_URL` hold your database's password. A Supabase connection made in onboarding is encrypted, but the server's certificate isn't checked.
 
 ## Running it safely
 

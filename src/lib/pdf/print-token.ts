@@ -3,6 +3,7 @@ import "server-only";
 import { jwtVerify, SignJWT } from "jose";
 
 import { deriveKey } from "@/lib/keys";
+import { loadSavedSetup } from "@/lib/setup/state";
 
 // Headless Chromium has no session cookie. It reaches a print page with a
 // short-lived token instead, signed with a key derived from DOSSIER_SECRET
@@ -31,6 +32,7 @@ export async function verifyPrintToken(
   { secret, now }: { secret?: string; now?: Date } = {},
 ): Promise<boolean> {
   if (!token) return false;
+  await loadSavedSetup();
   try {
     const { payload } = await jwtVerify(token, deriveKey("print-token", secret), {
       audience: AUDIENCE,

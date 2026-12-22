@@ -10,6 +10,7 @@ import { cache } from "react";
 import { verifyPassword } from "@/lib/auth/password-hash";
 import { env } from "@/lib/env";
 import { deriveKey } from "@/lib/keys";
+import { loadSavedSetup } from "@/lib/setup/state";
 
 // Sessions are stateless: the cookie holds an encrypted token (JWE,
 // A256GCM with a key derived from DOSSIER_SECRET), so nothing is stored on
@@ -122,6 +123,7 @@ export async function startSession({ persistent }: { persistent: boolean }): Pro
 
 /** The current session, or null when the request isn't signed in. Cached per request. */
 export const getSession = cache(async (): Promise<Session | null> => {
+  await loadSavedSetup();
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   return decodeSession(token, sessionTokenOptions());
 });
