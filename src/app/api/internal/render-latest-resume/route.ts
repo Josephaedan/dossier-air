@@ -5,6 +5,7 @@ import { scheduleJobHere } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
 import { RENDER_HANDOFF_HEADER, verifyRenderHandoffToken } from "@/lib/public-resume/handoff-token";
 import { renderLatestResumeJob } from "@/lib/public-resume/render-job";
+import { loadSavedSetup } from "@/lib/setup/state";
 
 // Where the Latest resume's render runs on Vercel (#62, ADR-0007). Of the
 // functions a profile edit can come from, almost none ship Chromium, so the job
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
     jobId = undefined;
   }
   if (typeof jobId !== "string" || jobId.length === 0 || jobId.length > 100) return answer(400, "Send the job's id as JSON: { jobId }.");
+  await loadSavedSetup();
   if (!verifyRenderHandoffToken(token, jobId)) return answer(401, "Invalid token.");
 
   const job = await prisma.job.findUnique({ where: { id: jobId }, select: { type: true, status: true } });

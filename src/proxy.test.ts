@@ -1,18 +1,27 @@
 // This Next.js version still exports the matcher helper under its Middleware name.
 import { getRedirectUrl, unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { encodeSession, passwordFingerprint, SESSION_COOKIE } from "@/lib/auth/session";
 import { deriveKey } from "@/lib/keys";
 import { messages } from "@/lib/messages";
 import { PRINT_TOKEN_HEADER, signPrintToken } from "@/lib/pdf/print-token";
 
+import type { SetupStatus } from "@/lib/setup/state";
+
 import { config, proxy } from "./proxy";
+
+const setupStatus = vi.hoisted(() => vi.fn<() => Promise<SetupStatus>>());
+vi.mock("@/lib/setup/state", () => ({ setupStatus, loadSavedSetup: async () => {} }));
 
 vi.mock("@/lib/env", () => ({
   env: { DOSSIER_SECRET: "a".repeat(32), DOSSIER_PASSWORD: "correct horse" },
 }));
+
+beforeEach(() => {
+  setupStatus.mockResolvedValue("ready");
+});
 
 const key = deriveKey("session", "a".repeat(32));
 const fingerprint = passwordFingerprint("correct horse", deriveKey("password-fingerprint", "a".repeat(32)));
@@ -47,6 +56,20 @@ describe("proxy matcher", () => {
     ]) {
       expect(matches(url), url).toBe(false);
     }
+  });
+});
+
+describe("proxy and onboarding", () => {
+  it.each<SetupStatus>(["needs-setup", "missing-variables", "storage-error"])("leads everything to /setup while the deployment is at %s, even with a session", async (status) => {
+    setupStatus.mockResolvedValue(status);
+    const token = await encodeSession({ persistent: false }, { key, fingerprint });
+    for (const path of ["/", "/login", "/profile"]) expect(getRedirectUrl(await proxy(request(path, { cookie: token }))), path).toBe("http://localhost:3000/setup");
+    for (const path of ["/api/export", "/api/public/resume"]) expect((await proxy(request(path, { cookie: token }))).status, path).toBe(503);
+    expect((await proxy(request("/setup"))).headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("closes /setup once the deployment is set up", async () => {
+    expect(getRedirectUrl(await proxy(request("/setup")))).toBe("http://localhost:3000/");
   });
 });
 

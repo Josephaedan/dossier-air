@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getSession, type Session } from "@/lib/auth/session";
 import { logServerError } from "@/lib/log";
 import { messages } from "@/lib/messages";
+import { loadSavedSetup } from "@/lib/setup/state";
 
 /**
  * What every Server Action returns. `error` is written for the user. `toast`
@@ -64,7 +65,10 @@ export function publicAction<S extends z.ZodType, T>(
   schema: S,
   handler: (input: z.output<S>, context: Omit<ActionContext, "session">) => Promise<T>,
 ): (input: z.input<S>) => Promise<ActionResult<T>> {
-  return async (input) => run(schema, input, (data, toast) => handler(data, { toast }));
+  return async (input) => {
+    await loadSavedSetup();
+    return run(schema, input, (data, toast) => handler(data, { toast }));
+  };
 }
 
 async function run<S extends z.ZodType, T>(

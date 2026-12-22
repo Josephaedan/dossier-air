@@ -1,0 +1,2 @@
+# The committed Yarn release: keep its bytes, and out of diffs and language statistics.
+.yarn/releases/** -text -diff linguist-vendored

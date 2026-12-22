@@ -1,6 +1,7 @@
 /** User-facing messages shared by Server Actions, route handlers and the pages calling them. */
 export const messages = {
   signedOut: "You've been signed out. Sign in again to continue.",
+  notSetUp: "Dossier Air isn't set up yet. Open it in a browser to finish.",
   invalidInput: "Some details aren't valid. Check the highlighted fields.",
   unexpected: "Something went wrong on the server. Please try again.",
   siteNotAllowed: "This site isn't allowed to use this resume.",

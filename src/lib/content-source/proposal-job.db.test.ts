@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CONTENT_SOURCE_TOKEN, encryptSecret } from "@/lib/secrets";
 import { STALLED_AFTER_MS } from "@/lib/jobs/runner";
@@ -26,6 +26,15 @@ vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32), DOSSIER_GIT
 vi.mock("@/lib/public-resume/latest", () => ({ renderLatestResume: vi.fn(async () => {}) }));
 vi.mock("@/lib/public-resume/queue", () => ({ onProfileWrite: vi.fn(async () => {}) }));
 vi.mock("@/lib/public-resume/webhook-job", () => ({ onPublicProfileChanged: vi.fn(async () => {}) }));
+// The jobs a test started, so it can wait for them: one left running deadlocks with the next test emptying the tables (#79).
+const jobs = vi.hoisted(() => new Set<Promise<void>>());
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: (work: () => Promise<void>) => {
+    const job = work().finally(() => jobs.delete(job));
+    jobs.add(job);
+  },
+}));
 vi.mock("@/lib/log", () => ({ logServerError: vi.fn(), logServerWarning: vi.fn() }));
 
 const prisma = () => db.client!;
@@ -37,6 +46,8 @@ const FILES = {
 };
 
 let gh: FakeGitHub;
+/** Lets a request that a test keeps waiting go through, so its job can finish. */
+let letGitHubAnswer = () => {};
 
 beforeEach(async () => {
   await resetDatabase(prisma());
@@ -54,13 +65,18 @@ beforeEach(async () => {
   if (!loaded.ok) throw new Error(loaded.error);
   await syncFromPortfolio(loaded.adapter);
 });
+afterEach(async () => {
+  letGitHubAnswer();
+  while (jobs.size > 0) await Promise.all(jobs);
+});
 afterAll(() => prisma().$disconnect());
 
 describe("sending Proposed changes in the background (#24)", () => {
   it("counts an edit at once and sends it after, without the edit waiting for GitHub", async () => {
     const experience = await prisma().experience.findFirstOrThrow();
-    // GitHub never answers, and the edit still goes through.
-    gh.onRequest = () => new Promise(() => {});
+    // GitHub doesn't answer while the test looks, and the edit still goes through.
+    const answer = new Promise<void>((resolve) => (letGitHubAnswer = resolve));
+    gh.onRequest = () => answer;
 
     await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
 

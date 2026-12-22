@@ -23,8 +23,13 @@ describe("buildPlan", () => {
     expect(buildPlan({ VERCEL_ENV: "development" }).map((step) => step.command)).toEqual([generate, build]);
   });
 
-  it("refuses a production build without a database URL, naming the variable to set", () => {
-    expect(() => buildPlan({ VERCEL_ENV: "production" })).toThrow(/DATABASE_URL/);
+  it("builds without touching a database when there's none yet, since onboarding creates the tables", () => {
+    expect(buildPlan({ VERCEL_ENV: "production" }).map((step) => step.command)).toEqual([generate, build]);
+  });
+
+  it("marks only the migrations and the seed as needing the database's address", () => {
+    const plan = buildPlan({ VERCEL_ENV: "production", DATABASE_URL: "postgresql://db" });
+    expect(plan.filter((step) => step.database).map((step) => step.command)).toEqual([migrate, seed]);
   });
 
   it("labels each step so the build log says what it is doing", () => {

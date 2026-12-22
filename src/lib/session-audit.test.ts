@@ -9,6 +9,8 @@ const SIGNED_OUT_ACTIONS = new Map([
   // publicAction: signing in, and the same through the form's own submit (#187)
   ["src/app/login/actions.ts", ["signIn", "signInWithForm"]],
   ["src/lib/auth/actions.ts", ["signOut"]], // only clears the cookie
+  // Onboarding, before there's a password to sign in with: SETUP_PASSWORD, and only until the setup is saved.
+  ["src/app/setup/actions.ts", ["enterSetup", "testDatabase", "finishSetup"]],
 ]);
 const OPEN_ROUTES = new Set([
   "src/app/api/health/route.ts", // for health checks; says nothing private
@@ -61,6 +63,12 @@ describe("session checks (E11-5)", () => {
     expect(unchecked).toEqual([]);
   });
 
+  it("opens onboarding only with the setup password, and only until it's done", () => {
+    const source = read("src/app/setup/actions.ts");
+    for (const name of ["testDatabase", "finishSetup"]) expect(source.split(`export const ${name}`)[1], name).toMatch(/^[^;]*?=> \{\s*await requireOpenSetup\(\);/);
+    expect(source.split("export const enterSetup")[1]).toMatch(/^[^;]*?=> \{\s*await requireNotSetUp\(\);/);
+  });
+
   it("marks whole files only, never single functions, as Server Actions", () => {
     const inline = sources.filter((file) => {
       const source = read(file);
@@ -76,6 +84,7 @@ describe("session checks (E11-5)", () => {
       (file) =>
         !file.startsWith("src/app/(app)/") &&
         !file.startsWith("src/app/login/") &&
+        file.replaceAll("\\", "/") !== "src/app/setup/page.tsx" &&
         !/await (verifySession|verifyPrintAccess)\(/.test(read(file)),
     );
     expect(unchecked).toEqual([]);

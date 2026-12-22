@@ -91,6 +91,7 @@ createServer(async (request, response) => {
   const pathname = url.searchParams.get("pathname");
   if (url.pathname === "/" && pathname && (request.method === "PUT" || request.method === "POST")) {
     const body = await readBody(request);
+    if (request.headers["x-allow-overwrite"] === "0" && files.has(pathname)) return send(response, 400, { error: { code: "bad_request", message: "This blob already exists" } });
     const contentType = String(request.headers["x-content-type"] ?? request.headers["content-type"] ?? "application/octet-stream");
     const uploadedAt = request.headers["x-e2e-uploaded-at"] ? new Date(String(request.headers["x-e2e-uploaded-at"])) : new Date();
     files.set(pathname, { body, contentType, uploadedAt });

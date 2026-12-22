@@ -3,6 +3,8 @@ import "server-only";
 import { z } from "zod";
 
 import { isPasswordHash } from "@/lib/auth/password-hash";
+import { blobConfigured } from "@/lib/setup/saved-setup";
+import { hasRequired, REQUIRED_VARIABLES, withSavedSetup } from "@/lib/setup/values";
 
 const SECRET_MIN_LENGTH = 32;
 const GENERATE_SECRET = "for example the output of `openssl rand -base64 32`";
@@ -208,19 +210,36 @@ export class EnvError extends Error {
 
 /** Validates the environment. Messages name the variable and how to fix it, never its value. */
 export function parseEnv(source: Record<string, string | undefined>): Env {
-  const result = schema.safeParse(source);
+  return parsed(schema, source);
+}
+
+function parsed<T>(shape: z.ZodType<T>, source: Record<string, string | undefined>): T {
+  const result = shape.safeParse(source);
   if (!result.success) {
     throw new EnvError(result.error.issues.map((issue) => issue.message));
   }
   return result.data;
 }
 
-let cached: Env | undefined;
+// The variables that have a default or may be left out: readable before onboarding (/setup) is done.
+const optionalSchema = schema.omit({ DOSSIER_PASSWORD: true, DOSSIER_SECRET: true, DATABASE_URL: true });
+type OptionalEnv = z.infer<typeof optionalSchema>;
 
+let cached: Env | undefined;
+let cachedOptional: OptionalEnv | undefined;
+
+/** Everything, with what onboarding saved (loadSavedSetup() in setup/state.ts) where a variable isn't set. */
 function load(): Env {
-  cached ??= parseEnv(process.env);
+  cached ??= parseEnv(withSavedSetup(process.env));
   return cached;
 }
+
+function loadOptional(): OptionalEnv {
+  cachedOptional ??= parsed(optionalSchema, process.env);
+  return cachedOptional;
+}
+
+const isRequired = (key: PropertyKey) => (REQUIRED_VARIABLES as readonly PropertyKey[]).includes(key);
 
 /**
  * The validated environment. It's parsed on first use rather than on import,
@@ -228,13 +247,18 @@ function load(): Env {
  * a running server has them.
  */
 export const env: Readonly<Env> = new Proxy({} as Env, {
-  get: (_, key) => load()[key as keyof Env],
+  get: (_, key) => (isRequired(key) ? load()[key as keyof Env] : loadOptional()[key as keyof OptionalEnv]),
 });
 
-/** Called once from `register()` in instrumentation.ts: stops the server if the environment is invalid. */
+/**
+ * Called once from `register()` in instrumentation.ts: stops the server if the
+ * environment is invalid. A deployment that can still be set up at /setup, or
+ * can say there what it's missing, starts without the required variables.
+ */
 export function checkEnvOnStartup(): void {
   try {
-    load();
+    if (!hasRequired() && (blobConfigured() || process.env.VERCEL)) loadOptional();
+    else load();
   } catch (error) {
     if (!(error instanceof EnvError)) throw error;
     for (const problem of error.problems) {
