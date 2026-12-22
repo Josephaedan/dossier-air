@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import { daysUntilCalendarDate, formatDay } from "@/lib/dates";
 import { FLAG_SOON_DAYS } from "@/lib/application-flag";
@@ -52,6 +53,13 @@ export function OfferPanel({
   onShowFit: () => void;
 }) {
   const [editing, setEditing] = useState(offer === null);
+  // Which answer was asked for, so that one shows it's being drafted; the first, when the page was loaded while it was.
+  const [asked, setAsked] = useState<"accept" | "more" | "decline">("accept");
+  const ask = (kind: typeof asked) => {
+    if (drafting) return;
+    setAsked(kind);
+    onDraft(kind);
+  };
   const range = offer ? rangePosition(postedSalary, offer.salary) : null;
   const soon = offer?.decideBy ? daysUntilCalendarDate(day(offer.decideBy), new Date(), "UTC") <= FLAG_SOON_DAYS : false;
   const rows: [string, string, boolean?][] = offer
@@ -101,19 +109,21 @@ export function OfferPanel({
       </section>
 
       <div className="flex flex-col items-stretch gap-2" aria-busy={drafting || undefined}>
-        <Button aria-disabled={drafting || !aiReady || undefined} onClick={() => !drafting && onDraft("accept")}>
-          {drafting ? "Drafting…" : "Draft an acceptance"}
+        <Button busy={drafting && asked === "accept"} aria-disabled={drafting || !aiReady || undefined} onClick={() => ask("accept")}>
+          {drafting && asked === "accept" ? "Drafting…" : "Draft an acceptance"}
         </Button>
-        <Button variant="secondary" aria-disabled={drafting || !aiReady || undefined} onClick={() => !drafting && onDraft("more")}>
-          Ask for more
+        <Button variant="secondary" busy={drafting && asked === "more"} aria-disabled={drafting || !aiReady || undefined} onClick={() => ask("more")}>
+          {drafting && asked === "more" ? "Drafting…" : "Ask for more"}
         </Button>
         <button
           type="button"
+          aria-busy={(drafting && asked === "decline") || undefined}
           aria-disabled={drafting || !aiReady || undefined}
-          onClick={() => !drafting && onDraft("decline")}
-          className="min-h-[34px] rounded-control px-3 text-sm font-medium text-danger hover:bg-hover hover:text-error-strong aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          onClick={() => ask("decline")}
+          className="inline-flex min-h-[34px] items-center justify-center gap-2 rounded-control px-3 text-sm font-medium text-danger hover:bg-hover hover:text-error-strong aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
-          Decline politely
+          {drafting && asked === "decline" && <Spinner />}
+          {drafting && asked === "decline" ? "Drafting…" : "Decline politely"}
         </button>
         <p className="text-meta text-muted">Each drafts an answer for you to read first. Nothing is sent without you.</p>
       </div>

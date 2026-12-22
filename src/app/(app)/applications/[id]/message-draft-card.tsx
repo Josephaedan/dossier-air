@@ -38,7 +38,8 @@ export function MessageDraftCard({
   const [body, setBody] = useState(draft.body);
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
-  const busy = pending || writing;
+  const [sending, startSending] = useTransition();
+  const busy = pending || sending || writing;
   const save = () => (subject !== draft.subject || body !== draft.body) && void saveMessageDraft({ id: applicationId, subject, body }).then(toastResult);
   const run = (work: () => Promise<unknown>) => startTransition(async () => void (await work()));
 
@@ -70,8 +71,8 @@ export function MessageDraftCard({
       />
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
         {inThread ? (
-          <Button aria-disabled={busy || !body.trim() || undefined} onClick={() => !busy && body.trim() && setConfirming(true)}>
-            Send reply
+          <Button busy={sending} aria-disabled={busy || !body.trim() || undefined} onClick={() => !busy && body.trim() && setConfirming(true)}>
+            {sending ? "Sending…" : "Send reply"}
           </Button>
         ) : (
           <Button
@@ -87,7 +88,7 @@ export function MessageDraftCard({
         <a href={mailtoHref({ to: draft.to, subject, body })} className={buttonClassName("secondary", "md")}>
           Open in mail app
         </a>
-        <Button variant="text" aria-disabled={busy || undefined} onClick={() => !busy && onWriteAgain()}>
+        <Button variant="text" busy={writing} aria-disabled={busy || undefined} onClick={() => !busy && onWriteAgain()}>
           {writing ? "Writing it again…" : "Write it again"}
         </Button>
         <Button variant="text" size="sm" className="ml-auto" aria-disabled={busy || undefined} onClick={() => !busy && run(async () => toastResult(await discardMessageDraft({ id: applicationId })))}>
@@ -107,7 +108,7 @@ export function MessageDraftCard({
               <AlertDialog.Action
                 className={buttonClassName("primary", "sm", "hover:text-on-primary")}
                 onClick={() =>
-                  run(async () => {
+                  startSending(async () => {
                     await saveMessageDraft({ id: applicationId, subject, body });
                     toastResult(await sendMessageWithGmail({ id: applicationId }));
                   })

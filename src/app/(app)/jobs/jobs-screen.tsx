@@ -10,6 +10,7 @@ import { FilterChip, FilterChips, listingScreen, type ListingTab, ListingTabs, S
 import { PageHeader } from "@/components/page-header";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import type { Country } from "@/lib/job-search/countries";
 import { currencyOfCountry } from "@/lib/job-search/currencies";
@@ -174,7 +175,7 @@ export function JobsScreen({
                   {editing ? "Close" : "Edit search"}
                 </Button>
                 {!editing && (
-                  <Button size="sm" aria-disabled={pending || !asked.keywords.trim() || undefined} onClick={() => !pending && asked.keywords.trim() && run(asked)}>
+                  <Button size="sm" busy={pending} aria-disabled={!asked.keywords.trim() || undefined} onClick={() => !pending && asked.keywords.trim() && run(asked)}>
                     {pending ? "Searching…" : foundSearch ? "Search again" : "Search"}
                   </Button>
                 )}
@@ -271,7 +272,7 @@ function SearchForm({
       <SearchFields value={form} onChange={set} sources={sources} countries={countries} errors={errors} />
       <div className="flex flex-wrap items-center justify-between gap-4 sm:col-span-2 lg:col-span-6">
         <RemoteOnlyField value={form} onChange={set} sources={sources} />
-        <Button type="submit" aria-disabled={pending || undefined}>
+        <Button type="submit" busy={pending}>
           {pending ? "Searching…" : "Search"}
         </Button>
       </div>
@@ -423,7 +424,8 @@ function FoundSearch({ search }: { search: StoredSearch }) {
     <div className="flex flex-col gap-2">
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-meta text-muted">
         {withMore.length > 0 && !searching && (
-          <button type="button" onClick={() => void more()} aria-disabled={loading || undefined} className="underline underline-offset-3 hover:text-ink aria-disabled:text-faint">
+          <button type="button" onClick={() => void more()} aria-busy={loading || undefined} aria-disabled={loading || undefined} className="inline-flex items-center gap-1.5 underline underline-offset-3 hover:text-ink aria-disabled:text-faint">
+            {loading && <Spinner size={13} />}
             {loading ? "Asking for more…" : withMore.length === 1 ? `More from ${sourceInfo(withMore[0].id).name}` : "Show more"}
           </button>
         )}

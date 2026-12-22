@@ -88,7 +88,7 @@ function UpdateAvailable({ portal, update, apply, track }: { portal: PortalView;
           onChange={(event) => setApproved((current) => (event.target.checked ? [...current, host] : current.filter((entry) => entry !== host)))}
         />
       ))}
-      <Button size="sm" className="self-start" aria-disabled={!ready || updating || undefined} onClick={() => ready && !updating && void install()}>
+      <Button size="sm" className="self-start" busy={updating} aria-disabled={!ready || undefined} onClick={() => ready && !updating && void install()}>
         {updating ? "Updating…" : `Update ${portal.name}`}
       </Button>
     </div>
@@ -270,7 +270,7 @@ function PortalCard({ portal, freehireHost, apply, track }: { portal: PortalView
           )}
           {portal.on && (
             <div className="flex flex-wrap items-center gap-3.5 pt-1">
-              <Button variant="secondary" onClick={() => void test()} disabled={connection.status === "testing"}>
+              <Button variant="secondary" onClick={() => void test()} busy={connection.status === "testing"}>
                 {connection.status === "testing" ? "Testing…" : "Test connection "}
                 {connection.status !== "testing" && <span className="sr-only">to {portal.name}</span>}
               </Button>

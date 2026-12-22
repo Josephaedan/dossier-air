@@ -74,7 +74,7 @@ export function AddPosition() {
                   Cancel
                 </Button>
               </Dialog.Close>
-              <Button type="submit" aria-disabled={busy || missing || undefined}>
+              <Button type="submit" busy={busy} aria-disabled={missing || undefined}>
                 {busy ? "Adding…" : "Add to Saved"}
               </Button>
             </div>

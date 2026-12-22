@@ -98,7 +98,7 @@ export function AddPortal({ onInstalled }: { onInstalled: (view: JobSearchSettin
             }}
           >
             <Input label="Or a link to one" type="url" placeholder="https://…/portal.json" value={link} onChange={(event) => setLink(event.target.value)} className="min-w-[220px] flex-1" />
-            <Button type="submit" variant="secondary" aria-disabled={reading || !link.trim() || undefined}>
+            <Button type="submit" variant="secondary" busy={reading} aria-disabled={!link.trim() || undefined}>
               {reading ? "Reading…" : "Read it"}
             </Button>
           </form>
@@ -178,7 +178,7 @@ function Preview({ shown, installing, onInstall, onCancel }: { shown: Extract<Re
       )}
       {preview.installedVersion && <p className="text-meta text-muted">Version {preview.installedVersion} is added already: this replaces it.</p>}
       <div className="flex flex-wrap gap-2.5">
-        <Button aria-disabled={installing || undefined} onClick={() => !installing && onInstall()}>
+        <Button busy={installing} onClick={() => !installing && onInstall()}>
           {installing ? "Adding…" : `Add ${preview.name}`}
         </Button>
         <Button variant="secondary" onClick={onCancel}>

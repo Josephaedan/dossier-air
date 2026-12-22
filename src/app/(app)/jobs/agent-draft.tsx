@@ -52,7 +52,7 @@ export function AgentDraft({ agent }: { agent: NonNullable<PostingState["agent"]
 
   return (
     <>
-      <Button variant="secondary" size="sm" aria-disabled={preparing || undefined} onClick={() => !preparing && prepare()}>
+      <Button variant="secondary" size="sm" busy={preparing} onClick={() => !preparing && prepare()}>
         {preparing ? "Preparing draft…" : "Prepare draft"}
       </Button>
       {jobId && job?.step && (

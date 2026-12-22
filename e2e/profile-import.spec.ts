@@ -126,6 +126,29 @@ test("replaces the profile after asking", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^Design Lead.*Acme Payments/, expanded: false })).toBeVisible();
 });
 
+for (const { mode, start, busy, says } of [
+  { mode: "merge", start: "Merge into my profile", busy: "Merging…", says: "Adding what was read to your profile" },
+  { mode: "replace", start: "Replace my profile…", busy: "Replacing…", says: "Clearing your profile and filling it from the resume" },
+]) {
+  test(`shows a ${mode} is under way until the profile opens (#86)`, async ({ page }, testInfo) => {
+    await readResume(page);
+    // A server far from its database: the answer to the click takes a while.
+    await page.route("**/profile/import**", async (route) => {
+      if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 3000));
+      await route.continue();
+    });
+    await page.getByRole("button", { name: start }).click();
+    if (mode === "replace") await page.getByRole("alertdialog").getByRole("button", { name: "Replace my profile" }).click();
+    await expect(page.getByRole("button", { name: busy })).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("status").filter({ hasText: says })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Choose another file" })).toHaveAttribute("aria-disabled", "true");
+    const shot = testInfo.outputPath(`${mode}.png`);
+    await page.screenshot({ path: shot });
+    await testInfo.attach(mode, { path: shot, contentType: "image/png" });
+    await expect(page).toHaveURL(/\/profile\?profile=/);
+  });
+}
+
 test("reads a PDF too: Dossier's own base resume", async ({ page }) => {
   const pdf = await (await page.request.get("/api/pdf?doc=base")).body();
   await page.goto("/profile/import");

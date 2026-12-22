@@ -203,7 +203,7 @@ function ChannelForm({ channel, onSaved, onCancel }: { channel: ChannelView | nu
           </p>
         )}
         <div className="flex gap-2">
-          <Button type="submit" aria-disabled={saving || undefined}>
+          <Button type="submit" busy={saving}>
             {saving ? "Saving…" : channel ? "Save channel" : "Add channel"}
           </Button>
           <Button type="button" variant="secondary" onClick={onCancel}>
@@ -296,7 +296,7 @@ function ChannelCard({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="sm" aria-disabled={test.state === "sending" || undefined} onClick={() => test.state !== "sending" && void sendTest()}>
+        <Button variant="secondary" size="sm" busy={test.state === "sending"} onClick={() => test.state !== "sending" && void sendTest()}>
           {test.state === "sending" ? "Sending…" : "Send a test"}
         </Button>
         <Button variant="secondary" size="sm" onClick={onEdit}>

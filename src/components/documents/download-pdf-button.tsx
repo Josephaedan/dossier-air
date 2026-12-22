@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { toast } from "@/components/toast";
 import { cn } from "@/lib/cn";
 import { buttonClassName, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { messages } from "@/lib/messages";
 import { downloadFrom, saveFile } from "@/lib/save-file";
 
@@ -78,6 +79,7 @@ export function DownloadPdfButton({
   return (
     <a
       href={href}
+      aria-busy={busy || undefined}
       aria-disabled={busy || undefined}
       onClick={(event) => {
         event.preventDefault();
@@ -85,6 +87,7 @@ export function DownloadPdfButton({
       }}
       className={buttonClassName(variant, size, cn(variant === "primary" && "hover:text-on-primary", className))}
     >
+      {busy && <Spinner />}
       {busy ? "Rendering…" : children}
     </a>
   );
