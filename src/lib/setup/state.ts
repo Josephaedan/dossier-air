@@ -11,9 +11,12 @@ import { hasRequired, rememberSavedSetup } from "./values";
  * - `needs-setup`: nobody has been through /setup yet
  * - `missing-variables`: something is missing that /setup can't add: there's no Blob
  *   store to keep it in, or the deployment is set up through variables (DOSSIER_PASSWORD, and nothing saved)
+ * - `preview`: a Vercel deployment other than production, without variables of its own. It
+ *   shares production's store, so it must not read or save the setup there: that would put
+ *   a pull request's code on the production database (#80)
  * - `storage-error`: the store didn't answer, so it may well be set up. Setup must stay closed.
  */
-export type SetupStatus = "ready" | "needs-setup" | "missing-variables" | "storage-error";
+export type SetupStatus = "ready" | "needs-setup" | "missing-variables" | "storage-error" | "preview";
 
 let reading: Promise<SetupStatus> | undefined;
 
@@ -25,6 +28,7 @@ let reading: Promise<SetupStatus> | undefined;
  */
 export async function setupStatus(): Promise<SetupStatus> {
   if (hasRequired()) return "ready";
+  if (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production") return "preview";
   if (!blobConfigured()) return "missing-variables";
   reading ??= read().finally(() => {
     reading = undefined;

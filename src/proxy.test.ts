@@ -60,7 +60,7 @@ describe("proxy matcher", () => {
 });
 
 describe("proxy and onboarding", () => {
-  it.each<SetupStatus>(["needs-setup", "missing-variables", "storage-error"])("leads everything to /setup while the deployment is at %s, even with a session", async (status) => {
+  it.each<SetupStatus>(["needs-setup", "missing-variables", "storage-error", "preview"])("leads everything to /setup while the deployment is at %s, even with a session", async (status) => {
     setupStatus.mockResolvedValue(status);
     const token = await encodeSession({ persistent: false }, { key, fingerprint });
     for (const path of ["/", "/login", "/profile"]) expect(getRedirectUrl(await proxy(request(path, { cookie: token }))), path).toBe("http://localhost:3000/setup");
