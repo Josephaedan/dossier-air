@@ -20,6 +20,69 @@ Dossier Air is designed to deploy to Vercel with a Postgres database. The button
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJosephaedan%2Fdossier-air&project-name=dossier-air&repository-name=dossier-air&env=DOSSIER_PASSWORD,DOSSIER_SECRET,CRON_SECRET&envDescription=DOSSIER_PASSWORD%20is%20a%20hash%20of%20your%20sign-in%20password%2C%20DOSSIER_SECRET%20and%20CRON_SECRET%20are%20random%20strings%20of%2032%20characters%20or%20more&envLink=https%3A%2F%2Fgithub.com%2FJosephaedan%2Fdossier-air%2Fblob%2Fmain%2Fdocs%2Fdeploying-to-vercel.md)
 
+### Trade-offs against Dossier
+
+[Dossier](https://github.com/AienTech/dossier) is built to run as one long-lived process on a machine you control. Dossier Air runs on hosting with no machine of its own: requests come and go, there is no disk to keep, and nothing runs between them. That shaped most of the changes below ([ADR-0001](docs/adr/0001-hard-fork-for-vercel.md) explains the fork).
+
+| | You gain | You give up | Decision |
+| --- | --- | --- | --- |
+| Hosting | One-click deploy to Vercel (or any Next.js host). No server to patch or keep running. | Docker, Compose, CapRover and the desktop app. Only Vercel is tested. | [ADR-0001](docs/adr/0001-hard-fork-for-vercel.md) |
+| Database | Any Postgres, such as the Neon or Supabase free tiers. | The single SQLite file install. | [ADR-0004](docs/adr/0004-postgres-only.md) |
+| AI | Vercel AI Gateway as the default, with spend budgets. Your own OpenAI, Anthropic or Mistral key still works. | Local models (Ollama, LM Studio). A hosted deployment can't reach a model on your own computer, so your profile and postings leave it for whichever provider you choose. | [ADR-0005](docs/adr/0005-ai-gateway-default-no-local-models.md) |
+| Periodic work | No timers to keep alive. Schedules are secret-guarded endpoints that are safe to repeat or skip. | Exact times. On Vercel's Hobby plan, the job agent, inbox and notifications need the GitHub Actions workflow, and runs can be late (see [Schedules](#schedules-the-periodic-work)). | [ADR-0003](docs/adr/0003-github-actions-for-frequent-schedules.md) |
+| AI jobs | Jobs finish without a long-lived server. Their state is in the database, so any instance can report it. | Live server-sent progress: the page polls instead. A job that stops making progress is marked failed, and you retry it. There is no durable queue. | [ADR-0006](docs/adr/0006-ai-jobs-in-job-table-with-after.md) |
+| PDFs | All sixteen themes and the theme builder work as before, with no Chromium to install. | Speed on a cold start: the first PDF can be slow. Chromium is bundled only with the functions that print, so everything else stays small. | [ADR-0007](docs/adr/0007-serverless-chromium-for-pdfs.md) |
+| Files | Backups, PDF zips and large imports survive restarts, in a private Vercel Blob store. | A data directory on disk, and a Blob store you must connect. Requests have a size limit, so large imports upload to Blob first. | [ADR-0008](docs/adr/0008-files-in-private-blob.md) |
+| Upstream | A product you can run for free on free tiers. | Upstream releases. Fixes are copied by hand, if at all. | [ADR-0001](docs/adr/0001-hard-fork-for-vercel.md) |
+
+The platforms' limits change, so check the current ones: Vercel's [Functions](https://vercel.com/docs/functions/limitations) and [Cron Jobs](https://vercel.com/docs/cron-jobs/usage-and-pricing), and GitHub's [scheduled workflows](https://docs.github.com/en/actions/using-workflows/disabling-and-enabling-a-workflow).
+
+**Choose the original Dossier if** you want your data and your AI model on your own hardware, a local model, a single-container or SQLite install, the desktop app, or frequent schedules with no GitHub Actions and no paid plan. Also choose it if you'd rather follow upstream releases.
+
+**Choose Dossier Air if** you have no server and don't want one, and a hosted AI provider is fine.
+
+### What changed since the fork
+
+Dossier Air forked from Dossier 1.16.0 (upstream commit `4810ce9`, 13 December 2026). Everything below is relative to that version.
+
+**Added**
+
+- One-click deploy to Vercel, with a [deployment guide](docs/deploying-to-vercel.md). Migrations run on every production build, and a smoke test checks a live deployment.
+- Vercel AI Gateway as an AI provider, and the default.
+- Schedule endpoints, Vercel's daily schedule and an optional GitHub Actions workflow (see [Schedules](#schedules-the-periodic-work)).
+- A time zone in Settings, so the daily work runs at night where you live.
+- A Public resume, off until you turn it on ([embedding guide](docs/embed.md)):
+  - Visitors download your Latest resume, rendered ahead of time.
+  - Visitors paste or upload a posting (PDF, Word or text) and get a Tailored resume with Match notes, and no cover letter.
+  - Bot checks, per-address rate limits, a posting size limit and a monthly Visitor budget guard it. When the budget is spent, Visitors get the Latest resume instead.
+  - Each request leaves a Lead, with a list in the app, a badge for new ones, and one step to turn it into an Application. Leads keep no Visitor data ([ADR-0010](docs/adr/0010-leads-keep-no-visitor-data.md)).
+  - An embed script and an Embed page add all of this to any site.
+- The Public profile as JSON Resume, and signed "profile changed" webhooks for your Portfolio ([Content API](docs/content-api.md)).
+- A Git repository as an optional Content source ([ADR-0002](docs/adr/0002-content-source.md), [format](docs/portfolio-content-format.md)). Connect a repository, import its content with **Sync from portfolio**, or let a push re-sync it through a secret-guarded endpoint and a [sample workflow](docs/examples/sync-portfolio.yml). This is one way for now: edits in Dossier Air are not yet sent back to the repository.
+- Resume import from a Google Doc, and a preview of what an import would change before you choose Merge or Replace ([how it works](docs/import-diff.md)).
+
+**Changed**
+
+- Renamed to Dossier Air, with a new logo. Upstream's licence, notices and credit are kept.
+- Backups, PDF zips and large imports go to private Blob storage, not a data directory.
+- PDFs render with a serverless Chromium on Vercel.
+- AI jobs keep their state in the database. Pages poll for progress, and stalled jobs are marked failed and can be retried.
+- The job agent runs in short steps that each fit a function's time limit.
+- Start-up only checks the environment. The data moves it used to make for older data are now a script, `yarn backfill-old-export`, to run once after importing an export from an older Dossier.
+- Sign-in blocks lift on their own after at most an hour. Upstream also lifted the block on everyone when the server restarted.
+
+**Removed**
+
+- The desktop app and the marketing site.
+- The Dockerfile, the Compose files and the CapRover definition.
+- SQLite support.
+- Local model providers: Ollama and LM Studio. An OpenAI-compatible address, such as Ollama's cloud, still works if the deployment can reach it.
+- The update check, announcements and the usage ping. One call to the upstream project is left: the job portal catalog, read from `api.dossier.aien.me` about once a day while you use the app, and when you open **Browse portals**. It sends nothing about you or your searches.
+- The Bundesagentur für Arbeit job portal. JSearch, Adzuna and FreeHire stay.
+- Live progress over server-sent events for your own AI jobs (the pages poll). Visitors' tailoring still streams its progress.
+
+Everything else in Dossier 1.16.0 is still here: the profile, resumes and themes, job search, Startups, the job agent, tailored applications and the cover letter, the MCP connector, Gmail and Calendar, and export and import.
+
 ## Schedules: the periodic work
 
 Dossier Air runs its periodic work from HTTP endpoints, not from timers: the nightly backup, the job agent's daily run, inbox and reply checks, notifications, Startups' refresh, and the clean-ups of the Archive and of finished jobs. Each endpoint is `/api/schedule/<kind>`; it refuses a call without the `CRON_SECRET` as `Authorization: Bearer <secret>`, and does only what is due, so a call that's late, repeated or missed is harmless. ADR-0003 explains why.
