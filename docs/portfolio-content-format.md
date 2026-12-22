@@ -124,7 +124,18 @@ Aliases accepted: `url` for `link`, `sort` for `order`.
 
 ## GitHub token scope
 
-When connecting a GitHub repository, create a **fine-grained personal access token** scoped to that single repository with **Contents: Read and write** (read-only works for import; write is needed for pull requests in future issues). Dossier Air encrypts the token with a key derived from `DOSSIER_SECRET` and never sends it back to the browser.
+When connecting a GitHub repository, create a **fine-grained personal access token** scoped to that single repository with **Contents: Read and write** and **Pull requests: Read and write**. Contents (read) is enough to import; the write permissions are what lets Dossier Air send your edits back as a pull request (see below). Dossier Air encrypts the token with a key derived from `DOSSIER_SECRET` and never sends it back to the browser. A token without the write permissions still imports; your edits stay in Dossier Air and Settings shows what GitHub refused, with a Try again button once the token is fixed.
+
+## Proposed changes: edits go back as one pull request
+
+While a Git repository is the Content source, editing a synced entry of the Public profile (a role, project, education entry, achievement or technology) marks it as a **Proposed change**. The edit takes effect at once in Dossier Air; a moment later a background job commits the updated file to a single branch, `dossier-air/proposed-changes`, and opens one pull request into your branch (a later edit adds a commit to the same pull request). The Profile editor marks each changed entry and links the pull request.
+
+- **Merge** the pull request and the next sync clears the marks: the repository now says what Dossier Air says.
+- **Close it without merging** and the next sync turns the edits down: edited entries go back to the repository's content, entries you added are removed, entries you deleted come back. A later edit starts a fresh branch from the current head of your branch with a new pull request.
+- Until then, a sync keeps your Proposed changes instead of overwriting them with the repository's version.
+- If GitHub can't be reached (or the token lacks permission), your edit still stands; the error is shown in Settings and the editor, and the send is retried by your next edit, by **Try again**, and by the scheduled check (`/api/schedule/content-proposals`).
+- Only fields the format models produce a commit. Changing only the Headline, Summary, languages, certifications, publications or references sends nothing. Anything else in the file (extra frontmatter keys, the text before the bullets, how you wrote the dates) is left as it was; comments inside the frontmatter aren't kept. The order of entries isn't sent, and a new entry is written to `<folder>/<slug>.md` named after its title (a name already taken gets a number).
+- Sync's own writes, imports and backup restores are never proposed, and nothing happens without a connected repository. The Proposed change marks and the bookkeeping behind them (`PortfolioEntry`, `ContentProposal`) are not part of exports or backups: a restore starts clean and the next sync rebuilds them.
 
 ## Automatic sync
 

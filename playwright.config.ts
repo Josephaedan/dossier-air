@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { APP_PORT, appEnv, FAKE_AI_PORT, FAKE_BLOB_PORT, FAKE_GOOGLE_PORT, FAKE_JOBS_PORT, STORAGE_STATE } from "./e2e/support";
+import { APP_PORT, appEnv, FAKE_AI_PORT, FAKE_BLOB_PORT, FAKE_GITHUB_PORT, FAKE_GOOGLE_PORT, FAKE_JOBS_PORT, STORAGE_STATE } from "./e2e/support";
 import { e2eRecordingSettings } from "./scripts/e2e-recording";
 
 // End-to-end tests (E11-2): a production build (`yarn build` first) with its
@@ -50,6 +50,12 @@ export default defineConfig({
       command: "node e2e/fake-blob.mts",
       url: `http://localhost:${FAKE_BLOB_PORT}/health`,
       env: { FAKE_BLOB_PORT: String(FAKE_BLOB_PORT) },
+      reuseExistingServer: false,
+    },
+    {
+      command: "node e2e/fake-github.mts",
+      url: `http://localhost:${FAKE_GITHUB_PORT}/health`,
+      env: { FAKE_GITHUB_PORT: String(FAKE_GITHUB_PORT) },
       reuseExistingServer: false,
     },
     {

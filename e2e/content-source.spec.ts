@@ -1,13 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./record";
 
-import { resetData, sql } from "./support";
+import { fakeGitHub, inFakeGitHub, resetData, sql } from "./support";
 
 // Content source (#22): defaults to Dossier Air; switching to Git repository
 // reveals repository, branch, content path, scoped token, and Sync from portfolio.
-// Note: end-to-end sync against a live repository requires wiring a fake GitHub
-// server to DOSSIER_GITHUB_TEST_BASE_URL in the Playwright webServer config;
-// HTTP round-trip sync is covered in src/lib/content-source/sync.db.test.ts.
+// The repository is the fake GitHub (e2e/fake-github.mts, DOSSIER_GITHUB_TEST_BASE_URL). Proposed
+// changes (#24): an edit is marked in the editor and goes to the repository as one pull request.
 
 test.beforeAll(resetData);
 test.afterAll(resetData);
@@ -60,4 +59,98 @@ test("switches Content source between Dossier Air and Git repository and stores 
   await page.getByRole("radio", { name: /Dossier Air/i }).click();
   await page.getByRole("button", { name: "Save content source" }).click();
   await expect(page.getByLabel("Repository", { exact: true })).toHaveCount(0);
+});
+
+const ACME = ["---", "role: Senior Engineer", "company: Acme Corp", "startDate: Jan 2022", "endDate: Present", "featured: true", "---", "", "- Built the sync engine", ""].join("\n");
+
+/** Connects the fake repository (holding one role) and syncs it into the Public profile. */
+async function connectAndSync(page: Page) {
+  await inFakeGitHub("reset", { files: { "content/experience/acme.md": ACME } });
+  await page.goto("/settings?section=public");
+  await page.getByRole("radio", { name: /Git repository/i }).click();
+  await page.getByLabel("Repository", { exact: true }).fill("octocat/portfolio");
+  await page.getByLabel("Branch").fill("main");
+  await page.getByLabel("Content path").fill("content");
+  await page.getByLabel("Repository token").fill("github_pat_e2e_secret");
+  await page.getByRole("button", { name: "Save content source" }).click();
+  await expect(page.getByText("Token saved")).toBeVisible();
+  await syncFromPortfolio(page);
+}
+
+async function syncFromPortfolio(page: Page) {
+  await page.goto("/settings?section=public");
+  await page.getByRole("button", { name: "Sync from portfolio" }).click();
+  await expect(page.getByRole("button", { name: "Sync from portfolio" })).toBeEnabled();
+}
+
+/** Changes the synced role's title in the profile editor. */
+async function editRole(page: Page, from: string, to: string) {
+  await page.goto("/profile?section=experience");
+  await page.getByRole("button", { name: new RegExp(`^${from}`) }).click();
+  await page.getByLabel("Role", { exact: true }).fill(to);
+  await page.getByLabel("Role", { exact: true }).blur();
+  await expect(page.getByText("Saved just now")).toBeVisible();
+}
+
+/** The editor, reloaded until the background job has noticed the edit and opened the pull request. */
+async function expectProposedChange(page: Page, role: string) {
+  const banner = page.getByRole("region", { name: "Proposed changes" });
+  await expect(async () => {
+    await page.reload();
+    await expect(banner.getByRole("link", { name: /Pull request #1/ })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(banner).toContainText("1 edited");
+  await expect(page.getByRole("button", { name: new RegExp(role) })).toContainText("Proposed change");
+  return banner;
+}
+
+test("an edit of a synced role is marked as a Proposed change and goes to GitHub as a pull request", async ({ page }) => {
+  await connectAndSync(page);
+  await expect(async () => {
+    await page.goto("/profile?section=experience");
+    await expect(page.getByRole("button", { name: /^Senior Engineer/ })).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+
+  await editRole(page, "Senior Engineer", "Staff Engineer");
+  const banner = await expectProposedChange(page, "Staff Engineer");
+  await expect(banner.getByRole("link", { name: /Pull request #1/ })).toHaveAttribute("href", /\/pull\/1$/);
+  await expectAccessible(page);
+
+  const github = await fakeGitHub();
+  expect(github.pulls.filter((pull) => pull.state === "open")).toHaveLength(1);
+  const file = github.files["dossier-air/proposed-changes"]["content/experience/acme.md"];
+  expect(file).toContain("role: Staff Engineer");
+  // What Dossier Air doesn't model, and the dates as written, stay in the file.
+  expect(file).toContain("featured: true");
+  expect(file).toContain("startDate: Jan 2022");
+  expect(github.files.main["content/experience/acme.md"]).toBe(ACME);
+  expect(await page.content()).not.toContain("github_pat_e2e_secret");
+
+  await page.screenshot({ path: "test-results/proposed-change-marked.png", fullPage: false });
+
+  // The pull request is closed without merging: the next sync turns the edit down.
+  await inFakeGitHub("close/1");
+  await syncFromPortfolio(page);
+  await page.goto("/profile?section=experience");
+  await expect(page.getByRole("button", { name: /^Senior Engineer/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Staff Engineer/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Proposed changes" })).toHaveCount(0);
+  await expect(page.getByText("Proposed change", { exact: true })).toHaveCount(0);
+});
+
+test("merging the pull request clears the marks at the next sync and keeps the edit", async ({ page }) => {
+  await connectAndSync(page);
+  await expect(async () => {
+    await page.goto("/profile?section=experience");
+    await expect(page.getByRole("button", { name: /^Senior Engineer/ })).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  await editRole(page, "Senior Engineer", "Principal Engineer");
+  await expectProposedChange(page, "Principal Engineer");
+
+  await inFakeGitHub("merge/1");
+  await syncFromPortfolio(page);
+  await page.goto("/profile?section=experience");
+  await expect(page.getByRole("button", { name: /^Principal Engineer/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Proposed changes" })).toHaveCount(0);
+  await expect(page.getByText("Proposed change", { exact: true })).toHaveCount(0);
 });
