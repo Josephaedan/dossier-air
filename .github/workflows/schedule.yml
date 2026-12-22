@@ -32,7 +32,7 @@ jobs:
           # Each endpoint does only what's due, so calling one early, late or twice is harmless.
           # A failure is reported at the end, and the others still run.
           status=0
-          for kind in job-agent inbox notifications archive job-retention backups startups; do
+          for kind in job-agent inbox notifications archive job-retention backups startups content-proposals; do
             echo "== $kind"
             curl --silent --show-error --fail-with-body --max-time 120 \
               --request POST \

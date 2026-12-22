@@ -8,6 +8,7 @@ import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { loadGitHubContentAdapter } from "./load";
 import { queueProposalPush } from "./proposal-job";
+import { sendDueProposals } from "./proposal-schedule";
 import { loadProposalView, pushProposals, reconcileProposals, ROLLING_BRANCH } from "./proposals";
 import { syncFromPortfolio } from "./sync";
 import { withoutProposals } from "./suppress";
@@ -549,5 +550,38 @@ describe("only the Owner's edits to the Public profile are proposed (#24)", () =
     expect(await loadProposalView(TEST_PROFILE_ID, prisma())).toBeNull();
     expect(await pushProposals(connected, prisma())).toMatchObject({ status: "off" });
     expect(gh.requests.filter((request) => !request.startsWith("GET"))).toEqual([]);
+  });
+});
+
+describe("the scheduled check (#24)", () => {
+  it("sends what couldn't be sent before, without a new edit", async () => {
+    const experience = await prisma().experience.findFirstOrThrow();
+    await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
+    gh.fail = () => ({ status: 500, body: {} });
+    expect(await send()).toMatchObject({ status: "failed" });
+    gh.fail = null;
+
+    expect(await sendDueProposals()).toMatchObject({ status: "pushed" });
+
+    expect(rolling().get("content/experience/acme.md")).toContain("role: Staff Engineer");
+    expect(gh.openPulls()).toHaveLength(1);
+  });
+
+  it("settles a pull request that was closed, so the content comes back without anyone syncing", async () => {
+    const experience = await prisma().experience.findFirstOrThrow();
+    await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
+    await send();
+    gh.close(1);
+
+    await sendDueProposals();
+
+    expect((await prisma().experience.findFirstOrThrow()).role).toBe("Senior Engineer");
+    expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.pullRequest).toBeNull();
+  });
+
+  it("does nothing when there is nothing to send, or no repository", async () => {
+    expect(await sendDueProposals()).toMatchObject({ status: "nothing" });
+    await saveSettings({ contentSource: "dossier" });
+    expect(await sendDueProposals()).toMatchObject({ status: "off" });
   });
 });

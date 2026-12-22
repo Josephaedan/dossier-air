@@ -1,0 +1,100 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { CONTENT_SOURCE_TOKEN, encryptSecret } from "@/lib/secrets";
+import { saveSettings } from "@/lib/settings-data";
+import { FakeGitHub } from "@/test/fake-github";
+import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
+
+import { loadGitHubContentAdapter } from "./load";
+import { proposalTiming } from "./proposal-job";
+import { loadProposalView, ROLLING_BRANCH } from "./proposals";
+import { syncFromPortfolio } from "./sync";
+
+// The background job that sends Proposed changes (#24, ADR-0006): edits made through the watched client
+// queue it, and it runs on its own, so the tests wait for what it does.
+const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
+vi.mock("@/lib/prisma", async () => {
+  const { createTestClient } = await import("@/test/db");
+  const { watchProfileWrites } = await import("@/lib/public-resume/watch-writes");
+  db.client = watchProfileWrites(createTestClient());
+  return { prisma: db.client };
+});
+vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "s".repeat(32), DOSSIER_GITHUB_TEST_BASE_URL: "https://api.github.test" } }));
+vi.mock("@/lib/public-resume/latest", () => ({ renderLatestResume: vi.fn(async () => {}) }));
+vi.mock("@/lib/public-resume/queue", () => ({ onProfileWrite: vi.fn(async () => {}) }));
+vi.mock("@/lib/public-resume/webhook-job", () => ({ onPublicProfileChanged: vi.fn(async () => {}) }));
+vi.mock("@/lib/log", () => ({ logServerError: vi.fn(), logServerWarning: vi.fn() }));
+
+const prisma = () => db.client!;
+const until = (check: () => unknown) => vi.waitFor(check, { timeout: 15_000, interval: 25 });
+
+const FILES = {
+  "content/experience/acme.md": "---\nrole: Senior Engineer\ncompany: Acme Corp\n---\n\n- Built things\n",
+  "content/projects/dossier-air.md": "---\nname: Dossier Air\n---\n\n- Resume builder\n",
+};
+
+let gh: FakeGitHub;
+
+beforeEach(async () => {
+  await resetDatabase(prisma());
+  proposalTiming.ms = 40;
+  gh = new FakeGitHub(FILES);
+  vi.spyOn(globalThis, "fetch").mockImplementation(gh.fetch);
+  await saveSettings({
+    contentSource: "git",
+    contentSourceRepo: "octocat/portfolio",
+    contentSourceBranch: "main",
+    contentSourcePath: "content",
+    contentSourceTokenEnc: encryptSecret(CONTENT_SOURCE_TOKEN, "ghp_secret_test_token"),
+  });
+  const loaded = await loadGitHubContentAdapter(prisma());
+  if (!loaded.ok) throw new Error(loaded.error);
+  await syncFromPortfolio(loaded.adapter);
+});
+afterAll(() => prisma().$disconnect());
+
+describe("sending Proposed changes in the background (#24)", () => {
+  it("counts an edit at once and sends it after, without the edit waiting for GitHub", async () => {
+    const experience = await prisma().experience.findFirstOrThrow();
+    // GitHub never answers, and the edit still goes through.
+    gh.onRequest = () => new Promise(() => {});
+
+    await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
+
+    expect((await prisma().experience.findFirstOrThrow()).role).toBe("Staff Engineer");
+    expect(gh.pulls).toHaveLength(0);
+    // The mark doesn't wait for GitHub either.
+    await until(async () => expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.marks[experience.id]).toBe("EDITED"));
+  });
+
+  it("sends a burst of edits as one commit in one pull request", async () => {
+    const experience = await prisma().experience.findFirstOrThrow();
+    const project = await prisma().project.findFirstOrThrow();
+    await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
+    await prisma().experience.update({ where: { id: experience.id }, data: { location: "Berlin" } });
+    await prisma().project.update({ where: { id: project.id }, data: { link: "https://example.com" } });
+
+    await until(() => expect(gh.pulls).toHaveLength(1));
+    await until(() => expect(gh.files(ROLLING_BRANCH).get("content/projects/dossier-air.md")).toContain("link:"));
+
+    expect(gh.files(ROLLING_BRANCH).get("content/experience/acme.md")).toContain("location: Berlin");
+    expect(gh.files(ROLLING_BRANCH).get("content/experience/acme.md")).toContain("role: Staff Engineer");
+    expect(gh.pulls).toHaveLength(1);
+  });
+
+  it("keeps the edit and shows the error when GitHub fails, then sends it with the next edit", async () => {
+    const experience = await prisma().experience.findFirstOrThrow();
+    gh.fail = () => ({ status: 500, body: {} });
+    await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
+
+    await until(async () => expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.error).toMatch(/GitHub returned an error/));
+    expect((await prisma().experience.findFirstOrThrow()).role).toBe("Staff Engineer");
+    expect(await prisma().job.count({ where: { type: "push-proposed-changes", status: "FAILED" } })).toBe(0);
+
+    gh.fail = null;
+    await prisma().project.update({ where: { id: (await prisma().project.findFirstOrThrow()).id }, data: { link: "https://example.com" } });
+    await until(() => expect(gh.pulls).toHaveLength(1));
+    await until(() => expect(gh.files(ROLLING_BRANCH).get("content/experience/acme.md")).toContain("role: Staff Engineer"));
+    expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.error).toBeNull();
+  });
+});
