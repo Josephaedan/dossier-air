@@ -71,9 +71,11 @@ async function connectAndSync(page: Page) {
   await page.getByLabel("Repository", { exact: true }).fill("octocat/portfolio");
   await page.getByLabel("Branch").fill("main");
   await page.getByLabel("Content path").fill("content");
-  await page.getByLabel("Repository token").fill("github_pat_e2e_secret");
+  // A token saved earlier is kept; otherwise enter one.
+  if (await page.getByLabel("Repository token").count()) await page.getByLabel("Repository token").fill("github_pat_e2e_secret");
   await page.getByRole("button", { name: "Save content source" }).click();
-  await expect(page.getByText("Token saved")).toBeVisible();
+  // The sync button only shows once the repository is saved (a token saved earlier already says "Token saved").
+  await expect(page.getByRole("button", { name: "Sync from portfolio" })).toBeVisible();
   await syncFromPortfolio(page);
 }
 
@@ -100,7 +102,7 @@ async function expectProposedChange(page: Page, role: string) {
     await expect(banner.getByRole("link", { name: /Pull request #1/ })).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
   await expect(banner).toContainText("1 edited");
-  await expect(page.getByRole("button", { name: new RegExp(role) })).toContainText("Proposed change");
+  await expect(page.getByRole("button", { name: new RegExp(`^${role}`) })).toContainText("Proposed change");
   return banner;
 }
 
