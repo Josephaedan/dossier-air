@@ -57,7 +57,7 @@ describe("SetupForm", () => {
     expect(signIn()).not.toBeInTheDocument();
 
     await user.click(connect());
-    expect(await screen.findByRole("region", { name: /sign-in password/i })).toHaveTextContent("It isn't your database password");
+    expect(await screen.findByRole("region", { name: /sign-in password/i })).toHaveTextContent("whenever you open your site in a new browser, or after you've been signed out");
     expect(screen.getByText(/Connected to aws-0-eu-west-1/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Database password")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Dossier Air password")).toHaveFocus();

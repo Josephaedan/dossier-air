@@ -37,7 +37,7 @@ Open your deployment. Every address leads to the setup page until you've finishe
 
 1. Enter the temporary password from step 1.
 2. Paste the database's connection string and press **Connect**. If it has a placeholder such as `[YOUR-PASSWORD]`, leave it there and type the database's password in **Database password**.
-3. Once the database answers, choose your **Dossier Air password**, the one you'll sign in with from now on. It isn't the database's password, and it can't be the temporary one. Press **Finish setup**.
+3. Once the database answers, choose your **Dossier Air password**. You'll enter it whenever you open your site in a new browser, or after you've been signed out. It can't be the temporary one. Press **Finish setup**.
 
 Dossier Air creates its tables, makes its own secret, saves the setup and signs you in. The temporary password does nothing after that, so you can delete `SETUP_PASSWORD` in Vercel.
 

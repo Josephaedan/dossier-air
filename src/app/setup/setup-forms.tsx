@@ -238,7 +238,7 @@ function SignInPasswordForm({ database }: { database: Database }) {
         <h2 id="setup-password" className="font-serif text-[22px] font-medium">
           2. Choose your sign-in password
         </h2>
-        <p className="text-sm leading-relaxed text-muted">You&apos;ll sign in to Dossier Air with this from now on, instead of the temporary password. It isn&apos;t your database password.</p>
+        <p className="text-sm leading-relaxed text-muted">This password keeps your site private. You&apos;ll enter it whenever you open your site in a new browser, or after you&apos;ve been signed out. The temporary password stops working once you finish.</p>
       </div>
       <form method="post" onSubmit={submit} noValidate className="flex flex-col gap-5">
         <PasswordInput
