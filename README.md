@@ -54,7 +54,7 @@ Dossier Air forked from Dossier 1.16.0 (upstream commit `4810ce9`, 13 December 2
 - A Public resume, off until you turn it on ([embedding guide](docs/embed.md)):
   - Visitors download your Latest resume, rendered ahead of time.
   - Visitors paste or upload a posting (PDF, Word or text) and get a Tailored resume with Match notes, and no cover letter.
-  - Bot checks, per-address rate limits, a posting size limit and a monthly Visitor budget guard it. When the budget is spent, Visitors get the Latest resume instead.
+  - Per-address rate limits, a posting size limit and a monthly Visitor budget guard it. When the budget is spent, Visitors get the Latest resume instead.
   - Each request leaves a Lead, with a list in the app, a badge for new ones, and one step to turn it into an Application. Leads keep no Visitor data ([ADR-0010](docs/adr/0010-leads-keep-no-visitor-data.md)).
   - An embed script and an Embed page add all of this to any site.
 - The Public profile as JSON Resume, and signed "profile changed" webhooks for your Portfolio ([Content API](docs/content-api.md)).

@@ -12,3 +12,7 @@ Visitors' browsers call Dossier Air's public endpoints directly, allowed by a CO
 
 - Visitor requests cost the Owner money, so they're guarded by bot checks, per-address rate limits, a posting size limit and a monthly Visitor budget counted apart from the Owner's own AI use. When the budget is spent, Tailor answers "paused" and the embed offers the Latest resume.
 - Tailored resumes never include a cover letter.
+
+## Amendment (22 December 2026)
+
+The bot check is dropped. It used Vercel BotID, but BotID needs a browser half: a client script that loads its challenge from the page it runs on. The embed is a plain script on other people's sites, where that half can't run. Without it, BotID answered every Visitor as a bot, so on Vercel every tailoring request got a 403 (#69). Tailoring is now guarded by Allowed sites for browsers, 3 requests an hour and 10 a day per address, the posting size limit and the monthly Visitor budget.
