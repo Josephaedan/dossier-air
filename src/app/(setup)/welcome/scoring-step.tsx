@@ -100,7 +100,7 @@ export function ScoringStep({ initial }: { initial: ScoringView }) {
             {status.state === "failed" && <p className="rounded-card bg-warning-surface px-4 py-3 font-medium text-warning">{status.message}</p>}
           </div>
           <a href={`${WIKI}/Choosing-an-AI-provider#${info.setup.wikiAnchor}`} target="_blank" rel="noopener noreferrer" className="self-start text-meta text-muted underline underline-offset-2 hover:text-ink">
-            More help on the wiki <span className="sr-only">(opens in a new tab)</span>
+            More help on the original Dossier&apos;s wiki <span className="sr-only">(opens in a new tab)</span>
           </a>
         </Card>
       )}

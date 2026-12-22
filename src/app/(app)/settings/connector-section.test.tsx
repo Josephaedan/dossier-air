@@ -26,6 +26,14 @@ const script = { id: "t1", name: "Morning script", readOnly: true, expires: "Exp
 beforeEach(() => vi.clearAllMocks());
 
 describe("Settings → MCP connector (#221, #281)", () => {
+  it("links to the connector's part of this repository's privacy page", () => {
+    render(<ConnectorSection initial={{ on: true, redirects: [], tokens: [] }} address={ADDRESS} />);
+    expect(screen.getByRole("link", { name: "privacy page" })).toHaveAttribute(
+      "href",
+      "https://github.com/Josephaedan/dossier-air/blob/main/PRIVACY.md#mcp-connector",
+    );
+  });
+
   it("is off until it's turned on, and then shows the address to add in an app", async () => {
     const user = userEvent.setup();
     render(<ConnectorSection initial={{ on: false, redirects: [], tokens: [] }} address={ADDRESS} />);

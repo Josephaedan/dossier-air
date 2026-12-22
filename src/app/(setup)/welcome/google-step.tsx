@@ -70,10 +70,10 @@ export function GoogleStep({
               ? "Google needs a name, such as jobs.example.com, rather than numbers such as 192.168.1.20."
               : "Google needs an address that starts with https://, unless it's localhost."}{" "}
             Dossier Air is at <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{new URL(redirectUri).origin}</span>. Give it a domain name with https (the
-            wiki&apos;s install guides show how), or skip this step for now.
+            deployment guide in this repository&apos;s docs shows how), or skip this step for now.
           </p>
           <a href={GOOGLE_HELP} target="_blank" rel="noopener noreferrer" className="self-start font-medium text-ink underline underline-offset-2">
-            More help on the wiki <span className="sr-only">(opens in a new tab)</span>
+            More help on the original Dossier&apos;s wiki <span className="sr-only">(opens in a new tab)</span>
           </a>
         </Card>
       ) : (
@@ -110,7 +110,7 @@ export function GoogleStep({
               </a>
             )}
             <a href={GOOGLE_HELP} target="_blank" rel="noopener noreferrer" className="text-meta text-muted underline underline-offset-2 hover:text-ink">
-              More help on the wiki <span className="sr-only">(opens in a new tab)</span>
+              More help on the original Dossier&apos;s wiki <span className="sr-only">(opens in a new tab)</span>
             </a>
           </div>
         </Card>

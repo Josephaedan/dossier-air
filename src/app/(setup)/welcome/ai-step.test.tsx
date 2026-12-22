@@ -11,6 +11,11 @@ vi.mock("../../(app)/settings/actions", () => ({ saveAiProvider: vi.fn() }));
 vi.mock("@/components/toast", () => ({ toastResult: (result: unknown) => result }));
 
 describe("the setup guide's AI step (E21-2)", () => {
+  it("labels its help as the original Dossier's wiki, since the guides describe that app", () => {
+    render(<AiStep current={{ usable: false, name: "", model: "", choice: "openai", fromEnv: false }} />);
+    expect(screen.getByRole("link", { name: /More help on the original Dossier's wiki/ })).toHaveAttribute("href", expect.stringContaining("https://github.com/AienTech/dossier/wiki"));
+  });
+
   it("sends an account without the guide's models to Settings, where its key is saved and its models are listed", async () => {
     vi.mocked(connectAi).mockResolvedValue({
       ok: true,

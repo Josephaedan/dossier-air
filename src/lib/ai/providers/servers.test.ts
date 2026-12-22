@@ -28,6 +28,13 @@ describe("ignoresSchemas (#276)", () => {
   });
 });
 
+describe("OpenCode's user agent", () => {
+  it("names this repository, and keeps the Dossier/<version> product token sites may recognise", () => {
+    const agent = serverAt("https://opencode.ai/zen/v1")!.headers!()["User-Agent"];
+    expect(agent).toMatch(/^Dossier\/[\w.-]+ \(\+https:\/\/github\.com\/Josephaedan\/dossier-air\)$/);
+  });
+});
+
 describe("serverAt", () => {
   it("knows a server by its domain and subdomains, not by lookalikes", () => {
     expect(serverAt("https://api.deepseek.com/v1")?.name).toBe("DeepSeek");

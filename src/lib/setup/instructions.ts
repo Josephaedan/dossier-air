@@ -6,5 +6,9 @@
  */
 export type Instruction = { text: string; link?: { href: string; label: string } };
 
-/** The wiki's pages for each part, which can be corrected between releases. */
+/**
+ * The original Dossier's wiki, which these setup guides come from. Its pages
+ * describe the original app, not this one, so say so where they're linked.
+ * The pages can be corrected between releases.
+ */
 export const WIKI = "https://github.com/AienTech/dossier/wiki";

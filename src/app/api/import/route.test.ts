@@ -79,6 +79,13 @@ describe("POST /api/import (E10-6)", () => {
     expect(parseExport).not.toHaveBeenCalled();
   });
 
+  it("says a file over the size limit without pointing to the original's wiki", async () => {
+    const response = await post("", { "content-length": String(11 * 1024 * 1024) });
+    const { error } = await response.json();
+    expect(error).toMatch(/over 10 MB/);
+    expect(error).not.toMatch(/wiki/);
+  });
+
   it("reads a staged upload from Blob storage, and removes it once imported", async () => {
     await testBlobStore.put("imports/0b6f.json", JSON.stringify({ exportedAt: "x" }), { contentType: "application/json" });
     const response = await post("?blob=imports/0b6f.json");
