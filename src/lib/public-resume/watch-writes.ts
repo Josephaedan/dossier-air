@@ -1,7 +1,11 @@
 import "server-only";
 
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import type { PrismaClient } from "@/generated/prisma/client";
+import type { ProposalWrite } from "@/lib/content-source/proposal-hook";
 import { PROPOSAL_MODELS } from "@/lib/content-source/proposal-models";
+import { proposalsSuppressed } from "@/lib/content-source/suppress";
 import { logServerError } from "@/lib/log";
 
 // The Latest resume has to follow edits to the Public profile (#15). Edits
@@ -64,11 +68,49 @@ function writtenProfileId(model: string, args: unknown, result: unknown): string
   return stringField(result, "profileId") ?? stringField(input?.where, "profileId") ?? uniformProfileId(input?.data);
 }
 
+/** What a write, or every write of one transaction, has to be followed up with. */
+type Written = { resume: boolean; proposals: ProposalWrite[]; /** The profiles whose public content changed; undefined for a write that doesn't say which. */ profiles: Set<string | undefined> };
+
+const nothing = (): Written => ({ resume: false, proposals: [], profiles: new Set() });
+
+/** The transaction the code running now is in, if any. */
+const transaction = new AsyncLocalStorage<Written>();
+
+/** Tells each hook once. It never throws: the writes are already made. */
+async function followUp({ resume, proposals, profiles }: Written): Promise<void> {
+  // The hooks are loaded when needed: the queues themselves use this client.
+  if (resume) {
+    try {
+      await (await import("./queue")).onProfileWrite();
+    } catch (error) {
+      logServerError("Queueing the Latest resume", error);
+    }
+  }
+  if (proposals.length > 0) {
+    try {
+      await (await import("@/lib/content-source/proposal-hook")).onProposalWrites(proposals);
+    } catch (error) {
+      logServerError("Noting Proposed changes", error);
+    }
+  }
+  for (const profileId of profiles) {
+    try {
+      await (await import("./webhook-job")).onPublicProfileChanged(profileId);
+    } catch (error) {
+      logServerError("Queueing Portfolio webhooks", error);
+    }
+  }
+}
+
 /**
  * The client, telling queue.ts's `onProfileWrite` after every write to a model
  * a resume is made from, and webhook-job.ts's `onPublicProfileChanged` after
  * every write to Public profile content (excluding Reference and Theme). It
  * never makes the write fail, and runs after it, so queued jobs see the new data.
+ *
+ * A transaction's writes are followed up together once it commits (#84): the
+ * hooks run queries of their own, which would use up its time after every
+ * write, and what they queue must not read the data from before it.
  */
 export function watchProfileWrites(client: PrismaClient): PrismaClient {
   const watched = client.$extends({
@@ -76,32 +118,26 @@ export function watchProfileWrites(client: PrismaClient): PrismaClient {
       $allModels: {
         async $allOperations({ model, operation, args, query }) {
           const result = await query(args);
-          if (RESUME_MODELS.has(model) && WRITES.test(operation)) {
-            try {
-              // Loaded when needed: the queue itself uses this client.
-              await (await import("./queue")).onProfileWrite();
-            } catch (error) {
-              logServerError("Queueing the Latest resume", error);
-            }
-            if (PROPOSAL_MODELS.has(model)) {
-              try {
-                await (await import("@/lib/content-source/proposal-hook")).onProposalWrite({ model, operation, args, result, profileId: writtenProfileId(model, args, result) });
-              } catch (error) {
-                logServerError("Noting Proposed changes", error);
-              }
-            }
-            if (PROFILE_CONTENT_MODELS.has(model)) {
-              try {
-                await (await import("./webhook-job")).onPublicProfileChanged(writtenProfileId(model, args, result));
-              } catch (error) {
-                logServerError("Queueing Portfolio webhooks", error);
-              }
-            }
-          }
+          if (!RESUME_MODELS.has(model) || !WRITES.test(operation)) return result;
+          const open = transaction.getStore();
+          const written = open ?? nothing();
+          const profileId = writtenProfileId(model, args, result);
+          written.resume = true;
+          if (PROPOSAL_MODELS.has(model) && !proposalsSuppressed()) written.proposals.push({ model, operation, args, result, profileId, at: Date.now() });
+          if (PROFILE_CONTENT_MODELS.has(model)) written.profiles.add(profileId);
+          if (!open) await followUp(written);
           return result;
         },
       },
     },
   });
-  return watched as unknown as PrismaClient;
+  const inTransaction = async (...args: unknown[]) => {
+    const written = nothing();
+    const result = await transaction.run(written, () => (watched.$transaction as (...args: unknown[]) => Promise<unknown>)(...args));
+    await transaction.exit(() => followUp(written));
+    return result;
+  };
+  return new Proxy(watched as unknown as PrismaClient, {
+    get: (target, key) => (key === "$transaction" ? inTransaction : Reflect.get(target, key, target)),
+  });
 }

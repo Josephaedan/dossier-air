@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { LanguageLevel, Prisma, PrismaClient } from "@/generated/prisma/client";
 import { citationText } from "@/lib/citation";
 import { isOwnBasic, sameName, basicsFromFields, linksFrom } from "@/lib/profile";
 import type { ImportedProfile, ImportMode } from "@/lib/profile-import";
@@ -136,22 +136,38 @@ export async function applyImportedProfile(db: PrismaClient, profileId: string, 
 /** Finds or creates each skill in the profile (names ignore case); answers with the ids by lower-case name. */
 async function applySkills(tx: Tx, profileId: string, profile: ImportedProfile): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
-  let sort = ((await tx.skill.aggregate({ where: { profileId }, _max: { sort: true } }))._max.sort ?? -1) + 1;
+  const own = await tx.skill.findMany({ where: { profileId }, select: { id: true, name: true, sort: true } });
+  for (const skill of own) ids.set(skill.name.toLowerCase(), skill.id);
+  // In one query, however many there are (#84).
+  const added = new Map<string, string>();
   for (const { name } of profile.skills) {
-    const skill = (await tx.skill.findUnique({ where: { profileId_name: { profileId, name } } })) ?? (await tx.skill.create({ data: { profileId, name, sort: sort++ } }));
-    ids.set(name.toLowerCase(), skill.id);
+    const key = name.toLowerCase();
+    if (!ids.has(key) && !added.has(key)) added.set(key, name);
   }
+  const first = Math.max(-1, ...own.map((skill) => skill.sort)) + 1;
+  const created = await tx.skill.createManyAndReturn({ data: [...added.values()].map((name, index) => ({ profileId, name, sort: first + index })) });
+  for (const skill of created) ids.set(skill.name.toLowerCase(), skill.id);
   return ids;
 }
 
 /** Adds languages; the file's level wins, unless it didn't give one. */
 async function applyLanguages(tx: Tx, profile: ImportedProfile): Promise<void> {
-  let sort = ((await tx.language.aggregate({ _max: { sort: true } }))._max.sort ?? -1) + 1;
+  const known = await tx.language.findMany();
+  const byName = new Map(known.map((language) => [language.name.toLowerCase(), language]));
+  const added = new Map<string, { name: string; level: LanguageLevel }>();
   for (const { name, level, levelGiven } of profile.languages) {
-    const existing = await tx.language.findUnique({ where: { name } });
-    if (!existing) await tx.language.create({ data: { name, level, sort: sort++ } });
-    else if (levelGiven) await tx.language.update({ where: { id: existing.id }, data: { level } });
+    const key = name.toLowerCase();
+    const existing = byName.get(key);
+    if (existing) {
+      if (levelGiven && existing.level !== level) await tx.language.update({ where: { id: existing.id }, data: { level } });
+    } else {
+      const twice = added.get(key);
+      if (!twice) added.set(key, { name, level });
+      else if (levelGiven) twice.level = level;
+    }
   }
+  const first = Math.max(-1, ...known.map((language) => language.sort)) + 1;
+  await tx.language.createMany({ data: [...added.values()].map((language, index) => ({ ...language, sort: first + index })) });
 }
 
 /** Sort values for new entries: first in an order set by hand, else after the rest. */
