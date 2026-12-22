@@ -4,10 +4,26 @@ import type { BlobStore, StoredFile } from "@/lib/blob-store";
 export class MemoryBlobStore implements BlobStore {
   private files = new Map<string, { body: Uint8Array; uploadedAt: Date; contentType?: string }>();
   private failure: Error | null = null;
+  private deleteFailure: Error | null = null;
+  private unconfigured = false;
 
   /** Makes the next write fail with `error`. */
   failNextWrite(error: Error) {
     this.failure = error;
+  }
+
+  /** Makes every delete fail with `error`, until clear(). */
+  failDeletes(error: Error) {
+    this.deleteFailure = error;
+  }
+
+  /** Makes the store look unconnected: no read-write token and no store ID. */
+  setConfigured(configured: boolean) {
+    this.unconfigured = !configured;
+  }
+
+  isConfigured(): boolean {
+    return !this.unconfigured;
   }
 
   async put(pathname: string, body: string | Uint8Array, options?: { contentType?: string }) {
@@ -30,10 +46,12 @@ export class MemoryBlobStore implements BlobStore {
   }
 
   async del(pathname: string) {
+    if (this.deleteFailure) throw this.deleteFailure;
     this.files.delete(pathname);
   }
 
   async deleteAll(prefix: string) {
+    if (this.deleteFailure) throw this.deleteFailure;
     for (const pathname of [...this.files.keys()]) if (pathname.startsWith(prefix)) this.files.delete(pathname);
   }
 
@@ -51,6 +69,8 @@ export class MemoryBlobStore implements BlobStore {
   clear() {
     this.files.clear();
     this.failure = null;
+    this.deleteFailure = null;
+    this.unconfigured = false;
   }
 }
 

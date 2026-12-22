@@ -60,3 +60,12 @@ export const vercelBlobStore: BlobStore = {
 export function blobStore(): BlobStore {
   return vercelBlobStore;
 }
+
+/**
+ * Whether a store is connected at all: a read-write token, or the store ID
+ * that OIDC auth needs. Without either there are no files to delete. A store
+ * that is configured but fails is an error, not a missing store.
+ */
+export function blobStoreConfigured(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+}

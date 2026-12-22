@@ -232,7 +232,7 @@ describe("Delete everything (E10-8)", () => {
   const open = async (user: ReturnType<typeof userEvent.setup>) => {
     render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
     const zone = screen.getByRole("region", { name: "Delete everything" });
-    expect(zone).toHaveTextContent(/and the backups from this server\. This can't be undone, so export first/);
+    expect(zone).toHaveTextContent(/all applications and documents, Leads, your settings and the backups from this server\. This can't be undone/);
     await user.click(screen.getByRole("button", { name: "Delete everything…" }));
     return screen.getByRole("textbox", { name: "Type DELETE to confirm" });
   };
