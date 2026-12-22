@@ -16,6 +16,7 @@ import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
 import { employersFromText } from "@/lib/job-search/employers";
 import { deleteAllBackups, restoreBackup } from "@/lib/backups";
 import { deleteAllStagedImports } from "@/lib/staged-imports";
+import { blobStoreConfigured } from "@/lib/blob-store";
 import { env } from "@/lib/env";
 import { JobSearchError, testSource } from "@/lib/job-search";
 import { credentialsFor, jobSearchView, loadJobSearchConfig, portalSetup, requestContext, savePortals } from "@/lib/job-search/config";
@@ -547,9 +548,22 @@ export const restoreFromBackup = action(z.object({ name: z.string() }), async ({
  * backup and download files, then puts back what a new install has. The
  * session stays; the user lands on the empty dashboard.
  */
+/** Every file the app keeps in the Blob store for the Owner. A no-op without a store. */
+async function deleteStoredFiles(): Promise<void> {
+  if (!blobStoreConfigured()) return;
+  await Promise.all([deleteAllBackups(), deleteAllDownloads(), deleteAllStagedImports(), removeLatestResume()]);
+}
+
 export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }), async () => {
   const unfinished = await prisma.job.findMany({ where: { status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } }, select: { id: true } });
   for (const job of unfinished) await cancelJob(job.id);
+  // The files go before Google and the database: if the Blob store fails, nothing else is lost and it can be tried again.
+  try {
+    await deleteStoredFiles();
+  } catch (error) {
+    logServerError("Deleting everything from the Blob store", error);
+    throw new ActionError("Couldn't delete your files from the Blob store, so your profile and applications were left as they were. Some files may be gone already. Try again.");
+  }
   // Revokes Dossier's access at Google too (E15-1).
   await disconnectGoogle().catch(() => {});
 
@@ -579,6 +593,10 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     await tx.startupBlock.deleteMany();
     // Mail fetched from Gmail (E15-3).
     await tx.emailMessage.deleteMany();
+    // Leads hold the full text of postings Visitors gave (kept up to 180 days), and the Visitor limits and usage (#20).
+    await tx.lead.deleteMany();
+    await tx.visitorRateLimit.deleteMany();
+    await tx.visitorUsage.deleteMany();
     // Applications take their history, documents, chat and notes along.
     await tx.application.deleteMany();
     await tx.experience.deleteMany();
@@ -596,12 +614,18 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     await tx.profileField.deleteMany();
     await tx.theme.deleteMany({ where: { builtIn: false } });
     await tx.setting.deleteMany();
+    // Kept on purpose: LoginThrottle protects sign-in and expires by itself, and PortalCatalog is a copy of a public list.
   });
   // Default settings need no rows; the built-in themes and one empty profile do.
   await seedBuiltIns(prisma);
   await firstProfileId();
   await loadInstalledPortals();
-  await Promise.all([deleteAllBackups(), deleteAllDownloads(), deleteAllStagedImports(), removeLatestResume()]);
+  // A second pass for files written during the wipe: the wipe's own writes queue a render of the Latest resume, and a backup or zip still running can finish now. Everything else is gone by now, so a failure here is logged, not returned.
+  try {
+    await deleteStoredFiles();
+  } catch (error) {
+    logServerError("Deleting files written during the wipe", error);
+  }
 
   revalidatePath("/", "layout");
   redirect("/");
