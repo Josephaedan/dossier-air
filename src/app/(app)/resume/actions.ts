@@ -10,6 +10,7 @@ import { loadProfileSettings, saveProfileSettings } from "@/lib/profiles";
 import { DEFAULT_BASE_THEME } from "@/lib/settings";
 import { THEME_FIELDS } from "@/lib/theme-data";
 import { sectionLayoutSchema } from "@/lib/resume-sections";
+import { resumeSelectionSchema } from "@/lib/resume-selection";
 import { TAILORING_CAP_MAX } from "@/lib/tailoring-caps";
 import { parseThemeFile, themeFieldsSchema } from "@/lib/theme-file";
 import type { ThemeData } from "@/lib/themes";
@@ -39,6 +40,13 @@ export const saveResumeSections = action(sectionLayoutSchema.extend({ profileId 
   await saveProfileSettings(await ownProfile(profileId), { resumeSections });
   revalidatePath("/resume");
   revalidatePath("/profile");
+  return null;
+});
+
+/** What's on the Base resume, and in what order (#88): the profile itself doesn't change. */
+export const saveBaseSelection = action(resumeSelectionSchema.extend({ profileId }), async ({ profileId, ...baseSelection }) => {
+  await saveProfileSettings(await ownProfile(profileId), { baseSelection });
+  revalidatePath("/resume");
   return null;
 });
 

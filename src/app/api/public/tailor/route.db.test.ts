@@ -446,7 +446,8 @@ describe("POST /api/public/tailor: uploaded postings (#19)", () => {
       mimeType: "text/markdown",
     },
   ])("accepts an uploaded $label posting and streams Match notes and PDF link", async ({ bytes, filename, mimeType }) => {
-    await changePublicResume({ on: true, themeId: "classic" });
+    await saveProfileSettings("first", { baseThemeId: "classic" });
+    await changePublicResume({ on: true });
     await saveSettings({ publicOrigins: [ME] });
 
     const response = await POST(postFormRequest(fileForm(bytes(), filename, mimeType), { origin: ME }), undefined as never);
@@ -597,7 +598,8 @@ describe("POST /api/public/tailor: uploaded postings (#19)", () => {
 
 describe("POST /api/public/tailor: stream, Match notes, and PDF", () => {
   it("streams progress steps and ends with Match notes, rewritten Summary, untouched Headline, no cover letter, and a working PDF link", async () => {
-    await changePublicResume({ on: true, themeId: "classic" });
+    await saveProfileSettings("first", { baseThemeId: "classic" });
+    await changePublicResume({ on: true });
     await saveSettings({ publicOrigins: [ME] });
 
     const response = await POST(postRequest({ posting: POSTING }, { origin: ME }), undefined as never);

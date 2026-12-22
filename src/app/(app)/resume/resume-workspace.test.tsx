@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,14 +6,15 @@ import { toast } from "@/components/toast";
 import type { ActionResult } from "@/lib/action";
 import { demoProfile } from "@/lib/demo-profile";
 import { DEFAULT_SECTION_LAYOUT } from "@/lib/resume-sections";
+import { EMPTY_SELECTION } from "@/lib/resume-selection";
 import { BUILT_IN_THEMES, THEME_STYLE_DEFAULTS } from "@/lib/themes";
 
 import { themeFile } from "@/lib/theme-file";
 
-import { deleteTheme, duplicateTheme, importTheme, saveResumeSections, saveTheme, setBaseResumeLanguage, setBaseTheme, setFitBaseResume, setTailoringCaps } from "./actions";
+import { deleteTheme, duplicateTheme, importTheme, saveBaseSelection, saveResumeSections, saveTheme, setBaseResumeLanguage, setBaseTheme, setFitBaseResume, setTailoringCaps } from "./actions";
 import { ResumeWorkspace, type ResumeWorkspaceProps } from "./resume-workspace";
 
-vi.mock("./actions", () => ({ setBaseTheme: vi.fn(), saveTheme: vi.fn(), duplicateTheme: vi.fn(), deleteTheme: vi.fn(), importTheme: vi.fn(), saveResumeSections: vi.fn(), setFitBaseResume: vi.fn(), setBaseResumeLanguage: vi.fn(), setTailoringCaps: vi.fn() }));
+vi.mock("./actions", () => ({ setBaseTheme: vi.fn(), saveTheme: vi.fn(), duplicateTheme: vi.fn(), deleteTheme: vi.fn(), importTheme: vi.fn(), saveResumeSections: vi.fn(), saveBaseSelection: vi.fn(), setFitBaseResume: vi.fn(), setBaseResumeLanguage: vi.fn(), setTailoringCaps: vi.fn() }));
 vi.mock("../profile/profiles-actions", () => ({ newProfile: vi.fn(), renameProfileAction: vi.fn(), deleteProfileAction: vi.fn() }));
 vi.mock("next/navigation", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/navigation")>()), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/toast", () => {
@@ -40,6 +41,7 @@ const props: ResumeWorkspaceProps = {
   entrySkills: true,
   language: null,
   sections: DEFAULT_SECTION_LAYOUT,
+  selection: EMPTY_SELECTION,
   fitToPage: false,
 };
 
@@ -373,3 +375,64 @@ describe("what a tailored resume carries (E36-13)", () => {
   });
 });
 
+
+describe("choosing what's on the Base resume (#88)", () => {
+  const single = { ...props, baseThemeId: "editorial", initialPanel: "sections" as const };
+  const [first, second] = props.profile.experience;
+  const resume = () => screen.getByRole("article", { name: "Resume" });
+  const roleIds = () => [...resume().querySelectorAll('[data-unit^="experience:"]')].map((part) => part.getAttribute("data-unit"));
+  const open = async (section: string) => userEvent.click(screen.getByRole("button", { name: `Choose what's in ${section}` }));
+
+  beforeEach(() => {
+    vi.mocked(saveBaseSelection).mockReset().mockResolvedValue({ ok: true, data: null });
+    vi.mocked(toast).mockReset();
+  });
+
+  it("hides a role from its section's list, keeps it listed, and puts it back", async () => {
+    render(<ResumeWorkspace {...single} />);
+    await open("Experience");
+    const name = `${second.role}, ${second.company}`;
+    await userEvent.click(screen.getByRole("button", { name: `Hide ${name}` }));
+    expect(roleIds()).not.toContain(`experience:${second.id}`);
+    expect(saveBaseSelection).toHaveBeenLastCalledWith({ profileId: "p1", ...EMPTY_SELECTION, hidden: [`experience:${second.id}`] });
+    await userEvent.click(screen.getByRole("button", { name: `Put back ${name}` }));
+    expect(roleIds()).toContain(`experience:${second.id}`);
+  });
+
+  it("moves a role, and goes back to the profile's order", async () => {
+    render(<ResumeWorkspace {...single} />);
+    await open("Experience");
+    await userEvent.click(screen.getByRole("button", { name: `Move “${second.role}, ${second.company}” up` }));
+    expect(roleIds().slice(0, 2)).toEqual([`experience:${second.id}`, `experience:${first.id}`]);
+    await userEvent.click(screen.getByRole("button", { name: "Back to the profile's order : Experience" }));
+    expect(roleIds()[0]).toBe(`experience:${first.id}`);
+  });
+
+  it("hides one bullet of a role", async () => {
+    render(<ResumeWorkspace {...single} />);
+    await open("Experience");
+    await userEvent.click(screen.getByRole("button", { name: `Bullets of ${first.role}, ${first.company}` }));
+    const bullets = () => resume().querySelectorAll(`[data-unit="experience:${first.id}"] li`).length;
+    const before = bullets();
+    await userEvent.click(within(screen.getByRole("list", { name: `Bullets of ${first.role}, ${first.company}` })).getAllByRole("button", { name: /^Hide/ })[0]);
+    expect(bullets()).toBe(before - 1);
+  });
+
+  it("hides an entry from the preview, with Undo", async () => {
+    render(<ResumeWorkspace {...single} partNames={{ [`experience:${second.id}`]: "Second role" }} />);
+    await userEvent.click(within(screen.getByRole("group", { name: "Second role" })).getByRole("button", { name: "Hide : Second role" }));
+    expect(roleIds()).not.toContain(`experience:${second.id}`);
+    const [, options] = vi.mocked(toast).mock.lastCall!;
+    act(() => options!.action!.onClick());
+    expect(roleIds()).toContain(`experience:${second.id}`);
+  });
+
+  it("goes back to what was saved when saving fails", async () => {
+    vi.mocked(saveBaseSelection).mockResolvedValue({ ok: false, error: "No." });
+    render(<ResumeWorkspace {...single} />);
+    await open("Experience");
+    await userEvent.click(screen.getByRole("button", { name: `Hide ${second.role}, ${second.company}` }));
+    await waitFor(() => expect(roleIds()).toContain(`experience:${second.id}`));
+    expect(toast).toHaveBeenLastCalledWith("No.");
+  });
+});

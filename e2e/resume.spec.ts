@@ -65,11 +65,13 @@ test("Fit to one page downloads the resume itself, on one page (#328)", async ({
   // can't tell the resume from the sign-in page, which fits on one page too.
   const link = "https://verify.example.org/IDI-20481";
 
+  // It's on unless it was turned off (#88).
+  await setProfileSetting("fitBaseResume", "false");
   const unfitted = await download();
   expect(pages(unfitted)).toBeGreaterThan(1);
   expect(unfitted).toContain(link);
 
-  await setProfileSetting("fitBaseResume", "true");
+  await setProfileSetting("fitBaseResume", null);
   try {
     const fitted = await download();
     expect(pages(fitted)).toBe(1);
@@ -115,4 +117,50 @@ test("leads from a part of the Base resume to its place in the profile editor, b
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/profile\?section=basics&profile=/);
   await expect(page.getByRole("heading", { name: "The basics" })).toBeVisible();
+});
+
+// Choosing what's on it (#88): a long profile becomes a one-page resume, and the profile keeps everything.
+test("takes a long profile to a one-page PDF by following the recommended cuts, after moving and hiding items by keyboard", async ({ page }, testInfo) => {
+  const pagesOf = async () => ((await (await page.request.get("/api/pdf?doc=base")).body()).toString("latin1").match(/\/Type\s*\/Page(?![A-Za-z])/g) ?? []).length;
+  await sql(
+    `INSERT INTO "Experience" (id, "profileId", role, company, bullets, "startYear", "endYear", "updatedAt")
+     SELECT 'long-' || n, ${FIRST_PROFILE}, 'Designer ' || n, 'Studio ' || n, $1, 2010 - n, 2011 - n, now() FROM generate_series(1, 4) AS n`,
+    [Array.from({ length: 5 }, (_, index) => `Led project number ${index + 1} from the first interview to the shipped screen, with research, prototypes and a team of three`).join("\n")],
+  );
+  try {
+    await page.goto("/resume?panel=sections");
+    const help = page.getByRole("note").filter({ hasText: "over one page" });
+    await expect(help).toContainText(/About \d+ lines? over one page/);
+    expect(await pagesOf()).toBeGreaterThan(1);
+
+    // By keyboard: open Experience, move a role up, and hide another.
+    const resume = page.getByRole("article", { name: "Resume" });
+    await page.getByRole("button", { name: /^Choose what's in Experience/ }).press("Enter");
+    await page.getByRole("button", { name: "Move “Designer 2, Studio 2” up" }).press("Enter");
+    await expect(resume.locator('[data-unit="experience:long-2"] ~ [data-unit="experience:long-1"]')).toHaveCount(1);
+    await page.getByRole("button", { name: "Hide Designer 4, Studio 4" }).first().press("Enter");
+    await expect(resume.locator('[data-unit="experience:long-4"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Put back Designer 4, Studio 4" })).toBeVisible();
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.screenshot({ path: testInfo.outputPath("over.png"), fullPage: true });
+
+    // Every recommendation there is, one click each, until it fits.
+    await expect(async () => {
+      if (await help.isVisible()) await help.getByRole("button", { name: /^Hide/ }).first().click({ timeout: 2_000 });
+      await expect(help).toHaveCount(0, { timeout: 200 });
+    }).toPass({ timeout: 40_000, intervals: [50] });
+    await expect(page.getByText(/· 1 page/)).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("fits.png"), fullPage: true });
+
+    // Kept, and the PDF agrees; the profile still has everything.
+    await expect.poll(async () => (await sql<{ hidden: string | null }>(`SELECT settings->>'baseSelection' AS hidden FROM "Profile" WHERE id = ${FIRST_PROFILE}`))[0].hidden).toContain("long-4");
+    await page.reload();
+    await expect(page.getByText(/· 1 page/)).toBeVisible();
+    await expect(help).toHaveCount(0);
+    expect(await pagesOf()).toBe(1);
+    expect((await sql(`SELECT id FROM "Experience" WHERE id LIKE 'long-%' AND bullets LIKE '%number 5%'`)).length).toBe(4);
+  } finally {
+    await sql(`DELETE FROM "Experience" WHERE id LIKE 'long-%'`);
+    await setProfileSetting("baseSelection", null);
+  }
 });

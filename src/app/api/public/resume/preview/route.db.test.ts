@@ -73,7 +73,7 @@ describe("GET /api/public/resume/preview: off or on", () => {
 
   it("follows a re-render of the Latest resume, and goes back to 404 when it's turned off", async () => {
     await changePublicResume({ on: true });
-    await changePublicResume({ themeId: "classic" });
+    await changePublicResume({ fields: { email: false, phone: false, address: false, location: true, links: true } });
     expect(await bytes(await get())).toEqual([137, 80, 78, 71, 2]);
     await changePublicResume({ on: false });
     expect((await get()).status).toBe(404);

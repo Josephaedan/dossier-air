@@ -1,5 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { loadProfile } from "@/lib/profile-data";
+import { saveProfileSettings } from "@/lib/profiles";
+import { EMPTY_SELECTION, hideBullet, hideItems, moveItems } from "@/lib/resume-selection";
 import { saveSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
@@ -54,15 +57,21 @@ describe("the Public resume's document (#15)", () => {
     expect((await loadPublicResumeDocument()).profile.basics).toMatchObject({ phone: "+31 6 1234 5678", address: "12 Canal Street" });
   });
 
-  it("uses the Visitor theme, not the Owner's Base resume's, and never prints references", async () => {
-    await saveSettings({ visitorThemeId: "classic", includeRefs: true });
+  it("is the Public profile's Base resume: its theme, its items and their order, but never references (#88)", async () => {
+    await prisma().experience.createMany({ data: ["a", "b", "c"].map((id, sort) => ({ id, profileId: "first", role: id, sort, bullets: "One\nTwo" })) });
+    const profile = await loadProfile("first");
+    const keys = ["experience:c", "experience:b", "experience:a"];
+    const selection = hideBullet(hideItems(moveItems(EMPTY_SELECTION, profile, "experience", keys), ["experience:b"]), profile, "experience:a", 0);
+    await saveProfileSettings("first", { baseThemeId: "classic", baseSelection: selection });
+    await saveSettings({ includeRefs: true });
     const document = await loadPublicResumeDocument();
     expect(document.theme.id).toBe("classic");
+    expect(document.profile.experience.map(({ id, bullets }) => [id, bullets])).toEqual([["c", "One\nTwo"], ["a", "Two"]]);
     expect(document.includeReferences).toBe(false);
   });
 
-  it("falls back to the first built-in theme when the Visitor theme no longer exists", async () => {
-    await saveSettings({ visitorThemeId: "gone" });
+  it("falls back to the first built-in theme when the Base resume's no longer exists", async () => {
+    await saveProfileSettings("first", { baseThemeId: "gone" });
     expect((await loadPublicResumeDocument()).theme.id).toBe("editorial");
   });
 });

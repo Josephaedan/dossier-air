@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderPdfWithPreview } from "@/lib/pdf/render";
+import { saveProfileSettings } from "@/lib/profiles";
 import { loadSettings } from "@/lib/settings-data";
 import { testBlobStore } from "@/test/blob";
 import { createTestClient, resetDatabase } from "@/test/db";
@@ -61,7 +62,7 @@ describe("the Latest resume (#15)", () => {
 
   it("has its PNG replaced with the PDF when the Latest resume is rendered again (#21)", async () => {
     await changePublicResume({ on: true });
-    await changePublicResume({ themeId: "classic" });
+    await changePublicResume({ profileId: "second" });
     expect(await stored()).toBe("%PDF /print/public #2");
     expect(await storedPreview()).toBe("PNG /print/public #2");
   });
@@ -89,23 +90,28 @@ describe("the Latest resume (#15)", () => {
     expect(await stored()).toBe("%PDF /print/public #2");
   });
 
-  it("is rendered again when the Visitor theme changes", async () => {
+  it("is squeezed until it fits one page, unless the Base resume has that off (#88)", async () => {
+    const pages = (count: number) => ({ pdf: new TextEncoder().encode(`%PDF ${"/Type /Page ".repeat(count)}`), preview: null });
+    vi.mocked(renderPdfWithPreview).mockResolvedValueOnce(pages(2)).mockResolvedValueOnce(pages(2)).mockResolvedValueOnce(pages(1));
     await changePublicResume({ on: true });
-    await changePublicResume({ themeId: "classic" });
-    expect(renderPdfWithPreview).toHaveBeenCalledTimes(2);
-    expect(await stored()).toBe("%PDF /print/public #2");
+    expect(vi.mocked(renderPdfWithPreview).mock.calls).toEqual([["/print/public"], ["/print/public?fit=1"], ["/print/public?fit=2"]]);
+
+    await saveProfileSettings("second", { fitBaseResume: false });
+    vi.mocked(renderPdfWithPreview).mockClear().mockResolvedValueOnce(pages(2));
+    await changePublicResume({ profileId: "second" });
+    expect(renderPdfWithPreview).toHaveBeenCalledExactlyOnceWith("/print/public");
   });
 
   it("is left alone when nothing it's made from changes: the budget, or the same choices again", async () => {
     await changePublicResume({ on: true });
     await changePublicResume({ budgetUsd: 20 });
-    await changePublicResume({ profileId: null, themeId: "editorial", fields: { email: true, phone: false, address: false, location: true, links: true } });
+    await changePublicResume({ profileId: null, fields: { email: true, phone: false, address: false, location: true, links: true } });
     expect(renderPdfWithPreview).toHaveBeenCalledTimes(1);
     expect((await loadSettings()).visitorBudgetUsd).toBe(20);
   });
 
   it("isn't rendered while the Public resume is off, however its choices change", async () => {
-    await changePublicResume({ profileId: "second", themeId: "classic" });
+    await changePublicResume({ profileId: "second" });
     expect(renderPdfWithPreview).not.toHaveBeenCalled();
     expect(await stored()).toBeNull();
     expect(await latestResumePdf()).toBeNull();
@@ -124,7 +130,7 @@ describe("the Latest resume (#15)", () => {
     const first = (await loadSettings()).latestResumeRenderedAt;
     let release!: () => void;
     vi.mocked(renderPdfWithPreview).mockImplementationOnce(() => new Promise<{ pdf: Uint8Array; preview: Uint8Array | null }>((resolve) => (release = () => resolve({ pdf: new TextEncoder().encode("%PDF new"), preview: new TextEncoder().encode("PNG new") }))));
-    const change = changePublicResume({ themeId: "classic" });
+    const change = changePublicResume({ profileId: "second" });
     await vi.waitFor(() => expect(renderPdfWithPreview).toHaveBeenCalledTimes(2));
     // While it renders, a Visitor still gets a PDF, and nothing says it has changed.
     expect(await stored()).toBe("%PDF /print/public #1");
@@ -150,7 +156,7 @@ describe("the Latest resume (#15)", () => {
     await changePublicResume({ on: true, profileId: "second" });
     await prisma().profile.delete({ where: { id: "second" } });
     vi.mocked(renderPdfWithPreview).mockClear();
-    await changePublicResume({ themeId: "classic" });
+    await changePublicResume({ fields: { email: false, phone: false, address: false, location: true, links: true } });
     expect(renderPdfWithPreview).not.toHaveBeenCalled();
     expect(await stored()).toBeNull();
     expect(await storedPreview()).toBeNull();

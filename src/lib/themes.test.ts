@@ -236,8 +236,8 @@ describe("printCss", () => {
     );
     expect(resolveTheme({ ...editorial, highlight: "#f6b27a", pageStyle: "FADE_ACROSS" }).sheetBackground).toMatch(/^linear-gradient\(100deg, #ffffff 0%/);
     expect(resolveTheme({ ...editorial, edgeBar: true })).toMatchObject({ sheetBackground: null, paddingStart: 78 });
-    // Squeezed to fit one page, the bar keeps its room.
-    expect(resolveTheme({ ...editorial, edgeBar: true }, undefined, 2).paddingStart).toBe(78);
+    // Squeezed to fit one page, the bar keeps its room beside the narrower margin (#88).
+    expect(resolveTheme({ ...editorial, edgeBar: true }, undefined, 2).paddingStart).toBe(squeeze(DENSITIES.REGULAR, 2).paddingX + 24);
   });
 
   it("converts page units to millimetres", () => {
@@ -252,16 +252,19 @@ describe("squeeze (public issue 69)", () => {
     expect(squeeze(regular, 0)).toBe(regular);
     const levels = Array.from({ length: FIT_LEVELS }, (_, index) => squeeze(regular, index + 1));
     expect(levels[0]).toMatchObject({ paddingY: 35, gap: 12, itemGap: 7, lineHeight: regular.lineHeight, fontSize: regular.fontSize });
+    // The side margins too, down to a floor (#88).
+    expect(levels[0].paddingX).toBeLessThan(regular.paddingX);
     expect(levels[1].lineHeight).toBeLessThan(regular.lineHeight);
     expect(levels[1].fontSize).toBe(regular.fontSize);
     expect(levels[2].fontSize).toBeLessThan(regular.fontSize);
     for (let index = 1; index < levels.length; index++) {
-      for (const key of ["paddingY", "gap", "itemGap", "lineHeight", "fontSize"] as const) expect(levels[index][key]).toBeLessThanOrEqual(levels[index - 1][key]);
+      for (const key of ["paddingY", "paddingX", "gap", "itemGap", "lineHeight", "fontSize"] as const) expect(levels[index][key]).toBeLessThanOrEqual(levels[index - 1][key]);
     }
     const tightest = squeeze(DENSITIES.COMPACT, FIT_LEVELS);
     expect(tightest.fontSize).toBeGreaterThanOrEqual(9.25);
     expect(tightest.lineHeight).toBeGreaterThanOrEqual(1.35);
     expect(tightest.paddingY).toBeGreaterThanOrEqual(28);
+    expect(tightest.paddingX).toBeGreaterThanOrEqual(34);
     expect(squeeze(regular, FIT_LEVELS + 5)).toEqual(squeeze(regular, FIT_LEVELS));
   });
 

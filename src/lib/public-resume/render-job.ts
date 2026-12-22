@@ -4,11 +4,9 @@ import { z } from "zod";
 
 import { defineJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
-import { PRINT_PUBLIC_PATH } from "@/lib/pdf/pages";
-import { renderPdfWithPreview } from "@/lib/pdf/render";
 import { loadSettings } from "@/lib/settings-data";
 
-import { removeLatestResume, storeLatestResume } from "./latest";
+import { printLatestResume, removeLatestResume, storeLatestResume } from "./latest";
 import { handOffLatestResume } from "./handoff";
 import { publicProfileId } from "./profile";
 
@@ -55,7 +53,7 @@ export const renderLatestResumeJob = defineJob({
       return { rendered: false };
     }
     await step(RENDERING_STEP);
-    const rendered = await renderPdfWithPreview(PRINT_PUBLIC_PATH);
+    const rendered = await printLatestResume();
     const mine = await prisma.job.findUnique({ where: { id }, select: { createdAt: true } });
     const newer = mine
       ? await prisma.job.count({ where: { key: LATEST_RESUME_JOB_KEY, type: "render-latest-resume", createdAt: { gt: mine.createdAt }, status: { not: "FAILED" } } })

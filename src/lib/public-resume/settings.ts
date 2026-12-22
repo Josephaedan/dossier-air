@@ -16,19 +16,18 @@ export type PublicResumeChange = Partial<{
   /** The Public profile; null for the first one. */
   profileId: string | null;
   fields: PublicFields;
-  themeId: string;
   budgetUsd: number;
 }>;
 
 /** The settings the Latest resume is made from. */
-const madeFrom = (settings: SettingsData) => JSON.stringify([settings.publicProfileId, settings.publicFields, settings.visitorThemeId]);
+const madeFrom = (settings: SettingsData) => JSON.stringify([settings.publicProfileId, settings.publicFields]);
 /** The settings the Content API (and Portfolio webhooks) depend on. */
 const profileMadeFrom = (settings: SettingsData) => JSON.stringify([settings.publicProfileId, settings.publicFields]);
 
 /**
  * Saves a change to the Public resume's settings and keeps the Latest resume
- * in step: rendered when it's turned on or the Public profile, Public fields
- * or Visitor theme change, and removed when it's turned off. The old file stays
+ * in step: rendered when it's turned on or the Public profile or Public
+ * fields change, and removed when it's turned off. The old file stays
  * until the new one replaces it in one put, so Visitors always get a PDF and
  * the render time only moves once the new file is in place. If the render
  * fails, the old file goes (it may show what the Owner has just hidden) and
@@ -41,7 +40,6 @@ export async function changePublicResume(change: PublicResumeChange): Promise<vo
     publicResume: change.on,
     publicProfileId: change.profileId,
     publicFields: change.fields,
-    visitorThemeId: change.themeId,
     visitorBudgetUsd: change.budgetUsd,
   });
   const after = await loadSettings();

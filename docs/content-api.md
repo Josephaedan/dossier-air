@@ -185,7 +185,7 @@ export async function getPublicProfile() {
 
 ## Profile changed webhooks
 
-In **Settings → Public resume → Profile changed webhooks**, you can list up to 10 webhook URLs (for example a Vercel, Netlify, or Cloudflare Pages deploy hook). While the **Public resume** is switched on, whenever the **Public profile** changes — including turning the Public resume on, editing Public profile content, changing which profile is the Public profile, changing Public fields, or toggling **Show entry skills** — Dossier Air sends a signed `POST` request to each configured URL. Changes to the **Visitor theme**, the **Visitor budget**, **References**, or other private profiles do not trigger webhooks.
+In **Settings → Public resume → Profile changed webhooks**, you can list up to 10 webhook URLs (for example a Vercel, Netlify, or Cloudflare Pages deploy hook). While the **Public resume** is switched on, whenever the **Public profile** changes — including turning the Public resume on, editing Public profile content, changing which profile is the Public profile, changing Public fields, toggling **Show entry skills**, or changing the Public profile's **Base resume** settings — Dossier Air sends a signed `POST` request to each configured URL. Changes to the **Visitor budget**, **References**, or other private profiles do not trigger webhooks.
 
 Rapid edits are folded together: after the first change, Dossier Air waits a few seconds before sending so editing several bullets triggers one rebuild per URL rather than one per edit. Edits made while a delivery is already in progress queue one follow-up delivery.
 

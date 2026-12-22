@@ -2,14 +2,16 @@ import type { Metadata } from "next";
 
 import { ResumeDocument } from "@/components/documents/resume-document";
 import { DocumentKind } from "@/generated/prisma/enums";
+import { fitLevel } from "@/lib/pdf/fit";
 import { printBasePath } from "@/lib/pdf/pages";
 import { verifyPrintAccess } from "@/lib/pdf/print-access";
 import { printMetadata } from "@/lib/pdf/print-title";
 import { loadProfile } from "@/lib/profile-data";
 import { loadProfileSettings, profileIdOr } from "@/lib/profiles";
+import { curatedProfile } from "@/lib/resume-selection";
 import { loadSettings } from "@/lib/settings-data";
 import { loadTheme } from "@/lib/theme-data";
-import { BUILT_IN_THEMES, FIT_LEVELS, printCss } from "@/lib/themes";
+import { BUILT_IN_THEMES, printCss } from "@/lib/themes";
 
 export async function generateMetadata({ searchParams }: PageProps<"/print/base">): Promise<Metadata> {
   const { fit, profile } = await searchParams;
@@ -34,14 +36,9 @@ export default async function PrintBaseResumePage({ searchParams }: PageProps<"/
   return (
     <>
       <style>{printCss(theme, settings.paper, fit)}</style>
-      <ResumeDocument theme={theme} profile={profile} paper={settings.paper} includeReferences={settings.includeRefs} entrySkills={settings.entrySkills} sections={own.resumeSections} language={own.resumeLanguage} fit={fit} />
+      <ResumeDocument theme={theme} profile={curatedProfile(profile, own.baseSelection)} paper={settings.paper} includeReferences={settings.includeRefs} entrySkills={settings.entrySkills} sections={own.resumeSections} language={own.resumeLanguage} fit={fit} />
     </>
   );
 }
 
 const one = (value: string | string[] | undefined) => (typeof value === "string" && value ? value : undefined);
-
-const fitLevel = (value: string | string[] | undefined) => {
-  const level = Number(typeof value === "string" ? value : 0);
-  return Number.isInteger(level) && level > 0 ? Math.min(level, FIT_LEVELS) : 0;
-};

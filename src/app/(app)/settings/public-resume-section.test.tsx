@@ -39,11 +39,6 @@ const initial = {
     { id: "second", name: "Design" },
   ],
   fields: { email: true, phone: false, address: false, location: true, links: true },
-  themeId: "editorial",
-  themes: [
-    { id: "editorial", name: "Editorial" },
-    { id: "classic", name: "Classic" },
-  ],
   origins: [] as string[],
   budgetUsd: 5,
   spend: { spentUsd: 1.25, resetsAt: "2027-01-01T00:00:00.000Z" },
@@ -76,13 +71,13 @@ describe("Settings → Public resume (#15)", () => {
     expect(screen.getByRole("switch", { name: "Let Visitors get your resume" })).toHaveAttribute("aria-checked", "false");
   });
 
-  it("chooses the Public profile and the Visitor theme", async () => {
+  it("chooses the Public profile, and leads to its Base resume, which is what Visitors get (#88)", async () => {
     const user = userEvent.setup();
     show({ on: true });
     await user.selectOptions(screen.getByRole("combobox", { name: "Public profile" }), "second");
     expect(savePublicResume).toHaveBeenLastCalledWith({ profileId: "second" });
-    await user.selectOptions(screen.getByRole("combobox", { name: "Visitor theme" }), "classic");
-    expect(savePublicResume).toHaveBeenLastCalledWith({ themeId: "classic" });
+    expect(screen.queryByRole("combobox", { name: "Visitor theme" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Base resume" })).toHaveAttribute("href", "/resume?profile=second");
   });
 
   it("starts with the phone number and street address hidden, and shows them when they're ticked", async () => {

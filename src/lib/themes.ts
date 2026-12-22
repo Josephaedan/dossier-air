@@ -275,20 +275,22 @@ export const FIT_LEVELS = 4;
  * The density tightened by `level` steps, for a base resume that has to fit
  * one page (public issue 69): first the page padding and the gaps, then the
  * line height, then the type, never under 9.25 units, so it stays readable.
+ * The side margins narrow along the way, to 34 units (about 11 mm) at most (#88).
  * Level 0 is the theme as it is.
  */
 export function squeeze(density: DensityMetrics, level: number): DensityMetrics {
   if (level <= 0) return density;
   const step = [
-    { paddingY: 0.7, gap: 0.6, itemGap: 0.65, lineHeight: 1, fontSize: 1 },
-    { paddingY: 0.65, gap: 0.55, itemGap: 0.6, lineHeight: 0.93, fontSize: 1 },
-    { paddingY: 0.6, gap: 0.5, itemGap: 0.55, lineHeight: 0.92, fontSize: 0.95 },
-    { paddingY: 0.55, gap: 0.45, itemGap: 0.5, lineHeight: 0.9, fontSize: 0.88 },
+    { paddingY: 0.7, paddingX: 0.9, gap: 0.6, itemGap: 0.65, lineHeight: 1, fontSize: 1 },
+    { paddingY: 0.65, paddingX: 0.8, gap: 0.55, itemGap: 0.6, lineHeight: 0.93, fontSize: 1 },
+    { paddingY: 0.6, paddingX: 0.7, gap: 0.5, itemGap: 0.55, lineHeight: 0.92, fontSize: 0.95 },
+    { paddingY: 0.55, paddingX: 0.6, gap: 0.45, itemGap: 0.5, lineHeight: 0.9, fontSize: 0.88 },
   ][Math.min(level, FIT_LEVELS) - 1];
   const round = (value: number) => Math.round(value * 100) / 100;
   return {
     ...density,
     paddingY: Math.max(28, Math.round(density.paddingY * step.paddingY)),
+    paddingX: Math.max(34, Math.round(density.paddingX * step.paddingX)),
     gap: Math.max(8, Math.round(density.gap * step.gap)),
     itemGap: Math.max(4, Math.round(density.itemGap * step.itemGap)),
     lineHeight: Math.max(1.35, round(density.lineHeight * step.lineHeight)),

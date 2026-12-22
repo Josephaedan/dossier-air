@@ -73,7 +73,7 @@ describe("GET /api/pdf", () => {
     expect(vi.mocked(renderPdf).mock.calls.map(([path]) => path)).toEqual(["/print/base?profile=first", "/print/base?profile=first&fit=1", "/print/base?profile=first&fit=2", "/print/base?profile=first&fit=3", "/print/base?profile=first&fit=4"]);
 
     // Off: one render, pages or not.
-    vi.mocked(loadProfileSettings).mockResolvedValue(profileSettingsFrom({}));
+    vi.mocked(loadProfileSettings).mockResolvedValue(profileSettingsFrom({ fitBaseResume: "false" }));
     vi.mocked(renderPdf).mockClear().mockResolvedValue(pages(2));
     await get("?doc=base");
     expect(vi.mocked(renderPdf).mock.calls.map(([path]) => path)).toEqual(["/print/base?profile=first"]);

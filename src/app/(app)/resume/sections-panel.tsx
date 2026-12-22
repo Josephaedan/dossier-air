@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 
 import { EntrySkillsChoice } from "@/components/documents/entry-skills-choice";
 import { LinksChoice } from "@/components/documents/links-choice";
@@ -9,9 +10,12 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { CUSTOM_SECTION_FORMATS, type ProfileData } from "@/lib/profile";
 import { resumeContent, sectionsWithContent } from "@/lib/resume-content";
 import { arrangedSections, customKey, inSidebar, sectionHeading, sectionName, withHeading, withMoved, type SectionLayout } from "@/lib/resume-sections";
+import { itemRows, type ResumeSelection } from "@/lib/resume-selection";
 
 import { useProfileId } from "../profile/profile-id";
 import { sectionHref } from "../profile/sections";
+
+import { SectionItems, type ChangeSelection } from "./item-list";
 
 /**
  * The Sections tab of the Base resume (#297): the same order as the Profile
@@ -26,6 +30,8 @@ export function SectionsPanel({
   sections,
   sidebar,
   onChange,
+  selection,
+  onSelect,
 }: {
   profile: ProfileData;
   includeReferences: boolean;
@@ -34,12 +40,24 @@ export function SectionsPanel({
   sections: SectionLayout;
   sidebar: boolean;
   onChange: (next: SectionLayout) => void;
+  /** What's on the Base resume of each section (#88). */
+  selection: ResumeSelection;
+  onSelect: ChangeSelection;
 }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const items = itemRows(profile, selection);
   const profileId = useProfileId();
   const { customSections } = profile;
   const customKeys = customSections.map((section) => customKey(section.id));
   const withContent = sectionsWithContent(resumeContent(profile, { includeReferences }));
   const customOf = (key: string) => customSections.find((section) => customKey(section.id) === key);
+
+  /** "2 of 5 shown", once something in the section is hidden. */
+  const countOf = (key: string) => {
+    const rows = items[key] ?? [];
+    const shown = rows.filter((entry) => !entry.hidden).length;
+    return shown < rows.length && `${shown} of ${rows.length} shown`;
+  };
 
   const row = (key: string): SectionRow => {
     const custom = customOf(key);
@@ -49,7 +67,7 @@ export function SectionsPanel({
     return {
       key,
       name,
-      hint: custom && (withContent.includes(key) ? format : `${format} · nothing to show yet`),
+      hint: [custom && (withContent.includes(key) ? format : `${format} · nothing to show yet`), countOf(key)].filter(Boolean).join(" · ") || undefined,
       // A section the user made is renamed on its page, for every resume.
       usual: custom ? undefined : usual,
       inSidebar: inSidebar(key, customSections),
@@ -73,7 +91,8 @@ export function SectionsPanel({
         <Link href="/profile" className="font-medium text-ink underline underline-offset-2">
           Profile
         </Link>
-        . Remove takes one off your resumes and keeps what&apos;s in it. New applications start like this, and resumes you&apos;ve sent stay as they were sent.
+        . Remove takes one off your resumes and keeps what&apos;s in it. New applications start like this, and resumes you&apos;ve sent stay as they were sent. What
+        you hide or move inside a section only changes this resume.
       </p>
       {on.length === 0 && off.length === 0 && <p className="text-sm text-muted">Sections show up here as you fill in your profile.</p>}
       <SectionOrderList
@@ -82,7 +101,24 @@ export function SectionsPanel({
         onMove={(keys) => onChange({ ...sections, order: withMoved(sections.order, keys) })}
         onRemove={(key) => onChange({ ...sections, off: [...sections.off, key] })}
         onRename={(key, title) => onChange(withHeading(sections, key, title))}
-        actions={(entry) => editLink(entry) || null}
+        actions={(entry) => {
+          const choose = (items[entry.key] ?? []).length > 0 && (
+            <Button variant="text" size="sm" aria-expanded={open === entry.key} onClick={() => setOpen(open === entry.key ? null : entry.key)}>
+              <span>
+                Choose what&apos;s in <span className="sr-only">{entry.name}</span>
+                <span aria-hidden>it</span>
+              </span>
+            </Button>
+          );
+          const edit = editLink(entry);
+          return choose || edit ? (
+            <>
+              {choose}
+              {edit}
+            </>
+          ) : null;
+        }}
+        details={(entry) => open === entry.key && <SectionItems section={entry.key} name={entry.name} rows={items[entry.key] ?? []} profile={profile} selection={selection} onChange={onSelect} />}
       />
       <Link href={sectionHref("new", profileId)} className={buttonClassName("secondary", "sm", "self-start")}>
         Add a section on your Profile

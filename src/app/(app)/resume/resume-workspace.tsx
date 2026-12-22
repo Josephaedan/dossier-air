@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DocumentPreview } from "@/components/documents/document-preview";
 import { DownloadPdfButton } from "@/components/documents/download-pdf-button";
@@ -18,14 +18,18 @@ import type { PaperSize } from "@/generated/prisma/enums";
 import type { ProfileData } from "@/lib/profile";
 import { saveFile } from "@/lib/save-file";
 import { capLabel, DEFAULT_TAILORING_CAPS, TAILORING_CAP_CHOICES, type TailoringCaps } from "@/lib/tailoring-caps";
+import type { CutCandidate } from "@/lib/resume-fit";
 import type { SectionLayout } from "@/lib/resume-sections";
+import { bulletRows, curatedProfile, hideBullet, hideItems, itemKeyOfUnit, showBullet, showItem, type ResumeSelection } from "@/lib/resume-selection";
 import { parseThemeFile, themeFile, themeFileName } from "@/lib/theme-file";
 import { FIT_LEVELS, hasSidebar, PAPER_SIZES, type ThemeData } from "@/lib/themes";
 
 import { ProfileIdProvider } from "../profile/profile-id";
 import { ProfileSwitcher, type ProfileChoice } from "../profile/profile-switcher";
 import { partHref } from "../profile/sections";
-import { deleteTheme, duplicateTheme, importTheme, saveResumeSections, saveTheme, setBaseResumeLanguage, setBaseTheme, setFitBaseResume, setTailoringCaps } from "./actions";
+import { deleteTheme, duplicateTheme, importTheme, saveBaseSelection, saveResumeSections, saveTheme, setBaseResumeLanguage, setBaseTheme, setFitBaseResume, setTailoringCaps } from "./actions";
+import { FitHelp } from "./fit-advice";
+import type { ChangeSelection } from "./item-list";
 import { ProfilePart } from "./profile-part";
 import { SectionsPanel } from "./sections-panel";
 import { draftFrom, ThemeBuilder, type ThemeDraft } from "./theme-builder";
@@ -50,6 +54,8 @@ export type ResumeWorkspaceProps = {
   partNames?: Record<string, string>;
   /** The sections' order and which are off (#297). */
   sections: SectionLayout;
+  /** What's on the Base resume of the profile (#88). */
+  selection: ResumeSelection;
   /** "Fit to one page" (public issue 69). */
   fitToPage: boolean;
   /** How many projects and section items a tailored resume carries (E36-13); 0 is all. */
@@ -82,6 +88,7 @@ export function ResumeWorkspace({
   language: initialLanguage,
   partNames = {},
   sections: initialSections,
+  selection: initialSelection,
   fitToPage: initialFit,
   tailoring = DEFAULT_TAILORING_CAPS,
   initialPanel = "themes",
@@ -97,6 +104,9 @@ export function ResumeWorkspace({
   const [baseId, setBaseId] = useState(baseThemeId);
   const [panel, setPanel] = useState<Panel>(initialPanel);
   const [sections, setSections] = useState(initialSections);
+  // What's on this resume of the profile (#88), and the profile without the rest.
+  const [selection, setSelection] = useState(initialSelection);
+  const curated = useMemo(() => curatedProfile(profile, selection), [profile, selection]);
   const [draft, setDraft] = useState<ThemeDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<ThemeData | null>(null);
@@ -107,11 +117,13 @@ export function ResumeWorkspace({
   // The same for the sections' order.
   const savedSections = useRef(initialSections);
   const latestSections = useRef(initialSections);
+  const savedSelection = useRef(initialSelection);
+  const latestSelection = useRef(initialSelection);
 
   const base = themes.find((entry) => entry.id === baseId) ?? themes[0];
   const theme: ThemeData = draft ? { ...draft, id: draft.id ?? "draft", builtIn: false } : base;
   // The squeeze starts over from the theme as it is whenever what's on the page changes.
-  const shown = [draft, base, profile, paper, includeReferences, entrySkills, language, sections, fitToPage] as const;
+  const shown = [draft, base, curated, paper, includeReferences, entrySkills, language, sections, fitToPage] as const;
   const [squeezed, setSqueezed] = useState(shown);
   if (shown.some((input, index) => input !== squeezed[index])) {
     setSqueezed(shown);
@@ -184,6 +196,33 @@ export function ResumeWorkspace({
     else if (latestSections.current === next) setSections(savedSections.current);
   };
 
+  const changeSelection: ChangeSelection = (change) => {
+    const next = change(latestSelection.current);
+    setSelection(next);
+    latestSelection.current = next;
+    void saveBaseSelection({ ...next, profileId }).then((saved) => {
+      if (toastResult(saved).ok) savedSelection.current = next;
+      else if (latestSelection.current === next) {
+        latestSelection.current = savedSelection.current;
+        setSelection(savedSelection.current);
+      }
+    });
+  };
+  /** Hides an item from the preview, with Undo. */
+  const hide = (itemKey: string, name: string) => {
+    changeSelection((now) => hideItems(now, [itemKey]));
+    toast(`${name} is off your base resume.`, { action: { label: "Undo", onClick: () => changeSelection((now) => showItem(now, itemKey)) } });
+  };
+  /** Takes a recommendation to fit one page, with Undo. */
+  const cut = ({ label, keys, bullet }: CutCandidate) => {
+    // Its place among the bullets shown, as one among the profile's.
+    const index = bullet && bulletRows(latestSelection.current, profile, bullet.unit).filter((row) => !row.hidden)[bullet.index]?.index;
+    changeSelection((now) => (bullet && index !== undefined ? hideBullet(now, profile, bullet.unit, index) : hideItems(now, keys)));
+    toast(`${label} is off your base resume.`, {
+      action: { label: "Undo", onClick: () => changeSelection((now) => (bullet && index !== undefined ? showBullet(now, profile, bullet.unit, index) : keys.reduce(showItem, now))) },
+    });
+  };
+
   /** A new custom theme, now the base theme: from a copy or an imported file. */
   const addTheme = (added: ThemeData) => {
     setThemes((current) => [...current, added]);
@@ -247,7 +286,7 @@ export function ResumeWorkspace({
       <PageHeader
         breadcrumb={[{ label: "Profile", href: `/profile?profile=${profileId}` }, { label: "Base resume" }]}
         title="Base resume"
-        description="Built straight from your profile. Every new application starts from this one, then gets tailored to the job."
+        description="The best of your profile, on one page if you like. It's what Visitors to your public resume get. Tailored resumes still draw on your whole profile."
         actions={
           <>
             <ProfileSwitcher profiles={profiles} current={profiles.find((entry) => entry.id === profileId) ?? { id: profileId, name: "" }} path="/resume" />
@@ -277,7 +316,7 @@ export function ResumeWorkspace({
         >
           <ResumeDocument
             theme={theme}
-            profile={profile}
+            profile={curated}
             paper={paper}
             includeReferences={includeReferences}
             entrySkills={entrySkills}
@@ -285,12 +324,15 @@ export function ResumeWorkspace({
             sections={sections}
             fit={fitToPage ? fit : 0}
             // Each part leads to where it's written in the profile (E36-11).
-            renderUnit={({ id, className, head, children }) => (
-              <ProfilePart part={id} label={partNames[id] ?? "Part"} href={partHref(id, profile, profileId)} className={className}>
-                {head}
-                {children}
-              </ProfilePart>
-            )}
+            renderUnit={({ id, className, head, children }) => {
+              const [label, itemKey] = [partNames[id] ?? "Part", itemKeyOfUnit(id)];
+              return (
+                <ProfilePart part={id} label={label} href={partHref(id, profile, profileId)} onHide={itemKey ? () => hide(itemKey, label) : undefined} className={className}>
+                  {head}
+                  {children}
+                </ProfilePart>
+              );
+            }}
             renderPart={({ id, className, children }) => (
               <ProfilePart element={id === "header" ? "header" : "div"} part={id} label={id === "header" ? "Name and headline" : "Contact details"} href={partHref(id, profile, profileId)} className={className}>
                 {children}
@@ -311,12 +353,15 @@ export function ResumeWorkspace({
                 : fit === 0
                   ? "On. It fits as it is."
                   : pages > 1
-                    ? "On, but it runs over one page even at its tightest. Shorten it, or leave a section out under Sections."
+                    ? "On, but it runs over one page even at its tightest."
                     : `On. Tighter spacing${fit >= 3 ? " and smaller type" : fit >= 2 ? " and lines" : ""}, so it fits; the PDF does the same.`
             }
             checked={fitToPage}
             onCheckedChange={(next) => void toggleFit(next)}
           />
+          {fitToPage && fit === FIT_LEVELS && pages > 1 && (
+            <FitHelp theme={theme} profile={curated} paper={paper} includeReferences={includeReferences} entrySkills={entrySkills} language={language} sections={sections} onCut={cut} />
+          )}
           <Select
             label="Language"
             hint="For its headings and dates. Tailored documents use their application's language."
@@ -398,6 +443,8 @@ export function ResumeWorkspace({
                 sections={sections}
                 sidebar={hasSidebar(theme.layout)}
                 onChange={(next) => void changeSections(next)}
+                selection={selection}
+                onSelect={changeSelection}
               />
             </TabsContent>
           </Tabs>

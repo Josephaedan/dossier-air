@@ -40,18 +40,17 @@ describe("Settings → Public resume (#15)", () => {
     expect(testBlobStore.pathnames("public/")).toEqual(["public/latest-resume.pdf", "public/latest-resume.png"]);
   });
 
-  it("saves the Public profile, Public fields, Visitor theme and budget, rendering once for the three that change the resume", async () => {
+  it("saves the Public profile, Public fields and budget, rendering once for the two that change the resume", async () => {
     await savePublicResume({ on: true });
     vi.mocked(renderPdfWithPreview).mockClear();
     const fields = { email: true, phone: true, address: false, location: true, links: true };
-    expect(await savePublicResume({ profileId: "second", fields, themeId: "classic", budgetUsd: 7.5 })).toMatchObject({ ok: true });
-    expect(await loadSettings()).toMatchObject({ publicProfileId: "second", publicFields: fields, visitorThemeId: "classic", visitorBudgetUsd: 7.5 });
+    expect(await savePublicResume({ profileId: "second", fields, budgetUsd: 7.5 })).toMatchObject({ ok: true });
+    expect(await loadSettings()).toMatchObject({ publicProfileId: "second", publicFields: fields, visitorBudgetUsd: 7.5 });
     expect(renderPdfWithPreview).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a profile or a theme that doesn't exist, and a budget that makes no sense", async () => {
+  it("refuses a profile that doesn't exist, and a budget that makes no sense", async () => {
     expect(await savePublicResume({ profileId: "nope" })).toMatchObject({ ok: false, error: "That profile no longer exists." });
-    expect(await savePublicResume({ themeId: "nope" })).toMatchObject({ ok: false, error: "That theme no longer exists." });
     for (const budgetUsd of [-1, 1001, Number.NaN]) expect(await savePublicResume({ budgetUsd })).toMatchObject({ ok: false });
     expect((await loadSettings()).publicProfileId).toBeNull();
   });
