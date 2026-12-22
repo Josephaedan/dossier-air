@@ -21,6 +21,18 @@ vi.mock("@/lib/auth/session", () => ({
   getSession: async () => ({ persistent: false, issuedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// Runs between the first pass over the files and the database wipe, so a test can put a file in the store mid-wipe.
+const wipe = vi.hoisted(() => ({ duringWipe: undefined as undefined | (() => Promise<void>) }));
+vi.mock("@/lib/google/account", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/google/account")>();
+  return {
+    ...actual,
+    disconnectGoogle: async () => {
+      await wipe.duringWipe?.();
+      return actual.disconnectGoogle();
+    },
+  };
+});
 const redirected = vi.hoisted(() => ({ to: "" }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -44,6 +56,7 @@ beforeEach(async () => {
   await testBlobStore.put("public/latest-resume.png", "PNG", { contentType: "image/png" });
   await testBlobStore.put("imports/0b6f1d2e.json", "{}", { contentType: "application/json" });
   redirected.to = "";
+  wipe.duringWipe = undefined;
   await resetDatabase(prisma());
   await seedBuiltIns(prisma());
   await seedDemo(prisma(), { now });
@@ -153,6 +166,26 @@ describe("deleteEverything (E10-8)", () => {
 
   it("finishes when no Blob store is connected, since there are no files to delete", async () => {
     testBlobStore.setConfigured(false);
+    await expect(deleteEverything({ confirm: "DELETE" })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirected.to).toBe("/");
+    expect(await prisma().application.count()).toBe(0);
+  });
+
+  it("deletes files that appear while the wipe runs", async () => {
+    // A render the wipe's own writes queued, and a backup a job was still writing.
+    wipe.duringWipe = async () => {
+      await testBlobStore.put("public/latest-resume.pdf", "%PDF", { contentType: "application/pdf" });
+      await testBlobStore.put(backupPath("dossier-backup-late.json"), "{}", { contentType: "application/json" });
+    };
+    await expect(deleteEverything({ confirm: "DELETE" })).rejects.toThrow("NEXT_REDIRECT");
+    expect(testBlobStore.pathnames()).toEqual([]);
+  });
+
+  it("still finishes when only the second pass over the files fails", async () => {
+    wipe.duringWipe = async () => {
+      await testBlobStore.put("downloads/late.zip", "zip", { contentType: "application/zip" });
+      testBlobStore.failDeletes(new Error("Blob store is down"));
+    };
     await expect(deleteEverything({ confirm: "DELETE" })).rejects.toThrow("NEXT_REDIRECT");
     expect(redirected.to).toBe("/");
     expect(await prisma().application.count()).toBe(0);

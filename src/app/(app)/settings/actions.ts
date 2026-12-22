@@ -548,17 +548,21 @@ export const restoreFromBackup = action(z.object({ name: z.string() }), async ({
  * backup and download files, then puts back what a new install has. The
  * session stays; the user lands on the empty dashboard.
  */
+/** Every file the app keeps in the Blob store for the Owner. A no-op without a store. */
+async function deleteStoredFiles(): Promise<void> {
+  if (!blobStoreConfigured()) return;
+  await Promise.all([deleteAllBackups(), deleteAllDownloads(), deleteAllStagedImports(), removeLatestResume()]);
+}
+
 export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }), async () => {
   const unfinished = await prisma.job.findMany({ where: { status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } }, select: { id: true } });
   for (const job of unfinished) await cancelJob(job.id);
   // The files go before Google and the database: if the Blob store fails, nothing else is lost and it can be tried again.
-  if (blobStoreConfigured()) {
-    try {
-      await Promise.all([deleteAllBackups(), deleteAllDownloads(), deleteAllStagedImports(), removeLatestResume()]);
-    } catch (error) {
-      logServerError("Deleting everything from the Blob store", error);
-      throw new ActionError("Couldn't delete your files from the Blob store, so your profile and applications were left as they were. Some files may be gone already. Try again.");
-    }
+  try {
+    await deleteStoredFiles();
+  } catch (error) {
+    logServerError("Deleting everything from the Blob store", error);
+    throw new ActionError("Couldn't delete your files from the Blob store, so your profile and applications were left as they were. Some files may be gone already. Try again.");
   }
   // Revokes Dossier's access at Google too (E15-1).
   await disconnectGoogle().catch(() => {});
@@ -616,6 +620,12 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
   await seedBuiltIns(prisma);
   await firstProfileId();
   await loadInstalledPortals();
+  // A second pass for files written during the wipe: the wipe's own writes queue a render of the Latest resume, and a backup or zip still running can finish now. Everything else is gone by now, so a failure here is logged, not returned.
+  try {
+    await deleteStoredFiles();
+  } catch (error) {
+    logServerError("Deleting files written during the wipe", error);
+  }
 
   revalidatePath("/", "layout");
   redirect("/");

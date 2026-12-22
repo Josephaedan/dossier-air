@@ -493,7 +493,7 @@ function DangerZone() {
         </h3>
         <p className="text-control text-muted">
           Removes your profile, all applications and documents, Leads, your settings and the backups from this server. This can&apos;t
-          be undone, so export first if you might want it back.
+          be undone, so export first if you might want it back. Exports don&apos;t include Leads.
         </p>
       </div>
       {confirming ? (
