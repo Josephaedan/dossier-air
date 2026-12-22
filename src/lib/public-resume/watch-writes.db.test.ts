@@ -2,6 +2,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
+import { withoutProposals } from "@/lib/content-source/suppress";
+
 import { watchProfileWrites } from "./watch-writes";
 
 // The one seam where every write to what a resume is made from is noticed (#15, #28).
@@ -25,10 +27,11 @@ vi.mock("./webhook-job", () => ({
     if (written.webhookFail) throw new Error("webhook queue is down");
   },
 }));
-const proposed = vi.hoisted(() => ({ calls: [] as { model: string; operation: string; profileId?: string }[], fail: false }));
+const proposed = vi.hoisted(() => ({ calls: [] as { model: string; operation: string; profileId?: string }[], batches: 0, fail: false }));
 vi.mock("@/lib/content-source/proposal-hook", () => ({
-  onProposalWrite: async (write: { model: string; operation: string; profileId?: string }) => {
-    proposed.calls.push({ model: write.model, operation: write.operation, profileId: write.profileId });
+  onProposalWrites: async (writes: { model: string; operation: string; profileId?: string }[]) => {
+    proposed.batches += 1;
+    for (const write of writes) proposed.calls.push({ model: write.model, operation: write.operation, profileId: write.profileId });
     if (proposed.fail) throw new Error("proposals are down");
   },
 }));
@@ -44,6 +47,7 @@ beforeEach(async () => {
   written.webhookProfileIds = [];
   written.webhookFail = false;
   proposed.calls = [];
+  proposed.batches = 0;
   proposed.fail = false;
   await resetDatabase(raw);
 });
@@ -102,6 +106,41 @@ describe("watchProfileWrites (#15)", () => {
     });
     expect(written.calls).toBe(1);
     expect(written.webhookCalls).toBe(1);
+  });
+
+  it("follows up a transaction's writes once, after it commits (#84)", async () => {
+    await prisma.$transaction(async (tx) => {
+      const skill = await tx.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } });
+      const role = await tx.experience.create({ data: { profileId: TEST_PROFILE_ID, role: "A", company: "B" } });
+      await tx.experience.update({ where: { id: role.id }, data: { skills: { create: { skillId: skill.id } } } });
+      expect([written.calls, written.webhookCalls, proposed.batches]).toEqual([0, 0, 0]);
+    });
+    expect([written.calls, written.webhookCalls, proposed.batches]).toEqual([1, 1, 1]);
+    expect(proposed.calls.map((call) => `${call.model}.${call.operation}`)).toEqual(["Skill.create", "Experience.create", "Experience.update"]);
+  });
+
+  it("does the same for a list of writes", async () => {
+    await prisma.$transaction([
+      prisma.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } }),
+      prisma.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Sketch" } }),
+    ]);
+    expect([written.calls, written.webhookCalls, proposed.batches]).toEqual([1, 1, 1]);
+  });
+
+  it("follows up nothing when the transaction is rolled back (#84)", async () => {
+    const failing = prisma.$transaction(async (tx) => {
+      await tx.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } });
+      throw new Error("no");
+    });
+    await expect(failing).rejects.toThrow("no");
+    expect([written.calls, written.webhookCalls, proposed.batches]).toEqual([0, 0, 0]);
+    expect(await raw.skill.count()).toBe(0);
+  });
+
+  it("leaves out writes that aren't the Owner's edits, wherever the transaction starts (#24)", async () => {
+    await prisma.$transaction((tx) => withoutProposals(async () => void (await tx.skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Figma" } }))));
+    expect(proposed.calls).toEqual([]);
+    expect(written.calls).toBe(1);
   });
 
   it("never fails the write when noticing it fails", async () => {
