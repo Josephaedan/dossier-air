@@ -4,6 +4,7 @@ import { createContext, useContext, useState } from "react";
 
 import { toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
+import type { ProposedChange } from "@/generated/prisma/enums";
 import type { ProposalView } from "@/lib/content-source/proposals";
 
 import { sendProposedChanges } from "../settings/content-source-actions";
@@ -13,12 +14,10 @@ import { sendProposedChanges } from "../settings/content-source-actions";
 // they've gone.
 
 /** How an entry differs from the content, by the entry's id; empty unless this is the Public profile in Git mode. */
-const MarksContext = createContext<Record<string, "ADDED" | "EDITED" | "DELETED">>({});
-
-export const ProposedChangesProvider = MarksContext;
+export const ProposedMarksContext = createContext<Record<string, ProposedChange>>({});
 
 /** How each entry differs from the Portfolio content, by id. */
-export const useProposedMarks = () => useContext(MarksContext);
+export const useProposedMarks = () => useContext(ProposedMarksContext);
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 

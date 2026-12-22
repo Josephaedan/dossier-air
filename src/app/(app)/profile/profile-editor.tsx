@@ -38,7 +38,7 @@ import { StrengthMeter } from "./strength-meter";
 import { SummarySection } from "./summary-section";
 import { SectionNav, type SectionStatus } from "./section-nav";
 import { AskedEntryProvider, ProfileIdProvider } from "./profile-id";
-import { ProposedChangesBanner, ProposedChangesProvider } from "./proposed-changes";
+import { ProposedChangesBanner, ProposedMarksContext } from "./proposed-changes";
 import { ProfileSwitcher, type ProfileChoice } from "./profile-switcher";
 import { LevelsField } from "./levels-field";
 import { WorkplaceField } from "./workplace-field";
@@ -174,7 +174,7 @@ export function ProfileEditor({
   return (
     <ProfileIdProvider value={profileId}>
       <AskedEntryProvider value={entry}>
-      <ProposedChangesProvider value={proposals?.marks ?? {}}>
+      <ProposedMarksContext value={proposals?.marks ?? {}}>
     <TrackSaveContext value={saves.track}>
       <PageHeader
         title="Your profile"
@@ -301,7 +301,7 @@ export function ProfileEditor({
         </div>
       </div>
     </TrackSaveContext>
-      </ProposedChangesProvider>
+      </ProposedMarksContext>
       </AskedEntryProvider>
     </ProfileIdProvider>
   );

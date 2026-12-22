@@ -73,9 +73,6 @@ enum PortfolioEntryKind {
   TECHNOLOGY
 }
 
-/// Maps each Portfolio content file imported into the Public profile back to
-/// its repository path and keeps round-trip metadata Dossier Air doesn't edit
-/// itself (original free-text dates, technology subtitle/link, extra keys; #22).
 /// How an entry differs from the Portfolio content while its pull request is open (#24).
 enum ProposedChange {
   ADDED
@@ -108,6 +105,9 @@ model ContentProposal {
   updatedAt   DateTime  @updatedAt
 }
 
+/// Maps each Portfolio content file imported into the Public profile back to
+/// its repository path and keeps round-trip metadata Dossier Air doesn't edit
+/// itself (original free-text dates, technology subtitle/link, extra keys; #22).
 model PortfolioEntry {
   id        String             @id @default(cuid())
   profileId String

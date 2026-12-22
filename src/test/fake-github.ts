@@ -89,6 +89,17 @@ export class FakeGitHub {
     this.branches.set(this.defaultBranch, this.addCommit(message, this.addTree(files), [head]));
   }
 
+  /** Someone commits to a branch other than the default, e.g. to fix a pull request by hand. `null` deletes a file. */
+  pushToBranch(branch: string, changes: Record<string, string | null>, message = "Edit on GitHub"): void {
+    const files = this.files(branch);
+    for (const [path, content] of Object.entries(changes)) {
+      if (content === null) files.delete(path);
+      else files.set(path, content);
+    }
+    const head = this.branches.get(branch)!;
+    this.branches.set(branch, this.addCommit(message, this.addTree(files), [head]));
+  }
+
   /** Merges a pull request: its branch's files become the default branch's, as after a fast-forward. */
   merge(number: number): void {
     const pull = this.pull(number);

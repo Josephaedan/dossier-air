@@ -4,6 +4,7 @@ import { useId, type ReactNode } from "react";
 
 import { DragHandle, MoveButton } from "@/components/reorder-controls";
 import { Button } from "@/components/ui/button";
+import type { ProposedChange } from "@/generated/prisma/enums";
 import { cn } from "@/lib/cn";
 
 export { DragHandle };
@@ -51,7 +52,7 @@ export function EntryCard({
   /** Something to fix (E33-2): a warning border and this line on the closed card, in place of the note. */
   warning?: string;
   /** A Proposed change (#24): the entry differs from the Portfolio content, and is marked as such. */
-  proposed?: "ADDED" | "EDITED" | "DELETED";
+  proposed?: ProposedChange;
   open: boolean;
   onToggle: () => void;
   onRemove: () => void;

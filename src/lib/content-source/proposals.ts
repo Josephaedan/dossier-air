@@ -3,15 +3,15 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
-import type { PortfolioEntryKind } from "@/generated/prisma/enums";
+import type { PortfolioEntryKind, ProposedChange } from "@/generated/prisma/enums";
 import { lockForTransaction } from "@/lib/db-lock";
 import { logServerError } from "@/lib/log";
 import { prisma as defaultPrisma } from "@/lib/prisma";
 import { publicProfileId } from "@/lib/public-resume/profile";
 import { settingsFromRows } from "@/lib/settings";
 
-import { ContentSourceError, type GitContentAdapter } from "./adapter";
-import { asObject, KIND_FOLDER, serializeTrackedEntries, type SerializedEntry } from "./export";
+import { ContentSourceError, type ContentFile, type GitContentAdapter } from "./adapter";
+import { asObject, deriveLegacyBaselines, KIND_FOLDER, serializeTrackedEntries, type SerializedEntry } from "./export";
 import { normalizeContentPath } from "./github";
 
 // Proposed changes (#24, ADR-0002). In Git mode an edit to the Public profile counts at
@@ -27,7 +27,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /** The one branch, and so the one pull request, that Proposed changes go back on. */
 export const ROLLING_BRANCH = "dossier-air/proposed-changes";
 /** Makes the transactions that mark entries and take the push lease wait for each other. */
-export const PROPOSAL_LOCK = 621746014;
+export const PROPOSAL_LOCK = 621746501;
 /** How long a push may hold the lease before another may take it: a push whose function was killed never lets go. */
 const LEASE_MS = 5 * 60 * 1000;
 
@@ -99,9 +99,12 @@ export async function reconcileInTransaction(tx: Prisma.TransactionClient, conte
       if (entry.path.startsWith(PENDING) && !item.blank) path = newPath(context, item, taken);
     } else if (entry.baseline !== null) {
       proposal = item.normalized !== entry.baseline ? "EDITED" : null;
-    } else {
+    } else if (!entry.sha) {
+      // Never read from a file: it starts out as it is.
       baseline = item.normalized;
     }
+    // An entry a sync made before Proposed changes existed has a file but no baseline: adopting what it reads as now
+    // would take an edit for the content. Its baseline is worked out from its file (adoptLegacyBaselines) instead.
     if (!gone) items.push(item);
     if (!gone && proposal === entry.proposal && baseline === entry.baseline && path === entry.path) continue;
     taken.add(path);
@@ -115,6 +118,34 @@ export async function reconcileInTransaction(tx: Prisma.TransactionClient, conte
     }
   }
   return items;
+}
+
+/** Entries synced before Proposed changes existed, or since forgotten: a file's sha, and no record of what it read as. */
+const legacyWhere = (profileId: string) => ({ profileId, baseline: null, proposal: null, sha: { not: "" } });
+
+/**
+ * Gives entries a sync stored before Proposed changes existed the baseline their file implies, from the files as
+ * they are now (an entry whose file has changed since is left; the sync that reads it takes it as the content).
+ * Call it before reconciling, in a transaction that holds the lock or is the only writer.
+ */
+export async function adoptLegacyBaselines(tx: Prisma.TransactionClient, context: GitContext, files: readonly ContentFile[]): Promise<void> {
+  for (const { id, baseline, original } of await deriveLegacyBaselines(context.profileId, context.contentPath, files, tx)) {
+    await tx.portfolioEntry.updateMany({ where: { id, baseline: null }, data: { baseline, original } });
+  }
+}
+
+/**
+ * Ends the Proposed change of an entry whose file in the content already reads as it would be written: its
+ * pull request was merged in the middle of a push (the commit went in with it), or someone made the same change
+ * on GitHub. There's nothing to send, and the next round shouldn't open a pull request for it.
+ */
+export async function clearProposalsAlreadyInContent(tx: Prisma.TransactionClient, context: GitContext, files: readonly ContentFile[]): Promise<void> {
+  const byPath = new Map(files.map((file) => [file.path, file.content]));
+  for (const { entry, content, normalized } of await serializeTrackedEntries(context.profileId, tx)) {
+    if ((entry.proposal !== "EDITED" && entry.proposal !== "ADDED") || content === null || normalized === null) continue;
+    if (byPath.get(entry.path) !== content) continue;
+    await tx.portfolioEntry.update({ where: { id: entry.id }, data: { proposal: null, pushedHash: null, baseline: normalized, original: content } });
+  }
 }
 
 /**
@@ -140,12 +171,22 @@ export async function reconcileProposals(db: PrismaClient = defaultPrisma): Prom
 
 export type ProposalView = {
   /** Entry id (of the Experience, Project, Education, CustomItem or Skill) to how it differs from the content. */
-  marks: Record<string, "ADDED" | "EDITED" | "DELETED">;
+  marks: Record<string, ProposedChange>;
   counts: { added: number; edited: number; deleted: number };
   pullRequest: { number: number; url: string } | null;
   /** Why the last attempt to reach GitHub failed. */
   error: string | null;
 };
+
+/**
+ * What an entry is as a Proposed change right now, from its rows: what the background job will record, worked out
+ * here too so a page loaded straight after an edit shows it.
+ */
+function proposalOf({ entry, normalized }: SerializedEntry): ProposedChange | null {
+  if (normalized === null) return entry.proposal === "ADDED" ? null : "DELETED";
+  if (entry.proposal === "ADDED") return "ADDED";
+  return entry.baseline !== null && normalized !== entry.baseline ? "EDITED" : null;
+}
 
 /** What the profile editor shows: null unless this is the Public profile in Git mode. */
 export async function loadProposalView(profileId: string, db: Db = defaultPrisma): Promise<ProposalView | null> {
@@ -159,12 +200,12 @@ export async function loadProposalView(profileId: string, db: Db = defaultPrisma
     error: round?.error ?? null,
   };
   for (const item of items) {
-    const { entry } = item;
-    if (!entry.proposal || item.blank) continue;
-    if (entry.proposal === "EDITED") view.counts.edited += 1;
-    else if (entry.proposal === "ADDED") view.counts.added += 1;
+    const proposal = proposalOf(item);
+    if (!proposal || item.blank) continue;
+    if (proposal === "EDITED") view.counts.edited += 1;
+    else if (proposal === "ADDED") view.counts.added += 1;
     else view.counts.deleted += 1;
-    view.marks[entry.entryId] = entry.proposal;
+    view.marks[item.entry.entryId] = proposal;
   }
   return view;
 }
@@ -245,7 +286,9 @@ async function takeLease(db: PrismaClient, context: GitContext): Promise<"none" 
     await reconcileInTransaction(tx, context);
     let round = await tx.contentProposal.findUnique({ where: { profileId: context.profileId } });
     if (!round) {
-      const outstanding = await tx.portfolioEntry.count({ where: { profileId: context.profileId, OR: [{ proposal: { not: null } }, { pushedHash: { not: null } }] } });
+      const outstanding = await tx.portfolioEntry.count({
+        where: { profileId: context.profileId, OR: [{ proposal: { not: null } }, { pushedHash: { not: null } }, legacyWhere(context.profileId)] },
+      });
       if (outstanding === 0) return "none";
       round = await tx.contentProposal.create({ data: { profileId: context.profileId, branch: ROLLING_BRANCH } });
     }
@@ -319,8 +362,12 @@ async function pushRound(adapter: GitContentAdapter, db: PrismaClient, context: 
       return "settled";
     }
   }
+  // Entries from before Proposed changes existed learn what they read as from their files, so an edit of one isn't taken for the content.
+  const legacy = await db.portfolioEntry.count({ where: legacyWhere(context.profileId) });
+  const files = legacy > 0 ? await adapter.readContent() : null;
   const planned = await db.$transaction(async (tx) => {
     await lockForTransaction(tx, PROPOSAL_LOCK);
+    if (files) await adoptLegacyBaselines(tx, context, files);
     const items = await reconcileInTransaction(tx, context);
     const round = await tx.contentProposal.findUniqueOrThrow({ where: { id } });
     return { items, round };
@@ -361,6 +408,14 @@ async function pushRound(adapter: GitContentAdapter, db: PrismaClient, context: 
     title: pullRequestTitle,
     body: describe(items),
   });
+  if (pull.state !== "open") {
+    // Merged or closed while this was being sent, after the check at the start: what was committed may or may not have
+    // gone in with it, so none of it counts as sent. The sync settles the pull request and compares the content with the
+    // edits; what the content doesn't have yet goes in a new pull request.
+    const { syncFromPortfolio } = await import("./sync");
+    await syncFromPortfolio(adapter, { db, profileId: context.profileId });
+    return "settled";
+  }
 
   await db.$transaction(async (tx) => {
     await lockForTransaction(tx, PROPOSAL_LOCK);

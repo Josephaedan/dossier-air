@@ -156,3 +156,40 @@ test("merging the pull request clears the marks at the next sync and keeps the e
   await expect(page.getByRole("region", { name: "Proposed changes" })).toHaveCount(0);
   await expect(page.getByText("Proposed change", { exact: true })).toHaveCount(0);
 });
+
+test("shows what GitHub refused, keeps the edit, and sends it when Try again is pressed", async ({ page }) => {
+  await connectAndSync(page);
+  await expect(async () => {
+    await page.goto("/profile?section=experience");
+    await expect(page.getByRole("button", { name: /^Senior Engineer/ })).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  // A token without the Pull requests permission: GitHub says no.
+  await inFakeGitHub("fail", { status: 403 });
+
+  await editRole(page, "Senior Engineer", "Staff Engineer");
+
+  const banner = page.getByRole("region", { name: "Proposed changes" });
+  await expect(async () => {
+    await page.reload();
+    await expect(banner.getByRole("alert")).toContainText("Contents and Pull requests permission", { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /^Staff Engineer/ })).toContainText("Proposed change");
+  expect(await page.content()).not.toContain("github_pat_e2e_secret");
+  await page.screenshot({ path: "test-results/proposed-change-error.png" });
+
+  // The same note, with its button, under Settings.
+  await page.goto("/settings?section=public");
+  const settingsBanner = page.getByRole("region", { name: "Proposed changes" });
+  await expect(settingsBanner.getByRole("alert")).toContainText("Pull requests permission");
+  await settingsBanner.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/proposed-change-settings.png" });
+
+  await inFakeGitHub("fail", { status: null });
+  await settingsBanner.getByRole("button", { name: "Try again" }).click();
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Proposed changes" }).getByRole("link", { name: /Pull request #1/ })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(page.getByRole("region", { name: "Proposed changes" }).getByRole("alert")).toHaveCount(0);
+  expect((await fakeGitHub()).files["dossier-air/proposed-changes"]["content/experience/acme.md"]).toContain("role: Staff Engineer");
+});

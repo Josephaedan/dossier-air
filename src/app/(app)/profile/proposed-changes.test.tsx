@@ -8,7 +8,7 @@ import type { ProposalView } from "@/lib/content-source/proposals";
 import { sendProposedChanges } from "../settings/content-source-actions";
 
 import { EntryCard } from "./entry-card";
-import { ProposedChangesBanner, ProposedChangesProvider } from "./proposed-changes";
+import { ProposedChangesBanner, ProposedMarksContext } from "./proposed-changes";
 
 vi.mock("../settings/content-source-actions", () => ({ sendProposedChanges: vi.fn(async () => ({ ok: true, data: { status: "pushed", pullRequest: null } })) }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: <T,>(result: T) => result }));
@@ -55,14 +55,14 @@ describe("ProposedChangesBanner (#24)", () => {
 describe("marks on entries (#24)", () => {
   it("marks an entry that is a Proposed change", () => {
     render(
-      <ProposedChangesProvider value={{ e1: "EDITED", e2: "ADDED" }}>
+      <ProposedMarksContext value={{ e1: "EDITED", e2: "ADDED" }}>
         <EntryCard title="Senior Engineer" subtitle="Acme" proposed="EDITED" open={false} onToggle={() => {}} onRemove={() => {}}>
           form
         </EntryCard>
         <EntryCard title="Fresh" subtitle="Newco" open={false} onToggle={() => {}} onRemove={() => {}}>
           form
         </EntryCard>
-      </ProposedChangesProvider>,
+      </ProposedMarksContext>,
     );
     expect(screen.getAllByText("Proposed change")).toHaveLength(1);
   });

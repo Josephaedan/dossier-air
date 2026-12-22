@@ -12,7 +12,7 @@ import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { ContentSourceError, type GitContentAdapter } from "./adapter";
 import { asObject, serializeTrackedEntries } from "./export";
 import { parsePortfolioFiles, type EntryMeta, type SkippedFile, type TechMeta } from "./format";
-import { loadGitContext, reconcileInTransaction, settleInTransaction } from "./proposals";
+import { adoptLegacyBaselines, clearProposalsAlreadyInContent, loadGitContext, reconcileInTransaction, settleInTransaction } from "./proposals";
 import { withoutProposals } from "./suppress";
 
 export { exportPortfolioFiles } from "./export";
@@ -160,9 +160,13 @@ async function runSync(
     activeProjIds.clear();
 
     if (proposing) {
+      // Entries from before Proposed changes existed learn what their files said, so an edit of one isn't overwritten as content.
+      await adoptLegacyBaselines(tx, proposing, files);
       // Edits not yet marked are marked now, so they count as Proposed changes and aren't overwritten.
       await reconcileInTransaction(tx, proposing);
       if (ended && round) await settleInTransaction(tx, proposing, round.id, ended);
+      // An edit the content already has (merged in the middle of a push, or made on GitHub too) is content, not a change.
+      await clearProposalsAlreadyInContent(tx, proposing, files);
     }
     const existingEntries = await tx.portfolioEntry.findMany({ where: { profileId } });
     proposed = new Set(existingEntries.filter((entry) => entry.proposal).map((entry) => entry.path));
@@ -189,8 +193,11 @@ async function runSync(
       const existing = byPath.get(tech.path);
       if (existing && proposed.has(tech.path)) {
         seenPaths.add(tech.path);
-        claimedSkillIds.add(existing.entryId);
-        skillLookup.set(normalizeKey(tech.slug), existing.entryId);
+        // A technology deleted as a Proposed change has no row to link files to.
+        if (existing.proposal !== "DELETED") {
+          claimedSkillIds.add(existing.entryId);
+          skillLookup.set(normalizeKey(tech.slug), existing.entryId);
+        }
         continue;
       }
       const sort = tech.sort ?? index;
@@ -319,7 +326,7 @@ async function runSync(
       seenPaths.add(exp.path);
       const existing = byPath.get(exp.path);
       if (existing && proposed.has(exp.path)) {
-        activeExpIds.add(existing.entryId);
+        if (existing.proposal !== "DELETED") activeExpIds.add(existing.entryId);
         continue;
       }
       const sort = exp.sort ?? index;
@@ -411,7 +418,7 @@ async function runSync(
       seenPaths.add(proj.path);
       const existing = byPath.get(proj.path);
       if (existing && proposed.has(proj.path)) {
-        activeProjIds.add(existing.entryId);
+        if (existing.proposal !== "DELETED") activeProjIds.add(existing.entryId);
         continue;
       }
       const sort = proj.sort ?? index;

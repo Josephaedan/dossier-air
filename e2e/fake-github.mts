@@ -4,6 +4,7 @@
 // FakeGitHub does (src/test/fake-github.ts). A spec drives the repository from outside:
 //   POST /_test/reset {files}   a fresh repository with these files (path -> content)
 //   POST /_test/merge/<n>       merge pull request n          POST /_test/close/<n>   close it unmerged
+//   POST /_test/fail {status}   answer every request with this status (null: answer normally again)
 //   POST /_test/push {changes}  someone pushes to the default branch (null deletes a file)
 //   GET  /_test/state           { pulls, files: { <branch>: { path: content } }, requests }
 
@@ -37,7 +38,10 @@ createServer(async (request, response) => {
       const path = url.slice("/_test/".length);
       let match: RegExpExecArray | null;
       if (method === "POST" && path === "reset") github = new FakeGitHub((body?.files ?? {}) as Record<string, string>);
-      else if (method === "POST" && path === "push") github.pushToDefault((body?.changes ?? {}) as Record<string, string | null>);
+      else if (method === "POST" && path === "fail") {
+        const status = body?.status;
+        github.fail = typeof status === "number" ? () => ({ status, body: { message: "Resource not accessible by personal access token" } }) : null;
+      } else if (method === "POST" && path === "push") github.pushToDefault((body?.changes ?? {}) as Record<string, string | null>);
       else if (method === "POST" && (match = /^merge\/(\d+)$/.exec(path))) github.merge(Number(match[1]));
       else if (method === "POST" && (match = /^close\/(\d+)$/.exec(path))) github.close(Number(match[1]));
       else if (method === "GET" && path === "state") {

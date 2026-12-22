@@ -303,8 +303,8 @@ export async function putBlob(pathname: string, body: string, uploadedAt = new D
   if (!response.ok) throw new Error(`The fake Blob store refused ${pathname}: ${response.status}`);
 }
 
-/** Controls the fake GitHub (e2e/fake-github.mts): a fresh repository with these files, a merge, a close, a push to main. */
-export async function inFakeGitHub(action: "reset" | "push" | `merge/${number}` | `close/${number}`, body?: object): Promise<void> {
+/** Controls the fake GitHub (e2e/fake-github.mts): a fresh repository with these files, a merge, a close, a push to main, or every request failing with a status. */
+export async function inFakeGitHub(action: "reset" | "push" | "fail" | `merge/${number}` | `close/${number}`, body?: object): Promise<void> {
   const response = await fetch(`${FAKE_GITHUB_URL}/_test/${action}`, { method: "POST", body: body && JSON.stringify(body) });
   if (!response.ok) throw new Error(`Fake GitHub ${action}: ${response.status}`);
 }

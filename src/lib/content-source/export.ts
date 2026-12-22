@@ -7,6 +7,7 @@ import { prisma as defaultPrisma } from "@/lib/prisma";
 import type { ContentFile } from "./adapter";
 import {
   keepOriginalBody,
+  parsePortfolioFiles,
   serializeAchievement,
   serializeEducation,
   serializeExperience,
@@ -47,6 +48,16 @@ export type SerializedEntry = {
   fileName: string;
 };
 
+/** The technologies a file lists, in the order it lists them. */
+const orderTechRefs = (refs: string[], order?: string[]) => {
+  const rank = new Map((order ?? []).map((value, index) => [normalizeKey(value), index]));
+  return refs.toSorted((a, b) => {
+    const ra = rank.get(normalizeKey(a)) ?? Number.MAX_SAFE_INTEGER;
+    const rb = rank.get(normalizeKey(b)) ?? Number.MAX_SAFE_INTEGER;
+    return ra - rb || a.localeCompare(b);
+  });
+};
+
 const joinLabel = (...parts: string[]) => parts.map((part) => part.trim()).filter(Boolean).join(" at ");
 
 /**
@@ -80,14 +91,6 @@ export async function serializeTrackedEntries(profileId: string, db: Db = defaul
   }
 
   const techRef = (skill: { id: string; name: string }) => slugBySkillId.get(skill.id) ?? skill.name.toLowerCase();
-  const orderTechRefs = (refs: string[], order?: string[]) => {
-    const rank = new Map((order ?? []).map((value, index) => [normalizeKey(value), index]));
-    return refs.toSorted((a, b) => {
-      const ra = rank.get(normalizeKey(a)) ?? Number.MAX_SAFE_INTEGER;
-      const rb = rank.get(normalizeKey(b)) ?? Number.MAX_SAFE_INTEGER;
-      return ra - rb || a.localeCompare(b);
-    });
-  };
 
   const gone = (entry: PortfolioEntry): SerializedEntry => ({ entry, content: null, normalized: null, blank: false, label: "", fileName: "" });
   const done = (entry: PortfolioEntry, normalized: string, blank: boolean, label: string, fileName = label): SerializedEntry => ({
@@ -150,4 +153,62 @@ export async function exportPortfolioFiles(profileId: string, db: Db = defaultPr
   return (await serializeTrackedEntries(profileId, db))
     .filter((item): item is SerializedEntry & { content: string } => item.content !== null)
     .map(({ entry, content }) => ({ path: entry.path, sha: entry.sha || undefined, content }));
+}
+
+/**
+ * For entries a sync stored before Proposed changes existed (they have the file's sha but not what it read as):
+ * what each file's entry serializes to, worked out from the file the way the sync stores it. Only entries whose
+ * file is unchanged since (same sha) are worked out, since only then are the rows it made still what it said,
+ * plus whatever the Owner has edited since.
+ */
+export async function deriveLegacyBaselines(
+  profileId: string,
+  contentPath: string,
+  files: readonly ContentFile[],
+  db: Db = defaultPrisma,
+): Promise<{ id: string; baseline: string; original: string }[]> {
+  const legacy = await db.portfolioEntry.findMany({ where: { profileId, baseline: null, proposal: null, sha: { not: "" } } });
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const unchanged = legacy.filter((entry) => byPath.get(entry.path)?.sha === entry.sha);
+  if (unchanged.length === 0) return [];
+  const parsed = parsePortfolioFiles(
+    unchanged.map((entry) => byPath.get(entry.path)!),
+    { contentPath },
+  );
+
+  const [skills, entries] = await Promise.all([db.skill.findMany({ where: { profileId } }), db.portfolioEntry.findMany({ where: { profileId, kind: PortfolioEntryKind.TECHNOLOGY } })]);
+  const slugOfEntry = (entry: PortfolioEntry) => (asObject(entry.meta) as TechMeta).slug;
+  const slugBySkillId = new Map(entries.flatMap((entry) => (slugOfEntry(entry) ? [[entry.entryId, slugOfEntry(entry)!] as const] : [])));
+  const refOf = (skill: { id: string; name: string }) => slugBySkillId.get(skill.id) ?? skill.name.toLowerCase();
+  // As the sync links them: by name or by slug.
+  const skillByRef = new Map<string, { id: string; name: string }>();
+  for (const skill of skills) skillByRef.set(normalizeKey(skill.name), skill);
+  for (const skill of skills) if (slugBySkillId.has(skill.id)) skillByRef.set(normalizeKey(slugBySkillId.get(skill.id)!), skill);
+  const refsOf = (listed: string[]) => {
+    const found = new Map<string, string>();
+    for (const listedRef of listed) {
+      const skill = skillByRef.get(normalizeKey(listedRef));
+      if (skill) found.set(skill.id, refOf(skill));
+    }
+    return orderTechRefs([...found.values()], listed);
+  };
+
+  const normalizedByPath = new Map<string, string>();
+  for (const tech of parsed.technologies) {
+    const adopted = asObject(unchanged.find((entry) => entry.path === tech.path)?.meta).adopted === true;
+    normalizedByPath.set(tech.path, serializeTechnology({ name: tech.name, group: tech.group }, { ...tech.meta, ...(adopted ? { adopted: true } : {}) }));
+  }
+  for (const exp of parsed.experience) {
+    normalizedByPath.set(exp.path, serializeExperience(exp, refsOf(exp.technologies), { ...exp.meta, ...(exp.technologies.length > 0 ? { techOrder: exp.technologies } : {}) }));
+  }
+  for (const proj of parsed.projects) {
+    normalizedByPath.set(proj.path, serializeProject(proj, refsOf(proj.technologies), { ...proj.meta, ...(proj.technologies.length > 0 ? { techOrder: proj.technologies } : {}) }));
+  }
+  for (const edu of parsed.education) normalizedByPath.set(edu.path, serializeEducation(edu, edu.meta));
+  for (const ach of parsed.achievements) normalizedByPath.set(ach.path, serializeAchievement(ach, ach.meta));
+
+  return unchanged.flatMap((entry) => {
+    const baseline = normalizedByPath.get(entry.path);
+    return baseline === undefined ? [] : [{ id: entry.id, baseline, original: byPath.get(entry.path)!.content }];
+  });
 }
