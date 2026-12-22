@@ -1,18 +1,26 @@
 # Developing Dossier Air
 
-Next.js 16 (App Router) + Prisma 7 + PostgreSQL 18, run with Docker Compose and Yarn 4. Nothing runs on the host: every command goes through the containers. For installing and running Dossier Air, see the [README](README.md); for how it's secured, [SECURITY.md](SECURITY.md).
+Next.js 16 (App Router) + Prisma 7 + PostgreSQL, with Yarn 4. You run it on your own machine with Node 24 (CI uses Node 24) and a Postgres database you can reach (CI uses Postgres 18). For installing and running Dossier Air on Vercel, see the [README](README.md) and the [deployment guide](docs/deploying-to-vercel.md); for how it's secured, [SECURITY.md](SECURITY.md).
 
 ## Getting started
 
+You need Node 24 and an empty Postgres database (any local or hosted Postgres works), and a Blob store token for the features listed below.
+
 ```bash
+createdb dossier                # an empty database; or: psql -U postgres -c 'CREATE DATABASE dossier'
 cp .env.example .env
-docker compose build
-docker/bin/yarn hash-password   # set DOSSIER_PASSWORD in .env to what it prints
+corepack enable                 # makes the Yarn version in package.json available
+yarn install
+yarn hash-password              # set DOSSIER_PASSWORD in .env to what it prints
 # set DOSSIER_SECRET (openssl rand -base64 32) in .env
-docker compose up
+# set DATABASE_URL in .env to that database's address
+yarn generate                   # the Prisma Client
+yarn prisma migrate deploy
+yarn prisma db seed             # the built-in themes, an empty profile and default settings
+yarn dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Source is bind-mounted, so edits hot-reload.
+Open [http://localhost:3000](http://localhost:3000). Edits hot-reload. If port 3000 is taken, set `PORT` and open that one.
 
 `.env.example` documents every variable. The server refuses to start while `DOSSIER_PASSWORD` or `DOSSIER_SECRET` is missing, `DOSSIER_PASSWORD` isn't a password hash, or the secret is shorter than 32 characters, and logs which variable to fix.
 Server code reads configuration from the validated `env` object instead of `process.env`:
@@ -21,18 +29,18 @@ Server code reads configuration from the validated `env` object instead of `proc
 import { env } from "@/lib/env";
 ```
 
-On every start the `app` container runs `prisma generate`, `prisma migrate deploy`, then `next dev`.
-Postgres is also exposed on `localhost:5432` for host tools, using `DATABASE_URL` from `.env`.
+Starting the app only validates the environment. It doesn't migrate or seed the database, so run `yarn prisma migrate deploy` after pulling changes that add a migration, and `yarn generate` after any change to `prisma/schema.prisma`.
+
+Files that outlive a request are kept in a private Vercel Blob store, and there is no local-folder fallback (see [Your data](#your-data)). These need `BLOB_READ_WRITE_TOKEN`: PDF downloads and Download all PDFs, backups (nightly, manual, and the one an import or a restore writes first), restoring a backup, large imports, the Latest resume, and a Visitor's tailored PDF. Delete everything works without a store, and with one it deletes the files before the database. Settings → Data and backups also lists the backups from Blob. Export and the pages that don't touch those files don't use it. Printing a PDF locally uses the Chromium Playwright installs: run `yarn playwright install chromium` once.
 
 ## Yarn
 
-Dependencies live in the container (a named `node_modules` volume), not on the host.
-Run yarn through `docker/bin/yarn`, which uses the running `app` container or, if it's stopped, a one-off one:
+Yarn 4 is pinned in `package.json` (`packageManager`) and comes through corepack (`corepack enable`). Dependencies are installed on the host, in `node_modules`:
 
 ```bash
-docker/bin/yarn add <package>
-docker/bin/yarn install   # after pulling changes to yarn.lock
-docker/bin/yarn lint
+yarn add <package>
+yarn install   # after pulling changes to yarn.lock
+yarn lint
 ```
 
 ## Database
@@ -40,11 +48,11 @@ docker/bin/yarn lint
 Define models in `prisma/schema.prisma`, then create and apply a migration:
 
 ```bash
-docker/bin/yarn prisma migrate dev --name <migration-name>
-docker compose restart app
+yarn prisma migrate dev --name <migration-name>
+yarn generate
 ```
 
-The restart regenerates the Prisma Client and picks it up; since Prisma 7, `migrate dev` no longer runs `prisma generate` on its own.
+Since Prisma 7, `migrate dev` no longer runs `prisma generate` on its own, so regenerate the Prisma Client yourself. A running `yarn dev` picks it up.
 
 ### Profiles
 
@@ -78,11 +86,10 @@ The Base resume is the profile as a resume, so nothing is edited on it (E36-11):
 
 The AI and the connector work on a resume's own parts as on any other (E36-12). Regenerate, Ask AI and the chat read the application's copy of the profile (`profileOfApplication()`), which has the parts added by hand, and the fact guard also counts what the application's documents already say (`ownText()`): the text of every part that isn't marked "check this", so what the user wrote by hand backs a later rewrite of it, and a marked detail doesn't vouch for itself. The chat only changes parts that exist; it never adds one or empties one. The connector's `get_application` gives the resume as edited, each part with its id and its title line as this resume has it, and says which parts the profile doesn't have; `update_application` writes from the copy and leaves every part it doesn't name as it is, in its place.
 
-To browse and edit rows in Prisma Studio, start it on demand (plain `docker compose up` leaves it off) and open [http://localhost:5555](http://localhost:5555):
+To browse and edit rows in Prisma Studio, start it on demand and open [http://localhost:5555](http://localhost:5555):
 
 ```bash
-docker compose up -d studio
-docker compose stop studio   # when you're done
+yarn prisma studio   # Ctrl+C when you're done
 ```
 
 Query the database from server code with the shared client:
@@ -96,12 +103,23 @@ Change an application's status only through `setStatus` in `src/lib/status-actio
 
 ### Seed data
 
-Each start runs `prisma db seed`, which creates the built-in themes, an empty profile and default settings. It never overwrites your profile or settings. To load the prototype's sample data (Jane Doe and nine applications):
+`yarn prisma db seed` creates the built-in themes, an empty profile and default settings. It doesn't overwrite your profile or settings. To load the prototype's sample data (Jane Doe and nine applications):
 
 ```bash
-docker/bin/yarn prisma db seed -- --demo           # refuses if you already have a profile or applications
-docker/bin/yarn prisma db seed -- --demo --reset   # deletes your profile and applications first
+yarn prisma db seed -- --demo           # refuses if you already have a profile or applications
+yarn prisma db seed -- --demo --reset   # deletes your profile and applications first
 ```
+
+### Reset
+
+To start over with an empty database, drop and recreate it, apply the migrations and seed it (this deletes everything in the database `DATABASE_URL` points to):
+
+```bash
+yarn prisma migrate reset --force
+yarn prisma db seed
+```
+
+The files in your Blob store are not touched; Delete everything in Settings clears those too.
 
 ## Resume themes
 
@@ -174,7 +192,7 @@ Both get the session from `getSession()` in `src/lib/auth/session.ts` (see [Sign
 
 ### PDFs
 
-`renderPdf(path)` (`src/lib/pdf/render.ts`) prints one of the app's own print pages with Chromium, using a print token (`print-token.ts`). Locally and in Docker it launches the browser Playwright installed. On Vercel it launches `@sparticuz/chromium` instead (`browser-launch.ts`, where `onVercel()` is the one check), and prints from `DOSSIER_PUBLIC_URL`, or else `VERCEL_URL`, which Deployment Protection blocks, so set `DOSSIER_PUBLIC_URL` there. With neither set, rendering fails with a message saying so.
+`renderPdf(path)` (`src/lib/pdf/render.ts`) prints one of the app's own print pages with Chromium, using a print token (`print-token.ts`). Locally it launches the browser Playwright installed (`yarn playwright install chromium`). On Vercel it launches `@sparticuz/chromium` instead (`browser-launch.ts`, where `onVercel()` is the one check), and prints from `DOSSIER_PUBLIC_URL`, or else `VERCEL_URL`, which Deployment Protection blocks, so set `DOSSIER_PUBLIC_URL` there. With neither set, rendering fails with a message saying so.
 
 Chromium's binaries reach a function only through `outputFileTracingIncludes` in `next.config.ts`, and only the functions that print: `/api/pdf`, `/api/public/tailor`, `/api/internal/render-latest-resume` (where every background render of the Latest resume runs, see [Public resume](#public-resume)), `/api/content-source/sync`, the application page (which e-mails PDFs) and Settings (Download all PDFs). `/api/pdf/[id]` is excluded, and so is `/api/public/resume`, whose Visitor-queued render is handed to the render route. Next matches these keys as substrings, so `next-config.test.ts` pins both the list and what it reaches; add a route to the keys when it starts rendering in its own function, and never queue a render from a function that isn't there (use `queueLatestResume()`, which hands it on).
 
@@ -186,13 +204,13 @@ Chromium's binaries reach a function only through `outputFileTracingIncludes` in
 
 Dossier Air has one user and no accounts: you sign in with the password that `DOSSIER_PASSWORD` is a hash of. The session is an encrypted token (JWE, keyed from `DOSSIER_SECRET`) in an HttpOnly, SameSite=Lax cookie, so nothing is stored on the server. It lasts until the browser closes, but at most 24 hours; with "Keep me signed in", 30 days.
 
-The hash is argon2id with OWASP's settings (19 MiB, 2 passes, 1 lane) from Node's own `crypto.argon2`, made by `docker/bin/yarn hash-password` (`scripts/hash-password.ts`, which the image bundles as the `hash-password` command). Checking a password against it is in `src/lib/auth/password-hash.ts`, and `src/lib/env.ts` refuses anything that isn't a hash. It's written as `argon2id:m=19456,t=2,p=1:<salt>:<hash>` rather than the usual `$argon2id$v=19$…`, because Next.js and Docker Compose expand `$` in `.env` files, even inside quotes. The settings are part of each hash, so stronger ones can come later without breaking existing hashes.
+The hash is argon2id with OWASP's settings (19 MiB, 2 passes, 1 lane) from Node's own `crypto.argon2`, made by `yarn hash-password` (`scripts/hash-password.ts`). Checking a password against it is in `src/lib/auth/password-hash.ts`, and `src/lib/env.ts` refuses anything that isn't a hash. It's written as `argon2id:m=19456,t=2,p=1:<salt>:<hash>` rather than the usual `$argon2id$v=19$…`, because Next.js expands `$` in `.env` files, even inside quotes. The settings are part of each hash, so stronger ones can come later without breaking existing hashes.
 
 Sign out from the sidebar ends the session in that browser. To sign out everywhere, set `DOSSIER_PASSWORD` to a new hash (even of the same password, since each has its own salt) or rotate `DOSSIER_SECRET` and restart: every session carries a fingerprint of the password and is encrypted with a key from the secret, so all existing sessions stop working. Rotating the secret also means API keys saved in Settings have to be entered again, since they're encrypted with it too.
 
 In server code, `getSession()` returns the session or null, and `verifySession()` (for pages and layouts) sends the visitor to `/login` when there is none. `action()` and `route()` already check it.
 
-Failed sign-ins are rate-limited in Postgres: after 5 failures within a minute from one IP, attempts are refused for 30 seconds, then 60, 120 and so on up to an hour. A block lifts by itself, an hour at most after it started, so nothing waits for a restart (serverless hosts restart unpredictably). The IP is the last `X-Forwarded-For` entry, which is the real client behind a reverse proxy but can be faked when the app is exposed directly, so 30 failures within 10 minutes from all IPs together also trigger the backoff. If you lock yourself out while developing, clear the counters with `docker compose exec db psql -U postgres -d dossier -c 'DELETE FROM "LoginThrottle"'`.
+Failed sign-ins are rate-limited in Postgres: after 5 failures within a minute from one IP, attempts are refused for 30 seconds, then 60, 120 and so on up to an hour. A block lifts by itself, an hour at most after it started, so nothing waits for a restart (serverless hosts restart unpredictably). The IP is the last `X-Forwarded-For` entry, which is the real client behind a reverse proxy but can be faked when the app is exposed directly, so 30 failures within 10 minutes from all IPs together also trigger the backoff. If you lock yourself out while developing, clear the counters with `psql "$DATABASE_URL" -c 'DELETE FROM "LoginThrottle"'`.
 
 ## Google
 
@@ -202,11 +220,11 @@ The Owner's Google connection (`src/lib/google/`) asks for permissions in featur
 
 ## AI provider
 
-Dossier Air reads job postings and writes drafts with the model you choose in Settings → AI provider: Vercel AI Gateway (the default, with one key for many models), any OpenAI-compatible server, Anthropic or Mistral. Hosted only, with no local models (ADR-0005). Until you save a choice there, the `DOSSIER_AI_*` variables decide (see `.env.example`). API keys are stored encrypted with a key derived from `DOSSIER_SECRET`, and never sent back to the browser.
+Dossier Air reads job postings and writes drafts with the model you choose in Settings → AI provider: Vercel AI Gateway (the default, with one key for many models), any OpenAI-compatible server, Anthropic or Mistral. Hosted, with no local models of its own (ADR-0005); an OpenAI-compatible address you set is called as given. Until you save a choice there, the `DOSSIER_AI_*` variables decide (see `.env.example`). API keys are stored encrypted with a key derived from `DOSSIER_SECRET`, and never sent back to the browser.
 
 A server that speaks OpenAI's API with a difference (an address people tend to get wrong, a header it requires, a field every request needs) doesn't need a provider of its own: give it an entry in `src/lib/ai/providers/servers.ts` and a case in `servers.test.ts`. DeepSeek, OpenRouter and OpenCode are there already.
 
-Long AI tasks run as background jobs (`src/lib/jobs`): the page follows their named steps as they happen and picks them up again after a reload. A job's input and result hold personal data, so they don't last: a job that works on an application names it (`startJob(…, { applicationId })`) and is deleted with it, and finished jobs are deleted once they're older than **Keep task data for** in Settings → Your data (`src/lib/jobs/retention.ts`). Keep nothing in a job that has to outlast that; Undo on a toast and a page reattaching after a reload are fine. The prompts live in `src/lib/ai/tasks`; in strict mode ("Never invent experience", on by default) a fact guard flags names and numbers that aren't in the profile or the posting.
+Long AI tasks run as background jobs (`src/lib/jobs`): the page follows their named steps as they happen and picks them up again after a reload. A job's input and result hold personal data, so they don't last: a job that works on an application names it (`startJob(…, { applicationId })`) and is deleted with it, and finished jobs are deleted once they're older than **Keep task data for** in Settings → Data and backups (`src/lib/jobs/retention.ts`). Keep nothing in a job that has to outlast that; Undo on a toast and a page reattaching after a reload are fine. The prompts live in `src/lib/ai/tasks`; in strict mode ("Never invent experience", on by default) a fact guard flags names and numbers that aren't in the profile or the posting.
 
 A provider's failure reaches people as an `AiError` with Dossier Air's own words (`src/lib/ai/errors.ts`), never the server's. When the provider can't be reached, `createProvider()` says which one and at what address (`src/lib/ai/unreachable.ts`, E37-2), since "couldn't reach the server" reads as if Dossier Air were down. Scoring remembers it: `loadPostingScorer()` keeps `scoringUnreachable` in the settings when a score fails that way and clears it at the next score that works, and Settings → Overview shows Scoring as needing a look in between. Changing the provider or the scoring model, or a Test connection that works, clears it too.
 
@@ -229,12 +247,12 @@ The Usage screen shows the tokens each task used, as the servers counted them. E
 The tests use a mock provider. To check the providers and prompts against real models, run the live tests, which are skipped otherwise:
 
 ```bash
-docker compose exec -e AI_LIVE=ai-gateway app yarn vitest run src/lib/ai/providers.live.test.ts src/lib/ai/tasks/tasks.live.test.ts
+AI_LIVE=ai-gateway yarn vitest run src/lib/ai/providers.live.test.ts src/lib/ai/tasks/tasks.live.test.ts
 ```
 
-`AI_LIVE=mistral` checks Mistral instead, with the key saved in Settings → AI provider while Mistral is chosen there, or with `DOSSIER_AI_KEY` (and `DOSSIER_AI_MODEL`) passed with `-e`.
+`AI_LIVE=mistral` checks Mistral instead, with the key saved in Settings → AI provider while Mistral is chosen there, or with `DOSSIER_AI_KEY` (and `DOSSIER_AI_MODEL`) set in the environment.
 
-`AI_LIVE=anthropic` checks Anthropic in `providers.live.test.ts` the same way, with the key saved while Anthropic is chosen, or with `-e DOSSIER_AI_KEY=…` (and `DOSSIER_AI_MODEL`, by default `claude-haiku-4-5`). Besides the provider checks, it imports a profile from a short resume: the profile's schema is too large for the API's structured output, so it goes in the prompt instead (#230).
+`AI_LIVE=anthropic` checks Anthropic in `providers.live.test.ts` the same way, with the key saved while Anthropic is chosen, or with `DOSSIER_AI_KEY=…` (and `DOSSIER_AI_MODEL`, by default `claude-haiku-4-5`). Besides the provider checks, it imports a profile from a short resume: the profile's schema is too large for the API's structured output, so it goes in the prompt instead (#230).
 
 ## Job search
 
@@ -246,7 +264,7 @@ Positions (`/jobs`) searches every portal switched on in Settings → Job search
 
 ### Portal configs
 
-Every portal is a config, read by one engine in `src/lib/portals` (E22): the four built-ins are `src/lib/portals/built-in/*.json`. A config is data, never code, and may only reach the hosts it lists:
+Every portal is a config, read by one engine in `src/lib/portals` (E22): the three built-ins (JSearch, Adzuna and FreeHire) are `src/lib/portals/built-in/*.json`. A config is data, never code, and may only reach the hosts it lists:
 
 A posting's salary is kept twice (E37-3, public issue 113): as the text the portal writes, and as numbers, a year, in `Posting.salaryMin`, `salaryMax`, `salaryCurrency` and `salaryPeriod`, so a search's minimum and Positions' filter don't read amounts out of text. The engine takes the amounts from the fields a config already names for the text (`min`, `max`, `currency`, `period` with its `periods` table, or `defaultPeriod`), so configs didn't change for it; a salary that comes as text only is read by `payFromText()` in `src/lib/pay.ts` when it can be read one way only (one amount or a range, one period, no percentage). Amounts are brought to a year by their period (12 months, 52 weeks, 260 days, 2,080 hours) and never guessed without one, and nothing is converted between currencies. Postings kept before 1.16 get their numbers when a search finds them again, or when a file is imported.
 
@@ -258,24 +276,22 @@ Employers the user never wants to see are one list, `excludedEmployers`, in Sett
 - A portal that can't be searched is read whole and matched on the server (`search.localFilter`: every word of the search in the title or company, the place unless it's remote, Remote only, Posted within, and the country the posting can be done from, read by `src/lib/job-search/regions.ts` from lines such as "USA only" or "LATAM, Europe"). `search.keepMinutes` keeps such an answer and shares one download between searches, as a feed's terms ask. `search.each` asks once for each entry of a list field, such as the companies' boards on Greenhouse, Lever and Ashby (`{each}` in its templates, a few at a time); a board that can't be read is skipped and named in the search's progress (`SearchPage.note`), and Test connection names it. `maxMegabytes` raises the 5 MB answer limit for a whole board.
 - `engine.ts` turns a config, its fields and a search into requests and postings, follows redirects only to its hosts, and gives a `PortalAdapter` with `search`, `details` and `test`. `template.ts`, `values.ts`, `xml.ts` and `jobposting.ts` read templates, JSON values, feeds and schema.org JobPosting pages.
 
-The catalog's configs, the built-ins included, are written and reviewed in the public [dossier-portals](https://github.com/AienTech/dossier-portals) repository (CC0), whose CONTRIBUTING.md has the catalog's rules. It's the built-ins' one source: before a release, `docker/bin/yarn portals-snapshot` copies their current configs into `src/lib/portals/built-in/`, checked against the format, for the release to bundle.
+The catalog's configs, the built-ins included, are written and reviewed in the public [dossier-portals](https://github.com/AienTech/dossier-portals) repository (CC0), whose CONTRIBUTING.md has the catalog's rules. It's the built-ins' one source: before a release, `yarn portals-snapshot` copies their current configs into `src/lib/portals/built-in/`, checked against the format, for the release to bundle.
 
 A portal the user adds (Settings → Job search → Add portal, E23-3) is kept as a pinned copy in `InstalledPortal` (`src/lib/portals/installed.ts`), shown first with every host it reaches, and read again at start, on every page (the layouts pass the plain facts to the browser through `PortalRegistry`) and whenever the job search config is read. Its ids are known to `isJobSource` and `sourceInfo` like the built-ins'; a built-in's id can't be taken. Its requests go through a connection that refuses private addresses (the posting fetcher's `guardedLookup`), unless a host is one the user or the tests named. To try your own config in the app, add it from a file there.
 
-The catalog (E23) is read from the project's backend, `GET /v1/portals` (dossier-admin's `docs/api-v1.md`; its JSON Schema is copied in `src/lib/announcements/api-v1.schema.json`), by `src/lib/portals/catalog.ts`: anonymously, with an ETag, at most once a day after a page loads, and when Browse portals or the setup guide's Job search step opens (at most once a minute). The last answer is kept in `PortalCatalog`; an entry whose config this Dossier Air can't read is left out. Settings → Job search → Browse portals adds a reviewed portal with the same host preview as Add portal; a config added from a file or a link that's exactly a catalog entry counts as reviewed. `src/lib/portals/updates.ts` compares an installed portal, or a built-in, with the catalog's version: Update installs it, after the user approves any new host. A built-in's update is an `InstalledPortal` row with the built-in's id, used while it's newer than the bundled config. A portal the catalog withdraws is paused (`enabledPortals` and `credentialsFor` leave it out) until the user removes it or keeps it (setting `portalWithdrawalsKept`). The end-to-end tests' fake backend serves a catalog a spec sets (`fakeCatalog` in `e2e/support.ts`).
+The catalog (E23) is read from the project's backend, `GET /v1/portals` (dossier-admin's `docs/api-v1.md`; the contract lives with the backend), by `src/lib/portals/catalog.ts`: anonymously, with an ETag, after a signed-in page loads when a read is due (the answer's `Cache-Control` sets the wait, between 1 hour and 7 days, and a day when it says nothing), and when Browse portals or the setup guide's Job search step opens (at most once a minute). The last answer is kept in `PortalCatalog`; an entry whose config this Dossier Air can't read is left out. Settings → Job search → Browse portals adds a reviewed portal with the same host preview as Add portal; a config added from a file or a link that's exactly a catalog entry counts as reviewed. `src/lib/portals/updates.ts` compares an installed portal, or a built-in, with the catalog's version: Update installs it, after the user approves any new host. A built-in's update is an `InstalledPortal` row with the built-in's id, used while it's newer than the bundled config. A portal the catalog withdraws is paused (`enabledPortals` and `credentialsFor` leave it out) until the user removes it or keeps it (setting `portalWithdrawalsKept`). The end-to-end tests' fake backend serves a catalog a spec sets (`fakeCatalog` in `e2e/support.ts`).
 
-To try a config, copy the built-in closest to it (FreeHire for one without a key, Adzuna for one with), change it, and check it against the format and saved answers in a test, as `src/lib/portals/engine.test.ts` does with `src/lib/portals/samples.test-data.ts`. Check first that the portal's terms allow this use and what credit they ask for, as was done for Adzuna and the Bundesagentur für Arbeit (#223).
+To try a config, copy the built-in closest to it (FreeHire for one without a key, Adzuna for one with), change it, and check it against the format and saved answers in a test, as `src/lib/portals/engine.test.ts` does with `src/lib/portals/samples.test-data.ts`. Check first that the portal's terms allow this use and what credit they ask for, as was done for Adzuna (#223).
 
 ### Tests
 
 The tests use saved answers in each portal's shape (`src/test/job-search-fixtures.ts`). The live test checks the real services, and is skipped unless `JOBS_LIVE` names portals by id, in any case. It uses the fields and key saved in Settings → Job search, or the built-ins' variables in `.env`, and saves nothing. A portal with a plan spends a search, the next page, a posting's details and the connection test:
 
 ```bash
-docker compose exec -e JOBS_LIVE=freehire app yarn vitest run src/lib/portals/live.test.ts
-docker compose exec -e JOBS_LIVE=jsearch,adzuna app yarn vitest run src/lib/portals/live.test.ts
+JOBS_LIVE=freehire yarn vitest run src/lib/portals/live.test.ts
+JOBS_LIVE=jsearch,adzuna yarn vitest run src/lib/portals/live.test.ts
 ```
-
-With the app container stopped, `docker compose run --rm -T -e JOBS_LIVE=… app yarn vitest run src/lib/portals/live.test.ts` does the same.
 
 ## Scoring
 
@@ -292,19 +308,19 @@ How you match comes from the engine too (E25-7): reading a posting (`readPosting
 Two more scoring models are on the list (E25-3, E25-4). **OpenAI Decisions** (`decisions.ts`, adapted from MichaelDanCurtis's experimental adapter, public issue 105) asks `POST /v1/decisions` with `gpt-6-luna`: the engine's Nouls become predicates, Choices choices and Scores scores, the profile goes as `input_json`, and its answers are checked before the engine reads them (a refusal, a missing or second answer, an unknown choice or a score out of range fails). **OpenRouter** scores with `score-posting@3` through an OpenAI-compatible provider at openrouter.ai with its own key and model (`openrouterScoringModel`, `openai/gpt-6-luna` by default); the servers registry asks it for `data_collection: "deny"`, and its tokens go on their own Usage row. Their keys are saved in Settings only (`decisionsKeyEnc`, `openrouterScoringKeyEnc`, each encrypted for its model); `DOSSIER_SCORER` takes `openai-decisions` and `openrouter`. Their live tests score two postings against the demo profile with the keys saved in Settings, and spend a little on those accounts:
 
 ```bash
-docker compose exec -e SCORING_LIVE=openai-decisions app yarn vitest run src/lib/scoring/models.live.test.ts
-docker compose exec -e SCORING_LIVE=openrouter app yarn vitest run src/lib/scoring/models.live.test.ts
+SCORING_LIVE=openai-decisions yarn vitest run src/lib/scoring/models.live.test.ts
+SCORING_LIVE=openrouter yarn vitest run src/lib/scoring/models.live.test.ts
 ```
 
 The live test asks the real Jev with the key saved in Settings → Scoring, or `DOSSIER_TYPESAFE_KEY`, and spends tokens on that account. It scores two postings against the demo profile, one it fits and one it doesn't:
 
 ```bash
-docker compose exec -e JEV_LIVE=check app yarn vitest run src/lib/scoring/jev.live.test.ts
+JEV_LIVE=check yarn vitest run src/lib/scoring/jev.live.test.ts
 ```
 
 ## Your data
 
-Settings → Your data exports everything (profile, custom themes, settings, applications with their history, documents, chat and notes, and Positions with its searches) as one JSON file, and imports such a file to restore it. An import replaces all data in one transaction, after writing a backup of the current data to the private Blob store (`backups/`, ADR-0008). "Download all PDFs" zips every tailored document there too, in `downloads/`, and removes the zip once it's downloaded. Nothing is written to a local folder: the app runs on hosts with no persistent disk, so set `BLOB_READ_WRITE_TOKEN` (Vercel sets it when you connect a Blob store) and the same store serves both.
+Settings → Data and backups exports everything (profile, custom themes, settings, applications with their history, documents, chat and notes, and Positions with its searches) as one JSON file, and imports such a file to restore it. An import replaces all data in one transaction, after writing a backup of the current data to the private Blob store (`backups/`, ADR-0008). "Download all PDFs" zips every tailored document there too, in `downloads/`, and removes the zip once it's downloaded. Nothing is written to a local folder: the app runs on hosts with no persistent disk, so set `BLOB_READ_WRITE_TOKEN` (Vercel sets it when you connect a Blob store) and the same store serves both.
 
 With "Nightly backups" on (the default), the same export is written to `backups/` every night and older backups deleted after `DOSSIER_BACKUP_RETENTION_DAYS` (14 by default). Nothing runs in the background (A5, ADR-0003): `/api/schedule/backups` writes the night's backup once it's night in the Owner's time zone and none was written that day there, and Vercel's daily schedule or the GitHub Actions workflow calls it. Settings → Data and backups lists the backups kept there, newest first, and each can be downloaded (`/api/backups/[name]`, a JSON file) or restored in place of the current data, which backs the current data up first, as an import does (issue #12). These are the app's own backups: back up the PostgreSQL database itself too, the way your host does it (for example `pg_dump` on a schedule).
 
@@ -316,17 +332,17 @@ Start-up only validates the environment. The data backfills that older databases
 yarn backfill-old-export   # with the app's .env: DATABASE_URL, DOSSIER_SECRET and DOSSIER_PASSWORD
 ```
 
-Run it on Node 24, as the image does. It freezes sent applications with the copy they were sent with (1.12), keeps the links of resumes sent before 1.16 as addresses (E36-2), and does the one-time moves above. Each step only changes what still needs it, so running it again is harmless. The import itself never runs them.
+Run it on Node 24. It freezes sent applications with the copy they were sent with (1.12), keeps the links of resumes sent before 1.16 as addresses (E36-2), and does the one-time moves above. Each step only changes what still needs it, so running it again is harmless. The import itself never runs them.
 
 ### Import size limit
 
-An import sent in the request body is capped at 10 MB, roughly 500 applications. Bigger files are uploaded straight to the private Blob store (`imports/`, through `/api/import/upload`), then previewed and imported from there (A9); staged files are removed after import or a day later, by the daily job-retention sweep (`/api/schedule/job-retention`), whether or not nightly backups are on. Delete everything removes them too. The 10 MB limit comes from Next.js, which buffers request bodies up to [`experimental.proxyClientMaxBodySize`](https://nextjs.org/docs/app/api-reference/config/next-config-js/proxyClientMaxBodySize) (10 MB by default) because `src/proxy.ts` runs on every request; larger bodies are cut off, so the app refuses them up front. To accept bigger files, raise that option in `next.config.ts` and `IMPORT_MAX_BYTES` in `src/lib/import-limits.ts`. Behind a reverse proxy, its own limit applies as well: with nginx, raise `client_max_body_size` (see [Troubleshooting](https://github.com/AienTech/dossier/wiki/Troubleshooting) in the wiki).
+An import sent in the request body is capped at 10 MB, roughly 500 applications. Bigger files are uploaded straight to the private Blob store (`imports/`, through `/api/import/upload`), then previewed and imported from there (A9); staged files are removed after import or a day later, by the daily job-retention sweep (`/api/schedule/job-retention`), whether or not nightly backups are on. Delete everything removes them too. The 10 MB limit comes from Next.js, which buffers request bodies up to [`experimental.proxyClientMaxBodySize`](https://nextjs.org/docs/app/api-reference/config/next-config-js/proxyClientMaxBodySize) (10 MB by default) because `src/proxy.ts` runs on every request; larger bodies are cut off, so the app refuses them up front. To accept bigger files, raise that option in `next.config.ts` and `IMPORT_MAX_BYTES` in `src/lib/import-limits.ts`.
 
 ## Job agent
 
 The job agent (`src/lib/agent`, the `/agent` screen and Settings → Job agent) runs up to three named recurring searches on one shared daily schedule, scores what's new and can prepare drafts. Disabled searches count toward the three-search storage cap but consume no source requests:
 
-- **`agent-scan`** (`run.ts`, defined in `jobs.ts` with the key `agent`): one batch, protected by a PostgreSQL session advisory lock . The other agent locks are transaction advisory locks through `lockForTransaction()` (`src/lib/db-lock.ts`), It snapshots all enabled searches and the portals switched on, and runs each search in saved order as a search of its own (`PostingSearch.agentSearchId`, with the search's name then): `runPortals()` asks every portal that covers its country for its first page, four at a time, never the Bundesagentur für Arbeit, and what they find lands in Positions, "Found by the agent". One portal's failure doesn't stop the rest. It drops what Positions has saved, dismissed, applied for or archived and what the agent has seen (`newPostings()`, by source and id or by `agentDedupeKey()`, a hash of the link without tracking parameters, else of company, title and place); a posting scored before keeps its score without asking the AI. Unique new postings are scored round-robin across searches, newest first within each, with one shared score cap and automatic-draft cap, not one cap per search.
+- **`agent-scan`** (`run.ts`, defined in `jobs.ts` with the key `agent`): one batch, protected by a PostgreSQL session advisory lock . The other agent locks are transaction advisory locks through `lockForTransaction()` (`src/lib/db-lock.ts`), It snapshots all enabled searches and the portals switched on, and runs each search in saved order as a search of its own (`PostingSearch.agentSearchId`, with the search's name then): `runPortals()` asks every portal that covers its country for its first page, four at a time, and what they find lands in Positions, "Found by the agent". One portal's failure doesn't stop the rest. It drops what Positions has saved, dismissed, applied for or archived and what the agent has seen (`newPostings()`, by source and id or by `agentDedupeKey()`, a hash of the link without tracking parameters, else of company, title and place); a posting scored before keeps its score without asking the AI. Unique new postings are scored round-robin across searches, newest first within each, with one shared score cap and automatic-draft cap, not one cap per search.
   Scoring uses the provider chosen in Settings → Scoring (`src/lib/scoring`, see [Scoring](#scoring)).
 - **`agent-draft`** (`draft.ts`, keyed `agent-candidate:<id>`): one draft. The candidate is claimed (SCORED → DRAFTING → DRAFTED) so nothing makes two, and the documents are written by `createApplicationFromDocuments()` in `src/lib/application-create.ts`, which New application uses too. The draft is `origin: AGENT` with `awaitingReview` set, which keeps it off Applications, the board, the dashboard, the inbox and Positions until Approve. Positions has Prepare draft on a posting the agent scored, and the Agent screen keeps the drafts to review.
 - **Limits** (`runs.ts`): the durable `agentRuns` ledger counts source requests, not batches or Job rows (which the task-data sweep deletes). At most **3 requests to each portal in any rolling 24 hours** (E22-8), including attempted failures; each slot names its portal (`sourceRequestPortals`), and one from before counts against every portal. Admission reserves a slot for every search on every portal it asks, atomically; a batch waits when a portal lacks room, rather than running a subset. Dispatch timestamps move slots to actual attempt time. Interrupted scans conservatively keep every reserved slot, even if not sent, because dispatch and persistence cannot be atomic; reconciliation marks their outcome interrupted. Manual runs also wait at least an hour after the previous run. AI evaluation and drafts use the shared `agentMaxScores` and `agentMaxDrafts` limits.
@@ -346,10 +362,10 @@ Settings → Notifications (E26) sends events to the user's channels: an email o
 
 To add an event:
 
-1. Add its data to `EventData` and its entry to `EVENTS` in `src/lib/notifications/events.ts`: the grid's label and hint, whether it's on by default, how it builds its title, text and `path` (a page of Dossier Air's, made absolute with `DOSSIER_PUBLIC_URL` or the address the user last opened, and left out on the desktop app's "On this computer") or `url`, and, for "Only when there's something new", `hasNews`. The data is what a webhook gets: never profile content, documents, posting descriptions, mail content or keys.
+1. Add its data to `EventData` and its entry to `EVENTS` in `src/lib/notifications/events.ts`: the grid's label and hint, whether it's on by default, how it builds its title, text and `path` (a page of Dossier Air's, made absolute with `DOSSIER_PUBLIC_URL` or the address the user last opened) or `url`, and, for "Only when there's something new", `hasNews`. The data is what a webhook gets: never profile content, documents, posting descriptions, mail content or keys.
 2. Call `emit("<name>", data)` where it happens (`src/lib/notifications/notify.ts`). It builds the message once, creates a `NotificationDelivery` for each channel that wants the event (its own choice in the grid, else the event's default) and queues one `notification-delivery` job each, beside the AI jobs. It never fails the caller.
 
-Where each event is sent (E26-4 to E26-7): **agent run finished** after a scheduled run only (`runSummary()` in `src/lib/agent/run.ts`; Run now and Positions' searches never send it), linking to Positions filtered to its one search, or to everything the agent found when it ran several; **portal withdrawn** and **portal update** after a catalog read that brought something new, once per withdrawal and per version (`src/lib/portals/notices.ts`, remembered in `portalNotices`); **draft ready** when the agent prepared a draft on its own (`agentDraftJob` with `auto`); **reply arrived** from the scheduled Gmail check only (`syncInbox({ notify: true })`), with who replied and about which application; and **interview tomorrow**, **follow-up due** (the dashboard's `quietApplications()`) and **new version** from the daily check at 18:00 in the user's time zone (`src/lib/notifications/daily.ts`, once a day by `notificationsDay`; a version once by `notifiedVersion`).
+Where each event is sent (E26-4 to E26-7): **agent run finished** after a scheduled run only (`runSummary()` in `src/lib/agent/run.ts`; Run now and Positions' searches never send it), linking to Positions filtered to its one search, or to everything the agent found when it ran several; **portal withdrawn** and **portal update** after a catalog read that brought something new, once per withdrawal and per version (`src/lib/portals/notices.ts`, remembered in `portalNotices`); **draft ready** when the agent prepared a draft on its own (`agentDraftJob` with `auto`); **reply arrived** from the scheduled Gmail check only (`syncInbox({ notify: true })`), with who replied and about which application; and and **interview tomorrow** and **follow-up due** (the dashboard's `quietApplications()`) from the daily check at 18:00 in the user's time zone (`src/lib/notifications/daily.ts`, once a day by `notificationsDay`).
 
 A failed delivery is tried again after 1, 5 and 30 minutes, then marked failed; a channel with 10 failed deliveries in a row is paused until the Owner resumes it. `/api/schedule/notifications` (`sendDueDeliveries()`, with the daily check at 18:00) queues what's due, and the log keeps the newest 200 deliveries; Settings shows 50. Send a test sends at once and logs the result.
 
@@ -364,69 +380,36 @@ Settings → Public resume (#15, ADR-0009) lets Visitors, who never sign in, get
 - **Where the job runs (#62, ADR-0007).** Off Vercel it runs in the `after()` of whatever request queued it, with the local Chromium. On Vercel that request is usually a function with no Chromium (a profile edit from the Profile page, the MCP connector, a Visitor's 503), so the job definition has a `handOff` (`handoff.ts`), which the runner calls wherever the job is started, retried or resumed (`runJob` in `src/lib/jobs/runner.ts`), instead of running it there. It POSTs the job's id to `/api/internal/render-latest-resume` with `x-dossier-render-token`, an HMAC (`handoff-token.ts`) of the id and a one-minute expiry with a key derived from DOSSIER_SECRET for this purpose only, so print tokens don't open it and the other way round; it's compared in constant time and checked before any database work. The route (the only one besides the printing ones with Chromium, `maxDuration = 300`) answers 202 and runs the job in its own `after()` through the runner's claim, so a job that isn't `QUEUED` any more (a replayed or repeated call) answers 409 and is not run twice. The job row, folding, the 5 s wait, "a newer job wins" and the Visitor cooldown work as before. The address called comes from the deployment's own variables, never from a request's Host header, and a redirect counts as a refusal (`redirect: "manual"`): in production `DOSSIER_PUBLIC_URL`, else `VERCEL_PROJECT_PRODUCTION_URL`; on previews `VERCEL_URL` with `VERCEL_AUTOMATION_BYPASS_SECRET` (Protection Bypass for Automation, sent only there) when it's set, else `DOSSIER_PUBLIC_URL`, else `VERCEL_URL`, which Deployment Protection answers with a login page. A handoff that fails (no address, network error, any answer but 2xx) fails the job at once with a message saying what happened, so it can't stay queued and make `queueLatestResume()` fold every later edit into it. On Vercel `queueLatestResume()` also fails this job type's rows that were left `QUEUED` for longer than a function may run (their caller stopped before handing them on) or `RUNNING` without progress (the runner's stalled check, which never re-runs a job). The portfolio sync endpoint and Settings still render synchronously in their own functions, which have Chromium.
 - **Portfolio webhooks (#28).** The `PortfolioWebhook` model stores URLs (up to `MAX_PORTFOLIO_WEBHOOKS`, encrypted signing secrets using `PORTFOLIO_WEBHOOK_SECRET` with `whsec_` prefix matching notification webhooks) called with a signed `profile.changed` POST whenever the Public profile changes while the Public resume is on. `watchProfileWrites()` calls `onPublicProfileChanged(profileId?)` (`webhook-job.ts`) only for `PROFILE_CONTENT_MODELS` (excluding `Reference` and `Theme`), skipping edits scoped to non-Public profiles, and `changePublicResume()` / `updateSettings({ entrySkills })` trigger it for settings changes. The **`portfolio-webhooks`** job (`key: "portfolio-webhooks"`, `beside: true`) waits `portfolioWebhookTiming.ms` (5 s) to fold rapid edits together, and queues one follow-up if an edit arrives during `"Sending"`. `deleteEverything` removes all `PortfolioWebhook` rows.
 
-## Usage ping
-
-The usage ping is opt-in. A production server asks once after sign-in (`src/app/(app)/usage-ping-dialog.tsx`, shown by the signed-in layout while nobody has answered and `DOSSIER_TELEMETRY` isn't set) and sends nothing before a yes. After one, on each day someone signed in opens a page, it sends `https://telemetry.dossier.aien.me/ping` the install's random ID and the version, once (`src/lib/usage-ping.ts`, called with `after()` from the signed-in layout). `DOSSIER_TELEMETRY=on` or `off` answers in advance and wins while it's set.
-
-The answer, when it was given and the version of the question's text are the settings `usagePingChoice`, `usagePingChoiceAt` and `usagePingChoiceText`; the ID and the day of the last ping are `usagePingId` and `usagePingDay`. Exports leave them all out and imports keep them (`INSTALL_SETTINGS` in `src/lib/data-export.ts`). A no deletes the ID. When the question's text changes, raise `USAGE_PING_TEXT_VERSION`, and everyone is asked again. Development servers and tests never ask or send it (`NODE_ENV` isn't `production`). The end-to-end run is a production build: `resetData()` answers no, `e2e/usage-ping.spec.ts` asks, and a yes goes to the fake job sources (`DOSSIER_USAGE_PING_TEST_URL`), never the project.
-
-The receiving end is a small service on the project's own server that isn't published with the app. Change what the ping sends only together with it, the wiki's [Privacy](https://github.com/AienTech/dossier/wiki/Privacy) page and Settings → About.
-
-## Announcements
-
-The project can publish short notices, such as a security fix, and each page shows them in a card over the page (`src/app/(app)/announcement-notice.tsx`), one at a time, until they're dismissed. The sidebar's notice is for updates only. The signed-in layout starts the check after a page load, using the settings it read anyway, so a page costs nothing until a check is due (`src/lib/announcements/check.ts`). When to ask next comes from the answer's `Cache-Control`, between 1 hour and 7 days.
-
-- **The request carries nothing about the install,** only `User-Agent: Dossier`. Which notices apply (version range, expiry, dismissed) is decided on the install (`src/lib/announcements/visible.ts`).
-- **A failure changes nothing:** the last good answer stays, and nothing is shown or logged.
-- **Notices are plain text,** with one optional link, which can go anywhere on the web. Anything but `http` or `https` is dropped, because the link becomes an `href`. This is not a channel for advertising.
-
-The answer and the dismissed IDs are the settings `announcementFeed` and `announcementsDismissed`, which exports leave out and imports keep (`INSTALL_SETTINGS` in `src/lib/data-export.ts`).
-
-The backend is the project's own service and isn't published with the app. `src/lib/announcements/api-v1.schema.json` is a copy of its contract, and a test compares it with what the app reads, so update the copy when the contract grows. The API only grows, so the app ignores what it doesn't know.
-
-A production server asks `https://api.dossier.aien.me/v1`. A development server only asks while `DOSSIER_API_URL` is set, and then on every page, so a change shows without the wait: the first reload asks, and the next one shows it. To try it against a local copy of the backend, set that variable, for example in an untracked `compose.override.yml`. The variable isn't in `.env.example` or `compose.production.yml`, because nobody running the image needs it. `e2e/announcements.spec.ts` points it at the fake job sources.
-## The desktop app
-
-`desktop/` is the app for Linux and Windows, built with Electron. One download, two modes, chosen on first launch: **On my server** opens the user's own Dossier Air in a window, and **On this computer** runs Dossier Air itself. There's no auto-update: people download each new version from the release page.
-
-It has its own `package.json` and `yarn.lock`, so the image doesn't carry Electron.
-
-The window has no title bar or menu row of the system's. `desktop/bar/` is the app's own top bar, with the system's window buttons drawn over it, and the page is a view below it, so no server version has to know about the bar. The bar takes its colours from the page's `body` (`bar-colors.ts`), read again when the page loads and when the `dossier_theme` cookie changes.
-
-On this computer runs the same standalone server as the image, on a plain Node binary that ships inside the app, and on SQLite in the user's app folder. So nothing native is built for Electron, and an Electron update, which is how Chromium's security fixes arrive, can't be held back by it. `desktop/scripts/prepare-server.mjs` puts it together for one platform, checking every download against a pinned hash, and the app's own Chromium prints the PDFs (`print-service.ts`, `src/lib/pdf/desktop-print.ts`). The server listens on 127.0.0.1 only. The app makes a secret on first launch and a token at each launch, and signs itself in with the token (`src/lib/desktop.ts`): there's no password, but the sign-in page stays, so other programs reaching the port get nowhere.
-
-Migrations run without Prisma's tools (`server-tools/migrate.mjs`) and **not in a transaction**, because SQLite ignores the files' `PRAGMA foreign_keys=OFF` inside one, and rebuilding a table would then delete the rows that point at it. It copies the database first, and refuses a database from a newer version.
-
-A view showing a server has no preload and is treated as any web page: other sites and mail go to the system browser (`window-rules.ts`), and the page may ask for nothing but writing to the clipboard, for the app's Copy buttons. Only the app's own start screen and bar get the small APIs in `preload.ts` and `bar-preload.ts`.
-
 ## Tests and checks
 
-Tests use [Vitest](https://vitest.dev) and run inside the container like everything else:
+Tests use [Vitest](https://vitest.dev):
 
 ```bash
-docker/bin/yarn test          # run all tests once
-docker/bin/yarn test:watch    # re-run tests on change
-docker/bin/yarn test:coverage # run once with coverage (report in coverage/index.html)
-docker/bin/yarn lint
-docker/bin/yarn typecheck     # generates Next.js route types, then runs tsc
+yarn test          # run all tests once
+yarn test:watch    # re-run tests on change
+yarn test:coverage # run once with coverage (report in coverage/index.html)
+yarn lint
+yarn typecheck     # generates Next.js route types, then runs tsc
 ```
 
 Put tests next to the code they cover. `*.test.ts` files run in Node (server code, pure logic);
 `*.test.tsx` files run in jsdom with [Testing Library](https://testing-library.com) and its `jest-dom` matchers (components and hooks).
-`*.db.test.ts` files run against a real Postgres database: `dossier_test` on the same server (or `TEST_DATABASE_URL`), which is created and migrated at the start of each run, and which each test empties with `resetDatabase()` from `src/test/db.ts`.
+`*.db.test.ts` files run against a real Postgres database: `dossier_test` on the same server as `DATABASE_URL` (or `TEST_DATABASE_URL`), which is created and migrated at the start of each run (`src/test/db-global-setup.ts`), and which each test empties with `resetDatabase()` from `src/test/db.ts`.
 They refuse to run against a database whose name doesn't end in `_test`, so your development data is never touched.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs lint, type-check and tests with coverage, with a Postgres service for the database tests, on release branches (`release/1.12.0`), when one is pushed and on each push after that, and shows the coverage in the job summary. A newer push to the same branch cancels the run it replaces. Nothing else runs them: pull requests aren't checked, so run the checks yourself before you open one. The public repository has no release branches: `image.yml` runs the same jobs there after each merge or publish to `main`, before it builds the image. The coverage thresholds in `vitest.config.mts` ratchet: they sit a few points below the coverage when they were set, and CI fails if coverage drops below them. Raise them when you add tests.
+GitHub Actions runs the checks on each pull request into `main` (`.github/workflows/pr.yml`, which also checks that production code changes come with tests) and on pushes to `release/**` branches. The checks are in `.github/workflows/ci.yml`: lint, type-check, tests with coverage (with a Postgres service for the database tests, and the coverage in the job summary) and the end-to-end tests, in a job of their own. A newer push to the same branch or pull request cancels the run it replaces. The coverage thresholds in `vitest.config.mts` ratchet: they sit a few points below the coverage when they were set, and CI fails if coverage drops below them. Raise them when you add tests.
 
 ### End-to-end tests
 
 [Playwright](https://playwright.dev) tests in `e2e/` click through the main flows in headless Chromium: signing in, the profile, the theme builder and PDFs, finding a job and applying from it, a new application, refining and undoing, the application email, the board and table, the dashboard, and export, delete and import. `e2e/accessibility.spec.ts` runs [axe](https://github.com/dequelabs/axe-core) on every screen and its open menus and dialogs (no serious or critical WCAG 2.2 AA violations allowed) and checks where keyboard focus goes. They run against a production build, on `next start`, so build first:
 
 ```bash
-docker/bin/yarn build && docker/bin/yarn test:e2e
+yarn build && yarn test:e2e
 ```
 
-The run starts its own server on port 3100 with a separate `dossier_e2e` database (created and migrated on the way, reset to the demo data before the specs that change data), a fake OpenAI-compatible server on port 3999 (`e2e/fake-ai.mts`) that answers each AI task with plausible output, fake job sources on port 3998 (`e2e/fake-jobs.mts`), which the app reaches through `DOSSIER_JOBS_TEST_BASE_URL`, a variable for the tests only, and a fake GitHub on port 3995 (`e2e/fake-github.mts`, `DOSSIER_GITHUB_TEST_BASE_URL`) for the Git content source, a fake Google on port 3997 (`e2e/fake-google.mts`) for sign-in, Gmail, Calendar and Drive's export of a Google Doc (`DOSSIER_GOOGLE_TEST_BASE_URL`), which only comes into play once a spec enters an OAuth client in Settings → Google. The daily update check asks the same fake instead of GitHub (`DOSSIER_UPDATES_TEST_BASE_URL`), which says no release is out, so a spec can store the latest release itself, and so does Jev (`DOSSIER_TYPESAFE_TEST_BASE_URL`), with answers made from the questions. The same fake answers for the project's backend (`DOSSIER_API_URL`), with no notices until a spec says otherwise. Your development server and data are never touched: the tests refuse any database whose name doesn't end in `_e2e`. CI runs them in a job of their own and keeps the report of a failed run as an artifact.
+The end-to-end tests also need Chromium from Playwright (`yarn playwright install chromium`) and a Postgres server they can reach (`E2E_DATABASE_URL`, or `DATABASE_URL` with `_e2e` added to its database name). Set `E2E_VIDEO=1` to record every spec, `E2E_SHOTS=<folder>` to have the specs that take screenshots save them there, and `yarn test:e2e:record` for a paced, recorded run (`E2E_RECORD=1`). `E2E_PDF_VIEWER=1` is described under [PDFs](#pdfs).
+
+The run starts its own server on port 3100 with a separate `dossier_e2e` database (created and migrated on the way, reset to the demo data before the specs that change data), a fake OpenAI-compatible server on port 3999 (`e2e/fake-ai.mts`) that answers each AI task with plausible output, fake job sources on port 3998 (`e2e/fake-jobs.mts`), which the app reaches through `DOSSIER_JOBS_TEST_BASE_URL`, a variable for the tests only, a fake GitHub on port 3995 (`e2e/fake-github.mts`, `DOSSIER_GITHUB_TEST_BASE_URL`) for the Git content source, and a fake Google on port 3997 (`e2e/fake-google.mts`) for sign-in, Gmail, Calendar and Drive's export of a Google Doc (`DOSSIER_GOOGLE_TEST_BASE_URL`), which only comes into play once a spec enters an OAuth client in Settings → Google. The same fake answers for Jev (`DOSSIER_TYPESAFE_TEST_BASE_URL`), with answers made from the questions, and a fake Vercel Blob store on port 3996 (`e2e/fake-blob.mts`, `VERCEL_BLOB_API_URL`) holds the PDFs, backups and imports. The same fake answers for the project's backend (`DOSSIER_API_URL`), which serves the portal catalog a spec sets. Your development server and data are never touched: the tests refuse any database whose name doesn't end in `_e2e`. CI runs them in a job of their own and keeps the report of a failed run as an artifact.
 
 ## Content source
 
@@ -439,26 +422,3 @@ Automatic sync (`POST /api/content-source/sync`, #23) is guarded by `CONTENT_SYN
 The edit never waits on GitHub: the hook queues the `push-proposed-changes` job (ADR-0006, `proposal-job.ts`), which reconciles at once (marks show), waits `proposalTiming.ms` so a burst of edits is one commit, then calls `pushProposals()`. One `ContentProposal` row per profile is the rolling round (`prNumber`, `prUrl`, `generation`, `error`, a lease `lockedUntil` and a `rerun` flag). The lease is taken in a short `lockForTransaction` transaction (`PROPOSAL_LOCK`), so no database transaction spans a network call; an edit that arrives mid-push sets `rerun` and the holder goes round again. `PortfolioEntry.pushedHash` records what is on the rolling branch. A failure keeps the marks, stores a safe message in `error` (never the token) and is retried by the next edit's job, the Try again action (`sendProposedChanges`) and `/api/schedule/content-proposals` (`proposal-schedule.ts`, also in `schedule.yml` and `vercel.json`).
 
 Sync checks the pull request's state first. Merged: marks clear for entries fully pushed. Closed unmerged: edits revert (an `ADDED` row is deleted, a `DELETED` entry is removed so sync recreates it), and `generation` is raised so the next push force-resets the branch to the default head with a new pull request. Entries edited after the last push stay proposed in the next round. While a pull request is open, sync leaves marked entries alone. Settling runs in sync's transaction, retried on a serialization conflict. The token needs Contents and Pull requests write. `proposals.db.test.ts` runs all of it against `src/test/fake-github.ts`, an in-memory GitHub; the end-to-end run serves the same fake over HTTP (`e2e/fake-github.mts`, `DOSSIER_GITHUB_TEST_BASE_URL`, port 3995) and `e2e/content-source.spec.ts` drives edit, mark, pull request, close and merge. A pull request that ends while a push is under way is noticed after the commit too (`openOrUpdatePullRequest` reports its state): nothing of that push counts as sent, the sync settles it, and an edit the default branch already has (`clearProposalsAlreadyInContent`) is cleared rather than proposed again. Entries synced before this feature have a file sha but no `baseline`; `adoptLegacyBaselines` works it out from the file (`deriveLegacyBaselines`, only while the sha still matches), in sync and before a push, so reconcile never adopts an already-edited row as the baseline. Changing the Public profile (`changePublicResume`) calls `clearProposals()`; deleting a profile cascades. `queueProposalPush` ignores jobs idle longer than `STALLED_AFTER_MS`, and the GitHub adapter gives up on a request after 20 s. Advisory lock keys must be unique across `src` (`advisory-lock-keys.test.ts`). `PortfolioEntry` and `ContentProposal` are left out of exports and backups on purpose: they are bookkeeping about the repository, rebuilt by the next sync.
-
-## The production image
-
-The `Dockerfile`'s last stage is the production image (the `dev` stage is what Compose runs here). It holds the standalone Next.js server, Playwright's Chromium for PDFs, and Prisma's CLI for migrations, runs as `node`, and starts with `docker/start.sh`: `prisma migrate deploy`, the seed (compiled with esbuild at build time), then the server. To build and try it next to the development stack:
-
-```bash
-docker build -t dossier:local .
-DOSSIER_IMAGE=dossier:local DOSSIER_PORT=3300 docker compose -f compose.production.yml -p dossier-local up -d
-```
-
-In the public repository, `image.yml` pushes an image for every commit on `main` to `ghcr.io/<owner>/<repository>:<sha>` (lower case), once the checks and the end-to-end tests pass. A version tag (`v1.0.0`) then tags that commit's image with the version and `latest`.
-
-## The website
-
-`site/` is the project's website, plain HTML, CSS and a little JavaScript. `site/build.sh` puts it together in `_site/` with the README's screenshots (`.github/images/`), the app's icons and three of its fonts, so there's one copy of each. To look at it, serve `_site/` with any static server, for example `docker run --rm -p 8080:80 -v "$PWD/_site:/usr/share/nginx/html:ro" nginx:alpine`, then open http://localhost:8080. The public repository's Pages workflow publishes it when any of those change on `main`, and once a day. When the README's screenshots change, the site's change with them.
-
-The number above the hero's buttons is the Docker image's download count. GitHub's API has no download counts for `ghcr.io`, so `build.sh` reads it from the package page (the `title` of the number under "Total downloads") and writes it into `_site/index.html`, rounded down. The daily run keeps it current. If the page can't be read (you're offline, or GitHub changed its markup), the build prints a warning and keeps the floor written in `site/index.html`. Raise that floor now and then, and update the `sed` in `build.sh` if the warning keeps coming.
-
-## Reset
-
-```bash
-docker compose down -v   # stops everything and deletes the database and node_modules volumes
-```

@@ -5,8 +5,7 @@ on:
   # after that. Pull requests into main run these through pr.yml.
   push:
     branches: ["release/**"]
-  # pr.yml runs these on each pull request; image.yml (publish/overlay) on each
-  # publish to main before building the image.
+  # pr.yml runs these on each pull request into main.
   workflow_call:
     inputs:
       record-video:
@@ -44,8 +43,8 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dossier
-      # Same versions as the Dockerfile: Node 24 with the Yarn release pinned in
-      # package.json (packageManager), installed through corepack.
+      # Node 24, with the Yarn release pinned in package.json (packageManager),
+      # installed through corepack.
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
     steps:
       - uses: actions/checkout@v7
