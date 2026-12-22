@@ -29,6 +29,7 @@ import { inEditorOrder, skillGroups } from "@/lib/skill-groups";
 import { addLanguage, addSkill, removeLanguage, removeSkill, renameSkillGroup, reorderSkills, setLanguageLevel, setSkillGroup, setSkillOrder } from "./actions";
 import { useTrackSave } from "@/components/save-tracker";
 import { useProfileId } from "./profile-id";
+import { useProposedMarks } from "./proposed-changes";
 
 export type UpdateProfile = (change: (profile: ProfileData) => ProfileData) => void;
 
@@ -65,6 +66,7 @@ function ChipCard({
  * once set by hand, tailored resumes keep it. Resumes print a line per group.
  */
 function SkillsCard({ profile, update, order }: { profile: ProfileData; update: UpdateProfile; order: SkillOrder }) {
+  const marks = useProposedMarks();
   const profileId = useProfileId();
   const track = useTrackSave();
   // Made with "New group" and still empty: a group is only saved with its first skill.
@@ -210,7 +212,7 @@ function SkillsCard({ profile, update, order }: { profile: ProfileData; update: 
               return (
                 <SortableChip key={skill.id} id={skill.id}>
                   <RemovableChip
-                    meta={roles > 0 ? `${roles} ${roles === 1 ? "role" : "roles"}` : undefined}
+                    meta={[roles > 0 && `${roles} ${roles === 1 ? "role" : "roles"}`, marks[skill.id] && "Proposed change"].filter(Boolean).join(" · ") || undefined}
                     removeLabel={`Remove ${skill.name}`}
                     onRemove={() => void remove(skill.id)}
                   >

@@ -7,6 +7,7 @@ import { toast } from "@/components/toast";
 import type { ProfileData } from "@/lib/profile";
 
 import { addLanguage, addSkill, removeLanguage, removeSkill, renameSkillGroup, reorderSkills, setLanguageLevel, setSkillGroup, setSkillOrder } from "./actions";
+import { ProposedMarksContext } from "./proposed-changes";
 import { LanguagesSection, SkillsSection } from "./skills-section";
 
 vi.mock("./actions", () => ({
@@ -20,6 +21,7 @@ vi.mock("./actions", () => ({
   setLanguageLevel: vi.fn(),
   removeLanguage: vi.fn(),
 }));
+vi.mock("../settings/content-source-actions", () => ({ sendProposedChanges: vi.fn() }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn() }));
 
 const span = { startYear: null, startMonth: null, endYear: null, endMonth: null, current: false };
@@ -259,5 +261,18 @@ describe("Languages", () => {
     await user.click(screen.getByRole("button", { name: "Remove Dutch" }));
     expect(removeLanguage).toHaveBeenCalledWith({ id: "l1" });
     expect(screen.queryByLabelText("Dutch level")).not.toBeInTheDocument();
+  });
+});
+
+describe("Proposed changes (#24)", () => {
+  it("marks the skills that differ from the Portfolio content, and no others", () => {
+    render(
+      <ProposedMarksContext value={{ s2: "ADDED" }}>
+        <Harness />
+      </ProposedMarksContext>,
+    );
+    const chip = (name: string) => screen.getByRole("button", { name: `Remove ${name}` }).closest("li")!;
+    expect(within(chip("User research")).getByText(/Proposed change/)).toBeInTheDocument();
+    expect(within(chip("Figma")).queryByText(/Proposed change/)).not.toBeInTheDocument();
   });
 });

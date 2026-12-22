@@ -5,6 +5,7 @@ import { encryptApiKey } from "@/lib/ai/api-key";
 import { agentSearchInputSchema, legacyAgentQuery, MAX_AGENT_SEARCHES } from "@/lib/agent/search";
 import { lockAgentSearches } from "@/lib/agent/searches";
 import { ActionError } from "@/lib/action";
+import { withoutProposals } from "@/lib/content-source/suppress";
 import { EXPORT_FORMAT, EXPORT_SCHEMA_VERSION, EXPORT_SCHEMA_VERSIONS, exportSchema, INSTALL_SETTINGS, SECRET_SETTINGS, type DossierExport } from "@/lib/data-export";
 import { moveJobSettings } from "@/lib/job-search/config";
 import { moveAgentFinds } from "@/lib/agent/move-in";
@@ -91,7 +92,12 @@ const jsonList = (value: unknown) => (Array.isArray(value) ? value : []) as Pris
  * TypeSafe key, which exports never carry, always stays. The install's own
  * settings (the usage ping's) stay as they are.
  */
-export async function importExport(db: PrismaClient, data: DossierExport): Promise<void> {
+export function importExport(db: PrismaClient, data: DossierExport): Promise<void> {
+  // Replacing the account isn't the Owner editing the Public profile: nothing it writes is a Proposed change (#24).
+  return withoutProposals(() => replaceAccount(db, data));
+}
+
+async function replaceAccount(db: PrismaClient, data: DossierExport): Promise<void> {
   const { profile, themes, settings, applications, postings, searches, agentCandidates, startups, startupBlocks, apiKey, jobSourceKeys, portalKeys } = data;
   const portalKeysEnc = Object.fromEntries(
     Object.entries(portalKeys ?? {}).map(([portal, fields]) => [portal, Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, encryptSecret(JOB_SOURCE_KEY, value)]))]),

@@ -60,6 +60,7 @@ model Profile {
   startups        Startup[]
   postingScores   PostingScore[]
   portfolioEntries PortfolioEntry[]
+  contentProposal  ContentProposal?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 }
@@ -70,6 +71,38 @@ enum PortfolioEntryKind {
   EDUCATION
   ACHIEVEMENT
   TECHNOLOGY
+}
+
+/// How an entry differs from the Portfolio content while its pull request is open (#24).
+enum ProposedChange {
+  ADDED
+  EDITED
+  DELETED
+}
+
+/// The one rolling pull request that carries the Public profile's Proposed
+/// changes back to the connected repository (#24). The row appears with the
+/// first Proposed change and stays; its round (branch, pull request) starts
+/// over each time the pull request is merged or closed.
+model ContentProposal {
+  id          String    @id @default(cuid())
+  profileId   String    @unique
+  profile     Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  /// The rolling branch.
+  branch      String
+  prNumber    Int?
+  prUrl       String?
+  /// When the branch first got a commit in this round; null until then, so the first one starts from the default branch's head.
+  committedAt DateTime?
+  /// Why the last attempt to reach GitHub failed, in words the Owner can read.
+  error       String?
+  /// While a push is under way: other pushes wait or ask for another round (rerun).
+  lockedUntil DateTime?
+  rerun       Boolean   @default(false)
+  /// Counts the rounds that ended with a merge or a close, so a push that began in an earlier one doesn't write into the next.
+  generation  Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 /// Maps each Portfolio content file imported into the Public profile back to
@@ -88,6 +121,14 @@ model PortfolioEntry {
   meta      Json               @default("{}")
   /// Blob SHA from the last sync.
   sha       String             @default("")
+  /// The Proposed change this entry carries in Git mode (#24): null when it matches the content.
+  proposal  ProposedChange?
+  /// The file as the last sync read it: its body is kept when only other fields are edited.
+  original  String?
+  /// What the entry serialized to when it last matched the content: an edit is a difference from it.
+  baseline  String?
+  /// What was last committed to the rolling branch for it: a hash of the file, or "deleted"; null when the branch has nothing of it.
+  pushedHash String?
   createdAt DateTime           @default(now())
   updatedAt DateTime           @updatedAt
 

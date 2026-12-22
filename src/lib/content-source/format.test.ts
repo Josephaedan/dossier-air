@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   contentKindForPath,
+  keepOriginalBody,
   parseFrontmatter,
   parsePortfolioFiles,
   serializeAchievement,
@@ -533,5 +534,70 @@ describe("content-source frontmatter and portfolio format (#22)", () => {
       group: "Languages",
       icon: "ts-logo",
     });
+  });
+});
+
+describe("keepOriginalBody (#24)", () => {
+  const original = "---\nrole: Engineer\ncompany: Acme\nfeatured: true\n---\n\nBuilt things that matter:\n\n- Built the sync engine\n  with nested detail\n- Cut CI time\n";
+
+  it("keeps the file's own body when only the frontmatter was edited", () => {
+    const edited = serializeExperience(
+      { role: "Staff Engineer", company: "Acme", location: "", descriptor: "", volunteering: false, startYear: null, startMonth: null, endYear: null, endMonth: null, current: false, bullets: "Built things that matter:\nBuilt the sync engine\nwith nested detail\nCut CI time" },
+      [],
+      { extra: { featured: true } },
+    );
+    const kept = keepOriginalBody(edited, original, "experience");
+    expect(kept).toContain("role: Staff Engineer");
+    expect(kept).toContain("featured: true");
+    expect(kept).toContain("Built things that matter:");
+    expect(kept).toContain("  with nested detail");
+  });
+
+  it("writes the new body when the bullets changed", () => {
+    const edited = serializeExperience(
+      { role: "Engineer", company: "Acme", location: "", descriptor: "", volunteering: false, startYear: null, startMonth: null, endYear: null, endMonth: null, current: false, bullets: "Something new" },
+      [],
+    );
+    expect(keepOriginalBody(edited, original, "experience")).toBe(edited);
+    expect(keepOriginalBody(edited, null, "experience")).toBe(edited);
+    expect(keepOriginalBody("{}", original, "technologies")).toBe("{}");
+  });
+});
+
+describe("keepOriginalBody when a bullet changed (#24)", () => {
+  const fields = { location: "", descriptor: "", volunteering: false, startYear: null, startMonth: null, endYear: null, endMonth: null, current: false };
+  const serialized = (bullets: string) => serializeExperience({ role: "Engineer", company: "Acme", ...fields, bullets }, []);
+  const file = (body: string) => `---\nrole: Engineer\ncompany: Acme\n---\n\n${body}\n`;
+  const bodyOf = (content: string) => content.slice(content.indexOf("\n---", 3) + 6);
+
+  it("keeps the prose above the bullets as it was written", () => {
+    const kept = keepOriginalBody(serialized("Intro paragraph\na\nb changed"), file("Intro paragraph\n- a\n- b"), "experience");
+    expect(bodyOf(kept)).toBe("Intro paragraph\n- a\n- b changed\n");
+  });
+
+  it("keeps blank lines between lines that stay", () => {
+    const kept = keepOriginalBody(serialized("Intro\na\nb changed"), file("Intro\n\n- a\n\n- b"), "experience");
+    expect(bodyOf(kept)).toBe("Intro\n\n- a\n\n- b changed\n");
+  });
+
+  it("keeps * bullets as they were and gives a changed line the marker it had", () => {
+    const kept = keepOriginalBody(serialized("a\nb changed"), file("* a\n* b"), "experience");
+    expect(bodyOf(kept)).toBe("* a\n* b changed\n");
+  });
+
+  it("keeps indented and nested lines that stay", () => {
+    const kept = keepOriginalBody(serialized("a\nnested detail\nb changed"), file("- a\n  nested detail\n- b"), "experience");
+    expect(bodyOf(kept)).toBe("- a\n  nested detail\n- b changed\n");
+  });
+
+  it("drops a removed line, and adds a new one as a bullet", () => {
+    expect(bodyOf(keepOriginalBody(serialized("Intro\nb"), file("Intro\n- a\n- b"), "experience"))).toBe("Intro\n- b\n");
+    expect(bodyOf(keepOriginalBody(serialized("Intro\na\nb\nc"), file("Intro\n- a\n- b"), "experience"))).toBe("Intro\n- a\n- b\n- c\n");
+  });
+
+  it("is read back as the same bullets whatever changed", () => {
+    const kept = keepOriginalBody(serialized("Intro paragraph\nnew first\nb changed"), file("Intro paragraph\n- a\n  nested\n- b"), "experience");
+    const parsed = parseFrontmatter(kept);
+    expect(parsed.body.split("\n").map((line) => line.trim().replace(/^[-*]\s+/, "")).filter(Boolean)).toEqual(["Intro paragraph", "new first", "b changed"]);
   });
 });

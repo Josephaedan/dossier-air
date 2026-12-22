@@ -14,6 +14,7 @@ vi.mock("@/lib/agent/schedule", () => ({ runJobAgentCheck: vi.fn(async () => nul
 vi.mock("@/lib/google/sync", () => ({ runInboxCheckIfDue: vi.fn(async () => "not-due") }));
 vi.mock("@/lib/notifications/notify", () => ({ sendDueDeliveries: vi.fn(async () => 0) }));
 vi.mock("@/lib/notifications/daily", () => ({ runDailyCheck: vi.fn(async () => "waiting") }));
+vi.mock("@/lib/content-source/proposal-schedule", () => ({ sendDueProposals: vi.fn(async () => ({ status: "nothing" })) }));
 vi.mock("@/lib/startups/schedule", () => ({ startDueStartupsRefresh: vi.fn(async () => null) }));
 
 import { runDueNightlyBackup } from "@/lib/backup-schedule";
@@ -22,6 +23,7 @@ import { sweepFinishedJobs } from "@/lib/jobs/retention";
 import { runJobAgentCheck } from "@/lib/agent/schedule";
 import { runInboxCheckIfDue } from "@/lib/google/sync";
 import { sendDueDeliveries } from "@/lib/notifications/notify";
+import { sendDueProposals } from "@/lib/content-source/proposal-schedule";
 import { startDueStartupsRefresh } from "@/lib/startups/schedule";
 
 import * as backups from "./backups/route";
@@ -30,6 +32,7 @@ import * as jobRetention from "./job-retention/route";
 import * as jobAgent from "./job-agent/route";
 import * as inbox from "./inbox/route";
 import * as notifications from "./notifications/route";
+import * as contentProposals from "./content-proposals/route";
 import * as startups from "./startups/route";
 
 const routes = [
@@ -40,6 +43,7 @@ const routes = [
   ["inbox", inbox, runInboxCheckIfDue],
   ["notifications", notifications, sendDueDeliveries],
   ["startups", startups, startDueStartupsRefresh],
+  ["content-proposals", contentProposals, sendDueProposals],
 ] as const;
 
 const request = (method: "GET" | "POST", authorization?: string) =>

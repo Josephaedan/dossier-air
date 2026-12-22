@@ -21,6 +21,7 @@ const db = vi.hoisted(() => ({
   raw: undefined as ReturnType<typeof createTestClient> | undefined,
   client: undefined as ReturnType<typeof createTestClient> | undefined,
 }));
+vi.mock("@/lib/content-source/proposal-hook", () => ({ onProposalWrite: vi.fn(async () => {}) }));
 vi.mock("@/lib/prisma", async () => {
   const { createTestClient } = await import("@/test/db");
   const { watchProfileWrites } = await import("./watch-writes");

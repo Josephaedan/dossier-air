@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
+import { PROPOSAL_MODELS } from "@/lib/content-source/proposal-models";
 import { logServerError } from "@/lib/log";
 
 // The Latest resume has to follow edits to the Public profile (#15). Edits
@@ -81,6 +82,13 @@ export function watchProfileWrites(client: PrismaClient): PrismaClient {
               await (await import("./queue")).onProfileWrite();
             } catch (error) {
               logServerError("Queueing the Latest resume", error);
+            }
+            if (PROPOSAL_MODELS.has(model)) {
+              try {
+                await (await import("@/lib/content-source/proposal-hook")).onProposalWrite({ model, operation, args, result, profileId: writtenProfileId(model, args, result) });
+              } catch (error) {
+                logServerError("Noting Proposed changes", error);
+              }
             }
             if (PROFILE_CONTENT_MODELS.has(model)) {
               try {

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { clearProposals } from "@/lib/content-source/proposals";
 import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import type { SettingsData } from "@/lib/settings";
@@ -35,6 +36,7 @@ const profileMadeFrom = (settings: SettingsData) => JSON.stringify([settings.pub
  */
 export async function changePublicResume(change: PublicResumeChange): Promise<void> {
   const before = await loadSettings();
+  const profileBefore = await publicProfileId(before);
   await saveSettings({
     publicResume: change.on,
     publicProfileId: change.profileId,
@@ -43,6 +45,8 @@ export async function changePublicResume(change: PublicResumeChange): Promise<vo
     visitorBudgetUsd: change.budgetUsd,
   });
   const after = await loadSettings();
+  // Proposed changes belong to the Public profile: another one's aren't the new one's.
+  if (profileBefore !== (await publicProfileId(after))) await clearProposals();
 
   if (!after.publicResume) {
     if (before.publicResume) await removeLatestResume();

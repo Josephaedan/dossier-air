@@ -58,7 +58,7 @@ Dossier Air forked from Dossier 1.16.0 (upstream commit `4810ce9`, 13 December 2
   - Each request leaves a Lead, with a list in the app, a badge for new ones, and one step to turn it into an Application. Leads keep no Visitor data ([ADR-0010](docs/adr/0010-leads-keep-no-visitor-data.md)).
   - An embed script and an Embed page add all of this to any site.
 - The Public profile as JSON Resume, and signed "profile changed" webhooks for your Portfolio ([Content API](docs/content-api.md)).
-- A Git repository as an optional Content source ([ADR-0002](docs/adr/0002-content-source.md), [format](docs/portfolio-content-format.md)). Connect a repository, import its content with **Sync from portfolio**, or let a push re-sync it through a secret-guarded endpoint and a [sample workflow](docs/examples/sync-portfolio.yml). This is one way for now: edits in Dossier Air are not yet sent back to the repository.
+- A Git repository as an optional Content source ([ADR-0002](docs/adr/0002-content-source.md), [format](docs/portfolio-content-format.md)). Connect a repository, import its content with **Sync from portfolio**, or let a push re-sync it through a secret-guarded endpoint and a [sample workflow](docs/examples/sync-portfolio.yml). Edits of synced entries go back as one rolling pull request: merge it to keep them, or close it to turn them down.
 - Resume import from a Google Doc, and a preview of what an import would change before you choose Merge or Replace ([how it works](docs/import-diff.md)).
 
 **Changed**

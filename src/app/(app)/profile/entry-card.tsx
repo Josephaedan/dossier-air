@@ -4,6 +4,7 @@ import { useId, type ReactNode } from "react";
 
 import { DragHandle, MoveButton } from "@/components/reorder-controls";
 import { Button } from "@/components/ui/button";
+import type { ProposedChange } from "@/generated/prisma/enums";
 import { cn } from "@/lib/cn";
 
 export { DragHandle };
@@ -31,6 +32,7 @@ export function EntryCard({
   used = false,
   note,
   warning,
+  proposed,
   open,
   onToggle,
   onRemove,
@@ -49,6 +51,8 @@ export function EntryCard({
   note?: string;
   /** Something to fix (E33-2): a warning border and this line on the closed card, in place of the note. */
   warning?: string;
+  /** A Proposed change (#24): the entry differs from the Portfolio content, and is marked as such. */
+  proposed?: ProposedChange;
   open: boolean;
   onToggle: () => void;
   onRemove: () => void;
@@ -77,7 +81,10 @@ export function EntryCard({
           )}
         >
           <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-            <span className="text-[15.5px] font-medium">{title}</span>
+            <span className="flex flex-wrap items-baseline gap-x-2 text-[15.5px] font-medium">
+              {title}
+              {proposed && <span className="rounded-full border border-line-card px-2 py-px text-label font-normal text-muted">Proposed change</span>}
+            </span>
             <span className="text-control text-muted">{subtitle || "Not filled in yet"}</span>
             {meta && <span className="text-meta text-muted tabular-nums">{meta}</span>}
             {footnote && <span className="mt-[3px] text-label text-muted">{footnote}</span>}

@@ -7,9 +7,11 @@ import { toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import type { ProposalView } from "@/lib/content-source/proposals";
 import type { SyncResult } from "@/lib/content-source/sync";
 import type { SecretChange } from "@/lib/secrets";
 
+import { ProposedChangesBanner } from "../profile/proposed-changes";
 import { saveContentSource, syncPortfolioNow, type ContentSourceView } from "./content-source-actions";
 import { SettingsSectionIntro } from "./settings-screen";
 
@@ -32,7 +34,7 @@ function formatCounts(result: SyncResult): string {
  * Portfolio content, save repository settings with a scoped token, and trigger
  * "Sync from portfolio".
  */
-export function ContentSourceSection({ initial }: { initial: ContentSourceView }) {
+export function ContentSourceSection({ initial, proposals = null }: { initial: ContentSourceView; proposals?: ProposalView | null }) {
   const track = useTrackSave();
   const [source, setSource] = useState<"dossier" | "git">(initial.source);
   const [repo, setRepo] = useState(initial.repo);
@@ -171,7 +173,7 @@ export function ContentSourceSection({ initial }: { initial: ContentSourceView }
                   hint={
                     tokenState === "unreadable"
                       ? "The saved token can't be read. Enter a new fine-grained GitHub token scoped to this repository."
-                      : "Fine-grained GitHub token with Contents permission for this one repository only."
+                      : "Fine-grained GitHub token for this one repository only, with Contents and Pull requests permission (read and write): edits you make here go back to it as a pull request."
                   }
                   type="password"
                   placeholder="github_pat_..."
@@ -205,6 +207,7 @@ export function ContentSourceSection({ initial }: { initial: ContentSourceView }
             {syncError}
           </p>
         )}
+        {source === "git" && proposals && <ProposedChangesBanner proposals={proposals} />}
         {source === "git" && lastSyncedAt && (
           <p suppressHydrationWarning className="text-meta text-muted">
             Last synced {new Date(lastSyncedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.

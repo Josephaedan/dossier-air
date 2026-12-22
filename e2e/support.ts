@@ -13,6 +13,9 @@ export const FAKE_AI_PORT = 3999;
 export const FAKE_JOBS_PORT = 3998;
 export const FAKE_GOOGLE_PORT = 3997;
 export const FAKE_BLOB_PORT = 3996;
+export const FAKE_GITHUB_PORT = 3995;
+/** The fake GitHub (e2e/fake-github.mts), reached by the app's server and by specs. */
+export const FAKE_GITHUB_URL = `http://127.0.0.1:${FAKE_GITHUB_PORT}`;
 /** The fake private Blob store (e2e/fake-blob.mts), reached by the app's server and by specs. */
 export const FAKE_BLOB_URL = `http://127.0.0.1:${FAKE_BLOB_PORT}`;
 export const PASSWORD = "e2e-password";
@@ -62,6 +65,8 @@ export function appEnv(): Record<string, string> {
     // be well formed, and production without one still fails with "No blob credentials found".
     VERCEL_BLOB_API_URL: FAKE_BLOB_URL,
     BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_e2e_fake",
+    // The Git content adapter (ADR-0002) talks to the fake GitHub, whatever repository a spec connects.
+    DOSSIER_GITHUB_TEST_BASE_URL: FAKE_GITHUB_URL,
     PORT: String(APP_PORT),
   };
 }
@@ -296,4 +301,15 @@ export async function putBlob(pathname: string, body: string, uploadedAt = new D
     body,
   });
   if (!response.ok) throw new Error(`The fake Blob store refused ${pathname}: ${response.status}`);
+}
+
+/** Controls the fake GitHub (e2e/fake-github.mts): a fresh repository with these files, a merge, a close, a push to main, or every request failing with a status. */
+export async function inFakeGitHub(action: "reset" | "push" | "fail" | `merge/${number}` | `close/${number}`, body?: object): Promise<void> {
+  const response = await fetch(`${FAKE_GITHUB_URL}/_test/${action}`, { method: "POST", body: body && JSON.stringify(body) });
+  if (!response.ok) throw new Error(`Fake GitHub ${action}: ${response.status}`);
+}
+
+/** What the fake GitHub holds: its pull requests and each branch's files. */
+export async function fakeGitHub(): Promise<{ pulls: { number: number; state: string; merged: boolean; head: string; html_url: string }[]; files: Record<string, Record<string, string>> }> {
+  return (await fetch(`${FAKE_GITHUB_URL}/_test/state`)).json() as never;
 }

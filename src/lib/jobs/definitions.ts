@@ -24,3 +24,4 @@ import "@/lib/connector/draft";
 import "@/lib/notifications/notify";
 import "@/lib/public-resume/render-job";
 import "@/lib/public-resume/webhook-job";
+import "@/lib/content-source/proposal-job";

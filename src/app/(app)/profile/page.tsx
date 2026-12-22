@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { loadProposalView } from "@/lib/content-source/proposals";
 import { loadProfile } from "@/lib/profile-data";
 import { COUNTRIES } from "@/lib/job-search/countries";
 import { loadDemand } from "@/lib/demand";
@@ -18,7 +19,7 @@ export const metadata: Metadata = { title: "Profile" };
 export default async function ProfilePage({ searchParams }: PageProps<"/profile">) {
   const { section, profile: asked, entry } = await searchParams;
   const profileId = await openProfileId(typeof asked === "string" ? asked : null);
-  const [profile, settings, profiles, levels, workplace, roleUsage, demand] = await Promise.all([
+  const [profile, settings, profiles, levels, workplace, roleUsage, demand, proposals] = await Promise.all([
     loadProfile(profileId),
     loadProfileSettings(profileId),
     listProfiles(),
@@ -26,6 +27,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
     loadProfileWorkplace(profileId),
     loadRoleUsage(profileId),
     loadDemand(profileId),
+    loadProposalView(profileId),
   ]);
   return (
     <ProfileEditor
@@ -41,6 +43,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
       sections={settings.resumeSections}
       roleUsage={roleUsage}
       demand={demand}
+      proposals={proposals}
       entry={typeof entry === "string" ? entry : null}
     />
   );
