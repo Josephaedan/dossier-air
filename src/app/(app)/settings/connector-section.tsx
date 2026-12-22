@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
 import type { PersonalTokenView } from "@/lib/connector/token-options";
 import { copyText } from "@/lib/copy-text";
+import { PRIVACY_URL } from "@/lib/repository";
 
 import { addConnectorRedirect, disconnectApps, removeConnectorRedirect, setConnector } from "./actions";
 import { PersonalTokens } from "./personal-tokens";
@@ -170,9 +171,9 @@ export function ConnectorSection({ initial, address }: { initial: { on: boolean;
             <p>
               What an app reads through the connector goes to whoever runs it. For Claude, that&apos;s Anthropic, with your Claude account, as anything in a chat:
               your profile without its contact details, the postings and applications it works on, and your searches. Private notes and the letter&apos;s sender
-              and signature stay out.{" "}
-              <a href="https://github.com/AienTech/dossier/wiki/Connecting-Claude" target="_blank" rel="noopener noreferrer" className={LINK}>
-                Connecting Claude
+              and signature stay out. The{" "}
+              <a href={`${PRIVACY_URL}#mcp-connector`} target="_blank" rel="noopener noreferrer" className={LINK}>
+                privacy page
               </a>{" "}
               has the details.
             </p>

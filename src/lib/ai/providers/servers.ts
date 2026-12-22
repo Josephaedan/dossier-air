@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { REPOSITORY_URL } from "@/lib/repository";
 import { appVersion } from "@/lib/version";
 
 /**
@@ -54,7 +55,7 @@ export const SERVERS: readonly Server[] = [
     domain: "opencode.ai",
     path: (path) => path.replace(/\/openai(\/v1)?$/, "/v1"),
     headers: () => ({
-      "User-Agent": `Dossier/${appVersion} (+https://github.com/AienTech/dossier)`,
+      "User-Agent": `Dossier/${appVersion} (+${REPOSITORY_URL})`,
       "x-opencode-session": `ses_${randomUUID()}`,
     }),
   },

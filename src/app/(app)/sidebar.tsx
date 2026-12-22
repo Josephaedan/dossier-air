@@ -8,7 +8,6 @@ import type { ColorScheme } from "@/lib/ui-preferences";
 import { JumpTo } from "./jump/jump-to";
 import { NavLinks, type ApplicationsNav } from "./nav-links";
 import type { ProfilesNav } from "./sidebar-profiles";
-import { DiscordLink } from "./repository-link";
 import { SidebarFrame } from "./sidebar-frame";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -20,7 +19,7 @@ function initials(name: string): string {
 
 /**
  * The signed-in sidebar: brand header, "+ New application", navigation, the
- * theme switch, the Discord invite, and the account footer.
+ * theme switch, and the account footer.
  */
 export function Sidebar({
   userName,
@@ -77,9 +76,8 @@ export function Sidebar({
         <NavLinks counts={counts} applications={applications} profiles={profiles} />
       </div>
 
-      <div className="flex flex-col gap-0.5 border-t border-line p-2 group-data-collapsed/sidebar:px-1">
+      <div className="border-t border-line p-2 group-data-collapsed/sidebar:px-1">
         <ThemeToggle serverScheme={colorScheme} />
-        <DiscordLink />
       </div>
 
       <div className="flex items-center gap-2 border-t border-line px-4 py-3 group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:px-1">

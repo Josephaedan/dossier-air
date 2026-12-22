@@ -188,7 +188,7 @@ function ChoicePanel({ choice, onConnected }: { choice: AiChoice; onConnected: (
       </div>
 
       <a href={choice.help} target="_blank" rel="noopener noreferrer" className="self-start text-meta text-muted underline underline-offset-2 hover:text-ink">
-        More help on the wiki <span className="sr-only">(opens in a new tab)</span>
+        More help on the original Dossier&apos;s wiki <span className="sr-only">(opens in a new tab)</span>
       </a>
     </Card>
   );

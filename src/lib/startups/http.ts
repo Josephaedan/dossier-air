@@ -4,6 +4,7 @@ import { lookup as dnsLookup } from "node:dns";
 
 import { env } from "@/lib/env";
 import { fetchHtml, type FetchedPage } from "@/lib/posting-fetch";
+import { PRIVACY_URL } from "@/lib/repository";
 import { appVersion } from "@/lib/version";
 
 // Requests for Startups (#222). Everything goes out under one user agent that
@@ -12,7 +13,7 @@ import { appVersion } from "@/lib/version";
 // end-to-end tests every request goes to the fake server instead
 // (DOSSIER_JOBS_TEST_BASE_URL/startups/<host>/<path>).
 
-const STARTUPS_INFO_URL = "https://github.com/AienTech/dossier/blob/main/PRIVACY.md#startups";
+const STARTUPS_INFO_URL = `${PRIVACY_URL}#startups`;
 export const STARTUPS_USER_AGENT = `Mozilla/5.0 (compatible; Dossier/${appVersion}; +${STARTUPS_INFO_URL})`;
 /** The product token robots.txt rules name. */
 export const ROBOTS_TOKEN = "dossier";

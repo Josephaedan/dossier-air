@@ -26,7 +26,7 @@ describe("AiDataFlows (E34-4)", () => {
       "Your password and keys, stays here",
       "Your applications and notes, stays here",
     ]);
-    expect(within(column).getByRole("link", { name: /Read the privacy page/ })).toHaveAttribute("href", "https://github.com/AienTech/dossier/blob/main/PRIVACY.md");
+    expect(within(column).getByRole("link", { name: /Read the privacy page/ })).toHaveAttribute("href", "https://github.com/Josephaedan/dossier-air/blob/main/PRIVACY.md");
 
     act(() => publishAiChoice({ provider: "OPENAI", baseUrl: "http://localhost:8080/v1" }));
     expect(column).toHaveTextContent(/^Where your data goesNothing leaves this computer\. With OpenAI-compatible chosen/);

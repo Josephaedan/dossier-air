@@ -76,6 +76,14 @@ describe("the setup guide's job search step (E22-9)", () => {
     expect(setPortalOn).not.toHaveBeenCalled();
   });
 
+  it("links to the job sources guide, labelled as the original Dossier's wiki", () => {
+    open(view(["JSEARCH"]));
+    expect(screen.getByRole("link", { name: /Which portal is for you\? On the original Dossier's wiki/ })).toHaveAttribute(
+      "href",
+      expect.stringContaining("https://github.com/AienTech/dossier/wiki/Choosing-a-job-source"),
+    );
+  });
+
   it("switches on the free portals for the kind of work when none is on yet", async () => {
     const user = userEvent.setup();
     open();
