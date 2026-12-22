@@ -611,19 +611,77 @@ export function parsePortfolioFiles(files: readonly ContentFile[], options: { co
   return result;
 }
 
+/** A line of a body as a bullet reads it: trimmed, without its list marker. */
+const bulletKey = (line: string) => line.trim().replace(/^[-*]\s+/, "");
+
 /**
- * Gives a serialized file the body of the file it came from, when both say the same (the same
- * bullets, or the same notes), so editing other fields leaves the file's own layout alone.
+ * The body of a file with the lines the bullets changed edited and the rest left as written (prose, blank lines,
+ * `*` markers, indentation): a line that's still there keeps its text, one that changed takes the place of the line
+ * it replaced (with its marker), a new one is added as a `- ` bullet, a removed one goes.
+ */
+function mergeBody(originalBody: string, nextBody: string): string {
+  const raws = originalBody.split("\n");
+  const old: { raw: string; key: string; blanksAfter: number }[] = [];
+  for (const raw of raws) {
+    if (raw.trim()) old.push({ raw, key: bulletKey(raw), blanksAfter: 0 });
+    else if (old.length > 0) old[old.length - 1].blanksAfter += 1;
+  }
+  const next = nextBody.split("\n").map(bulletKey).filter(Boolean);
+
+  // The longest run of lines both have, in order.
+  const common: number[][] = Array.from({ length: old.length + 1 }, () => new Array<number>(next.length + 1).fill(0));
+  for (let i = old.length - 1; i >= 0; i -= 1) {
+    for (let j = next.length - 1; j >= 0; j -= 1) {
+      common[i][j] = old[i].key === next[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+    }
+  }
+
+  // Nothing of the old body is left: the new one is written as it comes.
+  if (common[0][0] === 0) return nextBody;
+
+  const out: string[] = [];
+  const emit = (line: { raw: string; blanksAfter: number }, text: string) => {
+    out.push(text);
+    for (let blank = 0; blank < line.blanksAfter; blank += 1) out.push("");
+  };
+  // What's between two lines both have: the old lines there are replaced, in order, by the new ones, and the rest added or dropped.
+  const gap = (oldFrom: number, oldTo: number, nextFrom: number, nextTo: number) => {
+    const paired = Math.min(oldTo - oldFrom, nextTo - nextFrom);
+    for (let k = 0; k < paired; k += 1) emit(old[oldFrom + k], `${/^\s*(?:[-*]\s+)?/.exec(old[oldFrom + k].raw)![0]}${next[nextFrom + k]}`);
+    for (let j = nextFrom + paired; j < nextTo; j += 1) out.push(`- ${next[j]}`);
+  };
+  let i = 0;
+  let j = 0;
+  let oldFrom = 0;
+  let nextFrom = 0;
+  while (i < old.length && j < next.length) {
+    if (old[i].key === next[j]) {
+      gap(oldFrom, i, nextFrom, j);
+      emit(old[i], old[i].raw);
+      i += 1;
+      j += 1;
+      oldFrom = i;
+      nextFrom = j;
+    } else if (common[i + 1][j] >= common[i][j + 1]) i += 1;
+    else j += 1;
+  }
+  gap(oldFrom, old.length, nextFrom, next.length);
+  return out.join("\n").trim();
+}
+
+/**
+ * Gives a serialized file the body of the file it came from, as far as the two say the same, so editing
+ * fields or one bullet leaves the rest of the file's own layout alone.
  */
 export function keepOriginalBody(serialized: string, original: string | null | undefined, kind: ContentKind): string {
   if (!original || kind === "technologies") return serialized;
   const next = parseFrontmatterStrict(serialized);
   const old = parseFrontmatterStrict(original);
   if (!next.ok || !old.ok || next.body === old.body) return serialized;
-  const same = kind === "education" ? next.body === old.body : parseBullets(next.body) === parseBullets(old.body);
-  if (!same) return serialized;
+  const body = kind === "education" ? (next.body === old.body ? old.body : next.body) : mergeBody(old.body, next.body);
+  if (body === next.body) return serialized;
   const end = serialized.indexOf("\n---", 3) + 4;
-  return old.body ? `${serialized.slice(0, end)}\n\n${old.body}\n` : `${serialized.slice(0, end)}\n`;
+  return body ? `${serialized.slice(0, end)}\n\n${body}\n` : `${serialized.slice(0, end)}\n`;
 }
 
 // ─── Serializers (round-trip write-back) ─────────────────────────────────────
