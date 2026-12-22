@@ -10,7 +10,7 @@ The **Deploy with Vercel** button in the [README](../README.md) opens Vercel's p
 - `DOSSIER_SECRET`: a random string of 32 characters or more (step 2).
 - `CRON_SECRET`: a second random string of 32 characters or more (step 2).
 
-Then add a database: add **Neon** from the Vercel Marketplace and connect it to this project. Its integration sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you. Vercel then builds the project and deploys it to production.
+Then add a database: add **Neon** from the Vercel Marketplace and connect it to this project. Its integration sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you. Also connect a **Blob** store from the project's **Storage** tab: it keeps the files that outlive a request, such as PDF downloads, backups and the Latest resume (see `BLOB_READ_WRITE_TOKEN` in step 4). Vercel then builds the project and deploys it to production.
 
 Preview deployments (any branch or pull request) get no database. Their builds don't touch it, and they stay behind Vercel's deployment protection.
 
@@ -145,11 +145,11 @@ Gmail and Google Calendar need an OAuth client of type **Web application** in Go
 | `DOSSIER_GOOGLE_CLIENT_ID` | The OAuth client ID. |
 | `DOSSIER_GOOGLE_CLIENT_SECRET` | The OAuth client secret. Stored encrypted. |
 
-### Data directory and backups
+### Blob storage and backups
 
 | Variable | What it is |
 | --- | --- |
-| `DOSSIER_DATA_DIR` | Where backups and PDF zips are written. The default `/data` is not writable on Vercel. Leave it unset: backups and zips move to Blob storage with issue #12, and until then they don't work on Vercel. |
+| `BLOB_READ_WRITE_TOKEN` | The token for the private Vercel Blob store that keeps backups, PDF zips, large imports, PDFs waiting to be downloaded and the Latest resume. Vercel sets it when you connect a Blob store to the project (**Storage** tab). Without it, those features fail: there is no fallback to a local folder. |
 | `DOSSIER_BACKUP_RETENTION_DAYS` | How many days of nightly backups to keep. Default 14, at least 1. |
 
 ### Test-only variables
@@ -162,7 +162,7 @@ These are for Dossier Air's own end-to-end tests. Never set them on a deployment
 | `DOSSIER_GOOGLE_TEST_BASE_URL` | Points Google sign-in and APIs at a fake service. |
 | `DOSSIER_TYPESAFE_TEST_BASE_URL` | Points Jev's TypeSafe calls at a fake service. |
 | `DOSSIER_GITHUB_TEST_BASE_URL` | Points GitHub Content source requests at a fake service. |
-| `DOSSIER_API_URL` | The project's backend. The default is the real one; set it only for development against a local copy. |
+| `DOSSIER_API_URL` | Where the portal catalog is read from. The default is the upstream project's server, `https://api.dossier.aien.me/v1`; set it only for development against a local copy. |
 
 ## 5. Check the deployment
 
@@ -193,7 +193,7 @@ Then turn the workflow on under the **Actions** tab if GitHub has left it off. G
 
 ## Troubleshooting
 
-- **"Invalid environment"** in the function logs: a variable is missing or wrong. The message names it. It never echoes a value.
+- **"Invalid environment"** in the function logs: a variable is missing or wrong. The message names it. It leaves out the values of passwords, keys and secrets.
 - **The build fails with "The production build needs DATABASE_URL"**: add `DATABASE_URL` for the Production environment.
 - **Migrations fail on a pooled URL**: set `DIRECT_URL` to the direct string.
 - **The smoke test can't sign in**: `SMOKE_PASSWORD` must be the password whose hash is `DOSSIER_PASSWORD`.

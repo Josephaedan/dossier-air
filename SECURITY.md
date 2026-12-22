@@ -1,48 +1,102 @@
 # Security
 
-Dossier is a single-user app you run on your own server. It holds your career history, your job applications and, if you use a hosted model, an AI provider's API key. This page covers what protects that data, what it expects from your setup, and how to report a problem. What Dossier keeps, for how long and who receives what is in [PRIVACY.md](PRIVACY.md).
+Dossier Air is a single-user app you deploy to a host of your own, such as Vercel, with a PostgreSQL database. It holds your career history, your job applications and, if you use a hosted model, an AI provider's API key. If you turn on the Public resume, a few of its addresses are open to anyone. This page covers what protects that data, which addresses are public, which secrets it uses, what it expects from your setup, and how to report a problem. What Dossier Air keeps, for how long and who receives what is in [PRIVACY.md](PRIVACY.md).
 
 ## Reporting a vulnerability
 
 Please report it privately through GitHub: on the repository's **Security** tab, choose **Report a vulnerability**. Don't open a public issue for it.
 
-## What Dossier does
+## What Dossier Air does
 
-- **Sign-in.** One password, kept only as an argon2id hash in `DOSSIER_PASSWORD`, so the environment doesn't reveal it; the server won't start with the password itself there. The session is an encrypted, HttpOnly, SameSite=Lax cookie, marked Secure over HTTPS. Failed sign-ins are rate-limited per IP and overall. See [Sign-in](DEVELOPMENT.md#sign-in).
-- **Every request checks the session.** The proxy only does a quick check before a page renders, so each page, Server Action and route handler checks the session again next to the data. Server Actions go through `action()`, route handlers through `route()`, and a test (`src/lib/session-audit.test.ts`) fails when one doesn't. The only exceptions are signing in and signing out.
-- **Cross-site requests.** Next.js refuses Server Actions from another origin, and `route()` does the same for route handlers.
-- **Content-Security-Policy.** Every page gets a policy with a fresh nonce: scripts run only when they carry it, nothing loads from other hosts, and no other site may frame Dossier. `next.config.ts` adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy` and `Permissions-Policy` to every response.
-- **API keys.** Stored encrypted with a key derived from `DOSSIER_SECRET`, never sent to the browser, never logged. The AI provider's key and the job sources' keys each have their own derived key, and each job source's key only goes to that source. The AI server's address is yours to set, so when a request carries a key, Dossier doesn't follow a redirect to another host.
-- **Job sources.** Find jobs is off until a source is chosen. Searches go from the server to that source's fixed address only, with a time and size limit; the browser never talks to a job source. A link in a result is kept only when it's `http(s)`, and postings sent back from the browser are checked the same way. Fetching the rest of a posting goes through the same guarded fetcher as Fetch, so it never reaches the server's own network.
-- **Google.** Gmail and Calendar are off until you enter your own OAuth client and connect. Signing in is OAuth's authorization code flow with a `state` signed by a key derived from `DOSSIER_SECRET`, valid for 10 minutes, and the callback needs your session too. The refresh token and the client's secret are stored encrypted, each with its own derived key, and never sent to the browser or logged; access tokens stay in the server's memory. Dossier asks only for the permissions of the features you choose (sending, reading, free/busy and events), and every send needs your confirmation.
-- **Errors.** Unexpected errors are logged on the server without the data involved; the browser only gets a generic message.
+- **Sign-in.** One password, kept only as an argon2id hash in `DOSSIER_PASSWORD`, so the environment doesn't reveal it; the server won't start with the password itself there. The session is an encrypted, HttpOnly, SameSite=Lax cookie, marked Secure over HTTPS. Failed sign-ins are rate-limited per IP, per browser that signed in before, and overall. See [Sign-in](DEVELOPMENT.md#sign-in).
+- **Every request checks the session, unless it's one of the open addresses below.** The proxy does a quick check before a page renders, so each page, Server Action and route handler checks the session again next to the data. Server Actions go through `action()`, route handlers through `route()`, and a test (`src/lib/session-audit.test.ts`) fails when one doesn't. The exceptions are signing in and out, and the addresses listed under [Open addresses](#open-addresses), each of which does its own check.
+- **Cross-site requests.** Next.js refuses Server Actions from another origin, and `route()` does the same for route handlers. The Public resume's addresses answer a browser only for the sites you list (see below).
+- **Content-Security-Policy.** Every page gets a policy with a fresh nonce: scripts run only when they carry it, no scripts, fonts or images load from other hosts, and the one other address a page may connect to is Vercel Blob's upload address, for an import too big for a request. No other site may frame Dossier Air, except through the two PDF addresses of the Public resume, which allow your Allowed sites to show them (`frame-ancestors`). `next.config.ts` adds `X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` to every response, `X-Frame-Options` to every response but those two addresses, and `Cross-Origin-Opener-Policy` behind HTTPS.
+- **API keys and secrets.** Stored encrypted with keys derived from `DOSSIER_SECRET`, not sent back to the browser (Settings shows whether one is saved and how it ends), and kept out of the logs. The AI provider's key, the job sources' keys, the scoring models' keys, the Google client's secret and token, the GitHub token and the notification and webhook secrets each have their own derived key, and each job source's key goes to that source. The AI server's address is yours to set, so when a request carries a key, Dossier Air doesn't follow a redirect to another host.
+- **Job sources.** Find jobs is off until a source is chosen. Searches go from the server to the hosts that source's config lists, with a time and size limit; the browser doesn't talk to a job source. A portal you add yourself shows every host it can reach before you add it, and reaches only hosts on the public internet. A link in a result is kept as a link only when it's `http(s)`, and postings sent back from the browser are checked the same way. Fetching the rest of a posting goes through the same guarded fetcher as Fetch, which refuses addresses on the server's own network.
+- **Google.** Gmail and Calendar are off until you enter your own OAuth client and connect. Signing in is OAuth's authorization code flow with a `state` signed by a key derived from `DOSSIER_SECRET`, valid for 10 minutes, and the callback needs your session too. The refresh token and the client's secret are stored encrypted, each with its own derived key, and are kept out of the browser and the logs; access tokens stay in the server's memory. Dossier Air asks for the permissions of the features you choose (sending, reading, free/busy and events, and reading one Google Doc for a resume import), and every send needs your confirmation.
+- **Errors.** Unexpected errors are logged on the server without the data involved; the browser gets a generic message.
+
+## Open addresses
+
+These answer without a session. Each is meant to, and each checks something else.
+
+| Address | Who calls it | What it checks |
+|---|---|---|
+| `/login`, and signing out | You | The password; failed attempts are rate-limited |
+| `/api/health` | A health check | Nothing. It answers with `ok` or `unavailable`, the version and whether the database answers |
+| `/api/public/*`: `resume`, `resume/preview`, `profile`, `embed.js`, `tailor` and `tailor/<id>` | Visitors' browsers and your Portfolio's build | Every one is made with `publicApi()`: it answers a bare 404 while the Public resume is off or the Public profile you chose is deleted, and a browser from another site only if you list it under Allowed sites. A request with no `Origin`, such as a plain link or a build step, always passes |
+| `/api/schedule/*` | Vercel's schedule, GitHub Actions | `CRON_SECRET` as `Authorization: Bearer <secret>`, compared in constant time. Without a secret set, every call is refused |
+| `/api/content-source/sync` | A workflow in your content repository | `CONTENT_SYNC_SECRET` the same way |
+| `/api/internal/render-latest-resume` | Your own deployment, on Vercel | A token only your deployment can make: an HMAC of the task's ID and an expiry, valid for a minute, from a key derived from `DOSSIER_SECRET`, checked before any database work |
+| `/api/google/callback` | Google's redirect | Your session and the signed `state` |
+| `/api/mcp`, `/api/oauth/*` and `/.well-known/oauth-*` | Claude and other apps | An OAuth access token or a personal token. They answer 404 while the MCP connector is off |
+| `/print/*` | The Chromium that prints PDFs | A token for that one page, valid for a minute, sent in a header; your session works too |
+
+## The Public resume
+
+Turning it on lets strangers get your Latest resume and ask for a Tailored resume, and costs you money when they do. What limits that:
+
+- **Public fields.** Email, city and country and links are on by default; phone number and street address are off. Your date of birth, references, facts about you, photo and the items you keep off resumes aren't in the Latest resume, the Content API or a Tailored resume.
+- **Allowed sites** limit which sites a browser lets call the public addresses. They don't hide anything from a plain link or another program: the Latest resume and the Content API answer anyone who asks while the Public resume is on.
+- **Postings are read as text.** A Tailored resume is made from a posting the Visitor pastes or uploads (a PDF, Word or text file, up to 4 MB), and the text is limited to 20,000 characters. A Visitor can't give a link for the server to fetch, and links in the text aren't followed.
+- **Bot check.** On Vercel, each tailoring request is checked with Vercel BotID before anything is read, and a request judged automated is refused. Elsewhere there's no bot check.
+- **Rate limits.** 3 Tailored resumes an hour and 10 a day for each address, counted on a keyed hash of the address. See [PRIVACY.md](PRIVACY.md#what-visitors-and-leads-leave-behind).
+- **Visitor budget.** Visitors' AI use is counted in estimated dollars per UTC month, apart from your own, and tailoring pauses once it reaches the budget you set (US$5 by default). Set a spend limit at your AI provider too: the estimate is a guide.
+- **The fact guard** is always on for Visitors, even if you turned strict mode off for your own documents, and a Tailored resume never includes a cover letter.
+- **Tailored PDFs** are made available at an address with a random ID for 30 minutes.
 
 ## AI and untrusted text
 
-A job posting, or a reply from Gmail, is text someone else wrote, and it goes into prompts. It could try to steer the model ("ignore your instructions and…"). What limits the damage:
+A job posting, a reply from Gmail, and a posting a Visitor gives are text someone else wrote, and they go into prompts. They could try to steer the model ("ignore your instructions and…"). What limits the damage:
 
-- The model has no tools: it can't read your other data, browse or change anything. It only returns text.
-- What it returns is shown as plain text, never as HTML, and checked against a schema before it's saved.
+- The model has no tools: it can't read your other data, browse or change anything. It returns text.
+- What it returns is shown as plain text, not as HTML, and checked against a schema before it's saved.
 - The fact guard flags claims in a draft that your profile doesn't back up.
 - You read every document before you send it, and a drafted answer to a mail only goes out when you confirm it.
 - Reading a mail only suggests a status for its application, which you take up or not.
+- A Visitor's posting can shape their own Tailored resume and the Lead you read, which is shown as text. The Visitor gets back only a resume made from your Public profile.
 
 So the worst a hostile posting or mail can do is get odd wording into its own draft, or suggest the wrong status.
 
+## Secrets
+
+| Secret | What it does | If it leaks, or changes |
+|---|---|---|
+| `DOSSIER_PASSWORD` | A hash of your sign-in password | The hash can be attacked offline, so use a long password. A different hash signs every session out |
+| `DOSSIER_SECRET` | Signs sessions and the connector's tokens, and every key that encrypts a saved secret or hashes a Visitor's address | Someone with it and your database can read your saved keys. Changing it signs you out, signs apps out, revokes personal tokens and makes saved API keys unreadable: enter them again |
+| `CRON_SECRET` | Lets the schedule endpoints run | Anyone with it can make the endpoints do the work that is due, which can cost AI and portal requests. Rotate it in Vercel and in the repository's secrets |
+| `CONTENT_SYNC_SECRET` | Lets a content repository's workflow sync the Public profile | Anyone with it can trigger a sync, which reads your repository and re-renders the Latest resume |
+| `BLOB_READ_WRITE_TOKEN` | Reads and writes your private Blob store: backups, zips, the Latest resume | Anyone with it can read your backups. Rotate it in Vercel |
+| `DOSSIER_AI_KEY` and the keys saved in Settings | Your AI provider, job portals, scoring models | They spend your credit or quota. Revoke them at the provider |
+| The GitHub token of the Content source | Reads one repository | Make it fine-grained, scoped to that repository's contents. Dossier Air only reads |
+| Each Portfolio webhook's signing secret | Lets your Portfolio check that a `profile.changed` call came from Dossier Air | Remove the webhook and add it again for a new one |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Set by Vercel when you turn on Protection Bypass for Automation. On a preview deployment, the render handoff sends it to that preview's own address so Deployment Protection lets the call through | It also opens the preview to anyone who has it. Not needed in production |
+
+`DATABASE_URL` and `DIRECT_URL` hold your database's password.
+
 ## Running it safely
 
-- **Use HTTPS.** Put Dossier behind a reverse proxy that ends TLS (Caddy, Traefik, nginx). Set `Strict-Transport-Security` there. Dossier adds `upgrade-insecure-requests` to its policy when the proxy says the request came over HTTPS (`X-Forwarded-Proto`).
-- **Don't expose port 3000 directly.** Rate limiting trusts the last `X-Forwarded-For` entry, which is only the real client behind a proxy.
-- **Pick a long `DOSSIER_SECRET`** and keep it with your backups: without it, saved API keys can't be read. Changing it or the password signs out every session.
-- **Keep it updated.** Settings → About tells you when a new version is out.
+- **Use HTTPS.** Vercel serves your deployment over HTTPS. If you host elsewhere, put Dossier Air behind a reverse proxy that ends TLS and sets `X-Forwarded-Proto`; Dossier Air adds `upgrade-insecure-requests` to its policy when that header says the request came over HTTPS.
+- **Don't expose the server directly.** Rate limits take the address from the last `X-Forwarded-For` entry, which is the real client only behind a proxy or platform that appends it. Vercel does.
+- **Pick long secrets** (at least 32 random characters for `DOSSIER_SECRET`, `CRON_SECRET` and `CONTENT_SYNC_SECRET`) and keep `DOSSIER_SECRET` with your backups: without it, saved API keys can't be read.
+- **Keep Deployment Protection on for previews.** Preview deployments run the same code and get no database, but they can still be reached.
+- **Keep it updated.** Nothing tells you when a new version is out: watch the repository. No update bot is set up in it, so dependency updates are made by hand.
 
 ## Dependencies
 
-Dependabot proposes updates once a week, for the npm packages, GitHub Actions and Docker images. Advisories that `yarn npm audit --all --recursive` still reports, checked on 28 September 2026:
+`yarn npm audit --all --recursive` reported these on 22 December 2026. They are what the audit prints, not a review of whether the affected code is reachable in Dossier Air:
 
-| Package | Advisory | Why it's accepted |
+| Package | Advisories | Pulled in by |
 |---|---|---|
-| `deepmerge-ts` 7.1.5, from `@prisma/config` | Stack exhaustion on recursive objects ([GHSA-ggr8-5vv4-36mx](https://github.com/advisories/GHSA-ggr8-5vv4-36mx)) | Only merges Prisma's own config when its CLI starts; no user input reaches it. The fix is in 8.x, which Prisma doesn't support yet. |
-| `eslint` 9 | Version no longer supported | Development only. Waits for `eslint-config-next` to support ESLint 10. |
+| `tar` 7.5.22 | 23, high and moderate | `node-gyp`, through the optional macOS `fsevents` |
+| `cross-spawn` 7.0.6 | 3, critical and high | ESLint |
+| `minimatch` 10.2.6 | 2, moderate | typescript-eslint |
+| `eslint` 9.39.5 | No longer supported | Development only. Waits for `eslint-config-next` to support ESLint 10 |
+| `semver` 6.3.1 and 7.8.5 | 2, moderate | `eslint-plugin-import` and Next.js, through `sharp` |
+| `css-what` 6.2.2 | 3, moderate | `node-html-parser`, through `css-select` |
+| `parse5` 8.0.1 | 1, high | `@types/jsdom` |
+| `effect` 3.20.0 | 1, high | Prisma's config tool, `@prisma/config` |
+| `mysql2` 3.24.4 | 1, high | Prisma's CLI |
 
-`mysql2`, which Prisma's CLI ships but Dossier never loads (it uses PostgreSQL), is pinned to a patched release in `package.json` `resolutions`. Remove the pin once Prisma updates it.
+`mysql2`, which Prisma's CLI ships but Dossier Air doesn't load (it uses PostgreSQL), is pinned in `package.json` `resolutions`. The pin predates the fix for the advisory above, so move or remove it once Prisma updates.
