@@ -98,6 +98,9 @@ Vercel's Hobby plan runs its schedules once a day. The frequent work (the job ag
 | `DOSSIER_PUBLIC_URL` | The address the app is reached at, e.g. `https://dossier.example.com`. Google's sign-in redirects to it, and Chromium opens the print pages there to make PDFs, so set it to your production domain. Without it, the app uses the address of each request, which changes between deployments, and PDFs are printed from `VERCEL_URL`, which Deployment Protection blocks. |
 | `VERCEL` | Set by Vercel; don't set it yourself. It tells the app to print PDFs with the serverless Chromium. |
 | `VERCEL_URL` | Set by Vercel to the deployment's own address. PDFs are printed from it when `DOSSIER_PUBLIC_URL` is unset. |
+| `VERCEL_ENV` | Set by Vercel: `production`, `preview` or `development`. It decides where the Latest resume's background render is handed to (the app's own render route): in production `DOSSIER_PUBLIC_URL`, else the production domain; on previews the preview's own address. |
+| `VERCEL_PROJECT_PRODUCTION_URL` | Set by Vercel to the project's production domain. The render handoff calls it in production when `DOSSIER_PUBLIC_URL` is unset. |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Set by Vercel once you turn on **Protection Bypass for Automation** (Project → Settings → Deployment Protection). On previews, the render handoff sends it to the preview's own address so Deployment Protection lets it through; without it previews fall back to `DOSSIER_PUBLIC_URL`. It covers the handoff only: printing doesn't send it, so a preview behind Deployment Protection still can't print its own pages. Not needed in production. |
 
 ### Time zone
 

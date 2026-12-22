@@ -9,15 +9,18 @@ describe("next.config's file tracing for serverless Chromium", () => {
   it("ships the Chromium build only with the functions that print PDFs", () => {
     const includes = nextConfig.outputFileTracingIncludes ?? {};
     const shippedWith = Object.keys(includes).filter((route) => includes[route].some((file) => file.includes("@sparticuz/chromium")));
-    expect(shippedWith.sort()).toEqual(["/api/content-source/sync", "/api/pdf", "/api/public/resume", "/api/public/tailor", "/applications/**", "/settings"]);
+    expect(shippedWith.sort()).toEqual(["/api/content-source/sync", "/api/internal/render-latest-resume", "/api/pdf", "/api/public/tailor", "/applications/**", "/settings"]);
   });
 
-  it("ships it with the Latest resume and its thumbnail, whose 503 queues a render in the same function", () => {
-    // queueLatestResume({ visitor: true }) runs the job in after(), so the render happens inside these functions.
+  it("leaves it out of the Latest resume and its thumbnail, whose 503 hands the render to the render route (#62)", () => {
+    // queueLatestResume({ visitor: true }) hands the job off on Vercel, so nothing renders in these functions.
+    // Next matches keys as substrings, so check every public address and the render route against them all.
     const includes = nextConfig.outputFileTracingIncludes ?? {};
     const reaches = (route: string) => Object.keys(includes).some((key) => route.includes(key) && includes[key].some((file) => file.includes("@sparticuz/chromium")));
-    expect(reaches("/api/public/resume")).toBe(true);
-    expect(reaches("/api/public/resume/preview")).toBe(true);
+    expect(reaches("/api/public/resume")).toBe(false);
+    expect(reaches("/api/public/resume/preview")).toBe(false);
+    expect(reaches("/api/public/profile")).toBe(false);
+    expect(reaches("/api/internal/render-latest-resume")).toBe(true);
   });
 
   it("leaves it out of the held-PDF downloads, which only read the Blob store", () => {

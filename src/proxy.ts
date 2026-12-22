@@ -74,9 +74,10 @@ export const config = {
   matcher: [
     // Everything except the health check, the schedule endpoints (they check
     // the CRON_SECRET themselves, with no session: ADR-0003), the automatic
-    // portfolio sync endpoint (checks CONTENT_SYNC_SECRET itself: #23), Next.js'
+    // portfolio sync endpoint (checks CONTENT_SYNC_SECRET itself: #23), the
+    // render handoff the app makes to itself (checks its own token: #62), Next.js'
     // own assets (scripts, styles, fonts, images), the dev server's hot-reload
     // socket and public files.
-    "/((?!api/health(?:/|$)|api/schedule/|api/content-source/sync(?:/|$)|_next/static/|_next/image|_next/hmr|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)",
+    "/((?!api/health(?:/|$)|api/schedule/|api/content-source/sync(?:/|$)|api/internal/render-latest-resume(?:/|$)|_next/static/|_next/image|_next/hmr|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)",
   ],
 };

@@ -2,7 +2,8 @@ import "server-only";
 
 import { JobStatus } from "@/generated/prisma/enums";
 import { lockForTransaction } from "@/lib/db-lock";
-import { scheduleJob } from "@/lib/jobs/runner";
+import { failStalledJobs, failStrandedJobs, scheduleJob } from "@/lib/jobs/runner";
+import { onVercel } from "@/lib/pdf/browser-launch";
 import { prisma } from "@/lib/prisma";
 
 import { LATEST_RESUME_JOB_KEY, RENDERING_STEP, renderLatestResumeJob } from "./render-job";
@@ -27,6 +28,12 @@ export async function queueLatestResume({ visitor = false }: { visitor?: boolean
   const where = { key: LATEST_RESUME_JOB_KEY, type: renderLatestResumeJob.type };
   const queued = await prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, QUEUE_LOCK);
+    // A job whose caller stopped before handing it on (#62) would fold every later request into
+    // itself for good, so a stranded one is failed first.
+    if (onVercel()) {
+      await failStalledJobs(where, tx);
+      await failStrandedJobs(where, tx);
+    }
     const unfinished = await tx.job.findMany({ where: { ...where, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } }, select: { status: true, step: true } });
     // One that hasn't started to render will read the data as it is when it does.
     if (unfinished.some((job) => job.status === JobStatus.QUEUED || job.step !== RENDERING_STEP)) return null;
