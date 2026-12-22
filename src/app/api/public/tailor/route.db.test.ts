@@ -30,12 +30,8 @@ import { OPTIONS, POST } from "./route";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 const ai = vi.hoisted(() => ({ current: undefined as unknown, calls: [] as ChatCall[] }));
-const botid = vi.hoisted(() => ({
-  checkBotId: vi.fn(async () => ({ isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false })),
-}));
 const vercel = vi.hoisted(() => ({ onVercel: vi.fn(() => false) }));
 
-vi.mock("botid/server", () => ({ checkBotId: botid.checkBotId }));
 vi.mock("@/lib/pdf/browser-launch", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/pdf/browser-launch")>()),
   onVercel: vercel.onVercel,
@@ -192,8 +188,6 @@ function installMockAi(overrides: {
 
 beforeEach(async () => {
   latestResumeTiming.ms = 60_000;
-  botid.checkBotId.mockReset();
-  botid.checkBotId.mockResolvedValue({ isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false });
   vercel.onVercel.mockReset();
   vercel.onVercel.mockReturnValue(false);
   vi.mocked(renderPdf).mockClear();
@@ -312,35 +306,21 @@ describe("POST /api/public/tailor: access & CORS", () => {
 });
 
 describe("POST /api/public/tailor: abuse guards (#17)", () => {
-  it("rejects automated bot requests with 403 on Vercel before rate limit or AI calls", async () => {
+  it("tailors a Visitor's posting on Vercel when no BotID headers are sent", async () => {
     await changePublicResume({ on: true });
     await saveSettings({ publicOrigins: [ME] });
     vercel.onVercel.mockReturnValue(true);
-    botid.checkBotId.mockResolvedValue({ isHuman: false, isBot: true, isVerifiedBot: false, bypassed: false });
 
     const response = await POST(
       postRequest({ posting: POSTING }, { origin: ME, "x-forwarded-for": "203.0.113.55" }),
       undefined as never,
     );
-    expect(response.status).toBe(403);
-    expect(response.headers.get("access-control-allow-origin")).toBe(ME);
-    expect(await response.json()).toEqual({
-      error: "Automated requests aren't allowed. Try again from a regular browser.",
-      kind: "bot",
-    });
-    expect(ai.calls).toHaveLength(0);
-    expect(await prisma().visitorRateLimit.count()).toBe(0);
-  });
-
-  it("skips BotID off Vercel so self-hosted production runs do not 500", async () => {
-    await changePublicResume({ on: true });
-    vercel.onVercel.mockReturnValue(false);
-    botid.checkBotId.mockRejectedValue(new Error("The 'x-vercel-oidc-token' header is missing"));
-
-    const response = await POST(postRequest({ posting: POSTING }), undefined as never);
     expect(response.status).toBe(200);
-    await readSse(response);
-    expect(botid.checkBotId).not.toHaveBeenCalled();
+    expect(response.headers.get("access-control-allow-origin")).toBe(ME);
+    const events = await readSse(response);
+    expect(events.at(-1)?.event).toBe("result");
+    expect(ai.calls.length).toBeGreaterThan(0);
+    expect(await prisma().visitorRateLimit.count()).toBe(1);
   });
 
   it("refuses oversized raw bodies (>256 KB) and >20,000 char postings without consuming the rate limit", async () => {

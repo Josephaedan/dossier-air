@@ -6,7 +6,6 @@ import { logServerError } from "@/lib/log";
 import { messages } from "@/lib/messages";
 import { prisma } from "@/lib/prisma";
 import { publicApi } from "@/lib/public-resume/api";
-import { verifyVisitorBot } from "@/lib/public-resume/bot-check";
 import { loadVisitorBudgetStatus } from "@/lib/public-resume/budget-data";
 import {
   extractPostingFromFile,
@@ -25,7 +24,7 @@ import { loadSettings } from "@/lib/settings-data";
 
 // Public Tailored resume endpoint (#16, #17, #18, #19, ADR-0009, ADR-0010):
 // accepts pasted posting text (JSON or multipart `posting`) or an uploaded PDF,
-// Word (.docx), or text file (multipart `file`). Checks Vercel BotID, posting
+// Word (.docx), or text file (multipart `file`). Checks posting
 // size, the monthly Visitor budget, and hashed per-address rate limits before
 // streaming progress events (reading, matching, writing, rendering) as SSE,
 // ending with Match notes (requirements met and gaps) and a link to the PDF.
@@ -119,13 +118,7 @@ async function readJsonPosting(request: Request): Promise<PostingInput> {
 
 const handle = publicApi(
   async (request) => {
-    // 1. Bot check before reading the body, counting rate limits, or calling AI.
-    const botCheck = await verifyVisitorBot();
-    if (!botCheck.ok) {
-      return Response.json({ error: botCheck.error, kind: "bot" }, { status: 403 });
-    }
-
-    // 2. Read and size-check the posting (pasted JSON or an uploaded file)
+    // 1. Read and size-check the posting (pasted JSON or an uploaded file)
     // before rate limits and AI calls.
     const input =
       normalizedMime(request.headers.get("content-type")) === "multipart/form-data"
@@ -133,7 +126,7 @@ const handle = publicApi(
         : await readJsonPosting(request);
     if (!input.ok) return input.response;
 
-    // 3. Monthly Visitor budget: a paused install answers before counting the
+    // 2. Monthly Visitor budget: a paused install answers before counting the
     // Visitor's rate limit.
     const now = new Date();
     const origin = publicOrigin(request);
@@ -152,7 +145,7 @@ const handle = publicApi(
       );
     }
 
-    // 4. Per-address hashed rate limit (3/hour, 10/day) before any AI call.
+    // 3. Per-address hashed rate limit (3/hour, 10/day) before any AI call.
     const limit = await consumeTailorRateLimit(prisma, clientIp(request.headers));
     if (!limit.allowed) {
       return Response.json(
@@ -171,7 +164,7 @@ const handle = publicApi(
       );
     }
 
-    // 5. SSE tailoring stream.
+    // 4. SSE tailoring stream.
     const { posting } = input;
     const encoder = new TextEncoder();
 
