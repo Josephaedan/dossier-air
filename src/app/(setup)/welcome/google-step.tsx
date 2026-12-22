@@ -69,8 +69,8 @@ export function GoogleStep({
             {addressProblem === "ip"
               ? "Google needs a name, such as jobs.example.com, rather than numbers such as 192.168.1.20."
               : "Google needs an address that starts with https://, unless it's localhost."}{" "}
-            Dossier Air is at <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{new URL(redirectUri).origin}</span>. Give it a domain name with https (the
-            deployment guide in this repository&apos;s docs shows how), or skip this step for now.
+            Dossier Air is at <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{new URL(redirectUri).origin}</span>. Give it a domain name with https (every
+            Vercel deployment has one), or skip this step for now.
           </p>
           <a href={GOOGLE_HELP} target="_blank" rel="noopener noreferrer" className="self-start font-medium text-ink underline underline-offset-2">
             More help on the original Dossier&apos;s wiki <span className="sr-only">(opens in a new tab)</span>

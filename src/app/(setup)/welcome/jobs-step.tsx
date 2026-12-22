@@ -126,7 +126,7 @@ export function JobsStep({
           </ul>
           {catalog === null && <p className="text-meta text-muted">More portals in Settings → Job search later.</p>}
           <a href={JOB_SOURCES_HELP} target="_blank" rel="noopener noreferrer" className="self-start text-meta text-muted underline underline-offset-2 hover:text-ink">
-            Which portal is for you? <span className="sr-only">(opens in a new tab)</span>
+            Which portal is for you? On the original Dossier&apos;s wiki <span className="sr-only">(opens in a new tab)</span>
           </a>
         </section>
       )}
