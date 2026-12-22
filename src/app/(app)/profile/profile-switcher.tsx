@@ -111,7 +111,7 @@ function FormDialog({ title, onClose, onSubmit, submit, busy, children }: { titl
               <Button type="button" variant="secondary" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" aria-disabled={busy || undefined}>
+              <Button type="submit" busy={busy}>
                 {submit}
               </Button>
             </div>

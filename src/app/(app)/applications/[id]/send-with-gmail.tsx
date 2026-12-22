@@ -59,7 +59,7 @@ export function SendWithGmail({
   return (
     <AlertDialog.Root open={open} onOpenChange={setOpen}>
       <Button
-        aria-disabled={sending || !ready || undefined}
+        busy={sending} aria-disabled={!ready || undefined}
         onClick={() => {
           if (sending) return;
           if (!ready) return toast(emailAddresses(to).length === 0 ? "Add who it's to first: the posting doesn't give an address." : "Add a subject first.");

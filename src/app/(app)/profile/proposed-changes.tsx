@@ -60,8 +60,8 @@ export function ProposedChangesBanner({ proposals }: { proposals: ProposalView }
       {proposals.error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-meta text-warning">
           <span>{proposals.error}</span>
-          <Button variant="secondary" size="sm" disabled={sending} onClick={() => void sendAgain()}>
-            Try again
+          <Button variant="secondary" size="sm" busy={sending} onClick={() => void sendAgain()}>
+            {sending ? "Sending…" : "Try again"}
           </Button>
         </div>
       )}

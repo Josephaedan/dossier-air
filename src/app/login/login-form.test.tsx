@@ -75,7 +75,7 @@ describe("LoginForm", () => {
 
     await user.click(screen.getByRole("checkbox", { name: "Keep me signed in for 30 days" }));
     await user.type(screen.getByLabelText("Password"), "correct horse{Enter}");
-    expect(screen.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Signing in…" })).toHaveAttribute("aria-busy", "true");
     expect(signIn).toHaveBeenCalledWith({ password: "correct horse", remember: true, next: "/profile" });
 
     const result = { ok: true as const, data: { redirectTo: "/profile" }, toast: "Welcome back, Jane." };

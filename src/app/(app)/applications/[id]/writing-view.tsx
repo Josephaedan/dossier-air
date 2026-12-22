@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import { WRITE_APPLICATION_STEPS } from "@/lib/jobs/application-steps";
 import type { DocumentsToWrite } from "@/lib/settings";
@@ -81,7 +82,8 @@ export function WritingNote({ notifies, stopping, onStop }: { notifies: boolean;
         <span>
           You can leave this page. It shows as a Draft on the board{notifies ? ", and I'll let you know when it's done." : ", and keeps writing."}
         </span>
-        <button type="button" aria-disabled={stopping || undefined} onClick={() => !stopping && onStop()} className="font-medium text-ink underline underline-offset-[3px]">
+        <button type="button" aria-busy={stopping || undefined} aria-disabled={stopping || undefined} onClick={() => !stopping && onStop()} className="inline-flex items-center gap-1.5 font-medium text-ink underline underline-offset-[3px]">
+          {stopping && <Spinner size={13} />}
           {stopping ? "Stopping…" : "Stop"}
         </button>
       </p>

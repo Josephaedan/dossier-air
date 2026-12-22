@@ -44,7 +44,7 @@ export function EnterSetupForm() {
     // It posts, so a submit before the scripts have run can't put the password in the address.
     <form method="post" onSubmit={submit} noValidate className="flex flex-col gap-5">
       <PasswordInput label="Temporary password" autoComplete="off" autoFocus value={password} onChange={(event) => setPassword(event.target.value)} error={error} />
-      <Button type="submit" size="lg" disabled={pending || !password}>
+      <Button type="submit" size="lg" busy={pending} disabled={!password}>
         {pending ? "Checking…" : "Continue"}
       </Button>
     </form>
@@ -200,7 +200,7 @@ function DatabaseForm({ database, onChange, onConnected }: { database: Database;
           {error}
         </p>
       )}
-      <Button type="submit" size="lg" disabled={pending || !database.connection.trim()}>
+      <Button type="submit" size="lg" busy={pending} disabled={!database.connection.trim()}>
         {pending ? "Connecting…" : "Connect"}
       </Button>
     </form>
@@ -257,7 +257,7 @@ function SignInPasswordForm({ database }: { database: Database }) {
             {error}
           </p>
         )}
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button type="submit" size="lg" busy={pending}>
           {pending ? "Creating your tables… this can take a minute" : "Finish setup"}
         </Button>
       </form>

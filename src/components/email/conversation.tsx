@@ -175,7 +175,7 @@ function Reading({ email, aiReady, timeZone }: { email: EmailView; aiReady: bool
             variant="secondary"
             size="sm"
             className="self-start"
-            disabled={pending}
+            busy={pending}
             onClick={() =>
               run(async () => {
                 if (toastResult(await rereadEmail({ emailId: email.id })).ok) router.refresh();
@@ -271,7 +271,7 @@ function InterviewConfirm({ email, timeZone }: { email: EmailView; timeZone?: st
       <p className="text-meta text-muted">They settled on this time. Add it to your calendar and dashboard?</p>
       {email.application?.status !== "INTERVIEW" && <Checkbox label="Move to Interview too" checked={move} onChange={(event) => setMove(event.target.checked)} />}
       <div className="flex justify-end">
-        <Button size="sm" disabled={pending} onClick={confirm}>
+        <Button size="sm" busy={pending} onClick={confirm}>
           {pending ? "Adding…" : "Add interview"}
         </Button>
       </div>
@@ -294,6 +294,7 @@ function ReplyDraft({ email, aiReady }: { email: EmailView; aiReady: boolean }) 
   const [picked, setPicked] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [sending, startSending] = useTransition();
   const answer = useRef<HTMLTextAreaElement>(null);
   const wantsSlots = email.kind === "INTERVIEW" && !email.confirmedAt;
 
@@ -336,7 +337,7 @@ function ReplyDraft({ email, aiReady }: { email: EmailView; aiReady: boolean }) 
     });
 
   const send = () =>
-    startTransition(async () => {
+    startSending(async () => {
       setConfirming(false);
       const result = await sendReplyEmail({ emailId: email.id, body });
       if (!toastResult(result).ok) return;
@@ -348,7 +349,7 @@ function ReplyDraft({ email, aiReady }: { email: EmailView; aiReady: boolean }) 
       if (toastResult(await markHandled({ emailId: email.id, handled: true })).ok) router.refresh();
     });
 
-  const busy = job !== null || pending;
+  const busy = job !== null || pending || sending;
   const missing = /\[…\]|\[\.\.\.\]/.test(body);
   const fromCalendar = wantsSlots && slots !== null && slots.length > 0;
   return (
@@ -440,7 +441,7 @@ function ReplyDraft({ email, aiReady }: { email: EmailView; aiReady: boolean }) 
           className="h-[34px] min-w-0 flex-1 rounded-control border border-line-input bg-input px-3 text-sm placeholder:text-muted focus-visible:border-primary focus-visible:outline-offset-0"
         />
         {!(drafted || body) && (
-          <Button variant="secondary" disabled={busy} onClick={draft}>
+          <Button variant="secondary" busy={job !== null} disabled={busy} onClick={draft}>
             {job ? "Drafting…" : "Draft an answer"}
           </Button>
         )}
@@ -450,6 +451,7 @@ function ReplyDraft({ email, aiReady }: { email: EmailView; aiReady: boolean }) 
         {(drafted || body) && (
           <>
             <Button
+              busy={sending}
               aria-disabled={busy || !body.trim() || undefined}
               onClick={() => {
                 if (busy || !body.trim()) return;
@@ -457,13 +459,13 @@ function ReplyDraft({ email, aiReady }: { email: EmailView; aiReady: boolean }) 
                 setConfirming(true);
               }}
             >
-              <Send size={15} aria-hidden="true" />
-              Send reply
+              {!sending && <Send size={15} aria-hidden="true" />}
+              {sending ? "Sending…" : "Send reply"}
             </Button>
             <Button variant="secondary" onClick={() => answer.current?.focus()}>
               Edit
             </Button>
-            <Button variant="text" disabled={busy} onClick={draft}>
+            <Button variant="text" busy={job !== null} disabled={busy} onClick={draft}>
               {job ? "Writing…" : "Write it again"}
             </Button>
           </>

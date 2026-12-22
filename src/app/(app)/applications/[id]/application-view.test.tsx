@@ -407,7 +407,7 @@ describe("the document tabs (E8-2)", () => {
     expect(within(column).getByText("Good fit")).toBeInTheDocument();
     await user.click(within(column).getByRole("button", { name: "Check again" }));
     expect(startCheckingRequirements).toHaveBeenCalledWith({ id: props.application.id });
-    expect(within(column).getByRole("button", { name: "Checking…" })).toBeDisabled();
+    expect(within(column).getByRole("button", { name: "Checking…" })).toHaveAttribute("aria-busy", "true");
   });
 
   it("says so when a document is missing, and writes it on request (#367)", async () => {
@@ -1790,6 +1790,18 @@ describe("the Offer column and drafted messages (E30-7, E30-8)", () => {
     await user.click(within(column()).getByRole("button", { name: "Draft an acceptance" }));
     expect(startWritingMessage).toHaveBeenCalledWith({ id: "app-1", kind: "accept" });
     expect(screen.getByRole("tab", { name: /^Email/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("shows which answer is being drafted, and holds the others (#86)", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(within(column()).getByRole("button", { name: "Ask for more" }));
+    expect(await within(column()).findByRole("button", { name: "Drafting…" })).toHaveAttribute("aria-busy", "true");
+    for (const name of ["Draft an acceptance", "Decline politely"]) {
+      const other = within(column()).getByRole("button", { name });
+      expect(other).toHaveAttribute("aria-disabled", "true");
+      expect(other).not.toHaveAttribute("aria-busy");
+    }
   });
 
   it("shows a drafted message to copy, and I sent it", async () => {

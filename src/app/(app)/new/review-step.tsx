@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { Tone } from "@/generated/prisma/enums";
 import { coverageBand, matchScore, type Match, type MatchResult, type Requirement } from "@/lib/application-data";
@@ -136,8 +137,8 @@ export function ReviewStep({
     requestAnimationFrame(() => readOut.current?.closest("section")?.querySelector<HTMLInputElement>("input")?.focus());
   };
   const startButton = (className?: string) => (
-    <Button className={className} aria-disabled={!ready || starting || undefined} onClick={() => ready && !starting && onStart()}>
-      <Sparkles size={15} aria-hidden="true" />
+    <Button className={className} busy={starting} aria-disabled={!ready || undefined} onClick={() => ready && !starting && onStart()}>
+      {!starting && <Sparkles size={15} aria-hidden="true" />}
       {starting ? "Starting…" : WRITE_BUTTON[write]}
     </Button>
   );
@@ -280,7 +281,8 @@ export function ReviewStep({
                     <span className="text-[13px] text-muted">About a minute. You can leave: it keeps going.</span>
                     <span className="ml-auto text-[13px] text-muted">
                       Not applying?{" "}
-                      <button type="button" aria-disabled={saving || undefined} className="text-ink underline underline-offset-[3px]" onClick={() => !saving && onSave()}>
+                      <button type="button" aria-busy={saving || undefined} aria-disabled={saving || undefined} className="inline-flex items-center gap-1.5 text-ink underline underline-offset-[3px]" onClick={() => !saving && onSave()}>
+                        {saving && <Spinner size={13} />}
                         {saving ? "Saving…" : "Save it for later"}
                       </button>
                     </span>
@@ -325,7 +327,7 @@ function ScoreDetails({ fit, scoring, step, onScore }: { fit: PostingFit | null;
         ) : (
           fit && <FitDetails fit={fit} />
         )}
-        <Button variant="secondary" size="sm" className="self-start" aria-disabled={scoring || undefined} onClick={() => !scoring && onScore()}>
+        <Button variant="secondary" size="sm" className="self-start" busy={scoring} onClick={() => !scoring && onScore()}>
           {scoring ? "Scoring…" : fit ? "Score it again" : "Score it"}
         </Button>
       </div>

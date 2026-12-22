@@ -41,6 +41,8 @@ const SETTINGS: Record<NonNullable<AgentView["setupSection"]>, { href: string; l
 export function AgentScreen({ view, tab = "drafts" }: { view: AgentView; tab?: AgentTab }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  // The button that was pressed, so only that one shows it's under way.
+  const [pressed, setPressed] = useState<"approve" | "prepare" | null>(null);
   const [runJobId, setRunJobId] = useState(view.runJobId);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState<AgentCandidateView | null>(null);
@@ -98,7 +100,8 @@ export function AgentScreen({ view, tab = "drafts" }: { view: AgentView; tab?: A
       router.refresh();
     });
 
-  const prepare = (candidate: AgentCandidateView) =>
+  const prepare = (candidate: AgentCandidateView) => {
+    setPressed("prepare");
     startTransition(async () => {
       const result = toastResult(await prepareAgentDraft({ candidateId: candidate.id }));
       if (!result.ok) return;
@@ -106,11 +109,14 @@ export function AgentScreen({ view, tab = "drafts" }: { view: AgentView; tab?: A
       toast("Preparing a draft. It shows under Drafts to review once it's ready.");
       router.refresh();
     });
+  };
 
-  const approve = (candidate: AgentCandidateView) =>
+  const approve = (candidate: AgentCandidateView) => {
+    setPressed("approve");
     startTransition(async () => {
       if (toastResult(await approveAgentDraft({ candidateId: candidate.id })).ok) router.refresh();
     });
+  };
 
   const lists: Record<AgentTab, AgentCandidateView[]> = { drafts: view.drafts, finds: view.finds, skipped: view.skipped };
   const names = [...new Set([...view.drafts, ...view.finds, ...view.skipped].flatMap((candidate) => candidate.searches.map((entry) => entry.searchName)))];
@@ -148,7 +154,7 @@ export function AgentScreen({ view, tab = "drafts" }: { view: AgentView; tab?: A
               <Link href="/settings?section=agent" className={buttonClassName("secondary", "sm")}>
                 Searches
               </Link>
-              <Button size="sm" aria-disabled={running || pending || undefined} onClick={() => !running && !pending && runNow()}>
+              <Button size="sm" busy={running} aria-disabled={pending || undefined} onClick={() => !running && !pending && runNow()}>
                 {running ? "Running…" : "Run all now"}
               </Button>
             </>
@@ -273,6 +279,7 @@ export function AgentScreen({ view, tab = "drafts" }: { view: AgentView; tab?: A
             candidate={selected}
             tab={tab}
             busy={pending}
+            pressed={pending ? pressed : null}
             onPrepare={() => prepare(selected)}
             onApprove={() => approve(selected)}
             onDismiss={() => (tab === "drafts" ? setConfirming(selected) : dismiss(selected))}
@@ -300,6 +307,7 @@ function AgentPreview({
   candidate,
   tab,
   busy,
+  pressed,
   onPrepare,
   onApprove,
   onDismiss,
@@ -307,11 +315,14 @@ function AgentPreview({
   candidate: AgentCandidateView;
   tab: AgentTab;
   busy: boolean;
+  /** Which of its buttons started what's under way. */
+  pressed: "approve" | "prepare" | null;
   onPrepare: () => void;
   onApprove: () => void;
   onDismiss: () => void;
 }) {
   const headingId = useId();
+  const preparing = candidate.draftJobId !== null || pressed === "prepare";
   // With the estimate shown, what capped it is said there, with the number (#530).
   const capped = candidate.estimate?.breakdown.cap?.reason;
   const reasons = [
@@ -336,14 +347,14 @@ function AgentPreview({
                 <Link href={`/applications/${candidate.applicationId}`} className={buttonClassName("primary", "sm")}>
                   Review draft <span aria-hidden="true">→</span>
                 </Link>
-                <Button variant="secondary" size="sm" aria-disabled={busy || undefined} onClick={() => !busy && onApprove()}>
-                  Approve
+                <Button variant="secondary" size="sm" busy={pressed === "approve"} aria-disabled={busy || undefined} onClick={() => !busy && onApprove()}>
+                  {pressed === "approve" ? "Approving…" : "Approve"}
                 </Button>
               </>
             )}
             {tab === "finds" && (
-              <Button size="sm" aria-disabled={busy || candidate.draftJobId !== null || undefined} onClick={() => !busy && !candidate.draftJobId && onPrepare()}>
-                {candidate.draftJobId ? "Preparing the draft…" : "Prepare draft"}
+              <Button size="sm" busy={preparing} aria-disabled={busy || undefined} onClick={() => !busy && !candidate.draftJobId && onPrepare()}>
+                {preparing ? "Preparing the draft…" : "Prepare draft"}
               </Button>
             )}
             {candidate.url && (

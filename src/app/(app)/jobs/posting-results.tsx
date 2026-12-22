@@ -351,7 +351,7 @@ export function PostingResults(props: PostingResultsProps) {
         )}
 
         {more && (
-          <Button variant="secondary" className="mx-5 my-3 self-start" onClick={() => void showMore()} aria-disabled={loadingMore || undefined}>
+          <Button variant="secondary" className="mx-5 my-3 self-start" onClick={() => void showMore()} busy={loadingMore}>
             {loadingMore ? "Loading more…" : "Show more"}
           </Button>
         )}
@@ -401,7 +401,7 @@ function ScoreWatcher({ jobId, onChange }: { jobId: string; onChange: (job: JobV
 /** "Start application →" on a posting (E14-8). */
 function StartButton({ starting, onClick }: { starting: boolean; onClick: () => void }) {
   return (
-    <Button size="sm" aria-disabled={starting || undefined} onClick={starting ? undefined : onClick}>
+    <Button size="sm" busy={starting} onClick={starting ? undefined : onClick}>
       {starting ? "Starting…" : "Start application →"}
     </Button>
   );
@@ -575,7 +575,7 @@ function DismissReason({ posting, onSaved }: { posting: ShownPosting; onSaved: (
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
       />
-      <Button type="submit" size="sm" aria-disabled={saving || undefined}>
+      <Button type="submit" size="sm" busy={saving}>
         {saving ? "Saving…" : "Save"}
       </Button>
       <Button variant="text" size="sm" onClick={() => setDraft(null)}>
@@ -668,7 +668,7 @@ function PostingDetail({
   ].filter((fact) => fact.value);
   const scoreButton = (
     <ScoreMenu profiles={profiles} disabled={Boolean(scoring)} onScore={onScore}>
-      <Button variant="secondary" size="sm" aria-disabled={scoring ? true : undefined} onClick={scoring || profiles.length > 1 ? undefined : () => onScore()}>
+      <Button variant="secondary" size="sm" busy={scoring !== null} onClick={scoring || profiles.length > 1 ? undefined : () => onScore()}>
         {scoring ? "Scoring…" : state.score ? "Score again" : "Score"}
       </Button>
     </ScoreMenu>

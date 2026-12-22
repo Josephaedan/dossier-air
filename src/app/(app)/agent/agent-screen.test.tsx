@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -140,6 +140,17 @@ describe("AgentScreen (E16-6)", () => {
     await user.click(screen.getByRole("button", { name: "Approve" }));
     expect(approveAgentDraft).toHaveBeenCalledWith({ candidateId: "d1" });
     expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("shows an approval is under way (#86)", async () => {
+    let approved!: () => void;
+    vi.mocked(approveAgentDraft).mockReturnValueOnce(new Promise((resolve) => (approved = () => resolve({ ok: true, data: null }))) as never);
+    open();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByRole("button", { name: "Approving…" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Run all now" })).not.toHaveAttribute("aria-busy");
+    await act(async () => approved());
+    expect(screen.getByRole("button", { name: "Approve" })).not.toHaveAttribute("aria-busy");
   });
 
   it("asks before dismissing a draft, since it deletes it", async () => {

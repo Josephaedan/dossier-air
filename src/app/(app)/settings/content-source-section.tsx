@@ -191,8 +191,8 @@ export function ContentSourceSection({ initial, proposals = null }: { initial: C
             Save content source
           </Button>
           {source === "git" && (
-            <Button variant="secondary" disabled={syncing} onClick={() => void syncNow()}>
-              {syncing ? "Syncing..." : "Sync from portfolio"}
+            <Button variant="secondary" busy={syncing} onClick={() => void syncNow()}>
+              {syncing ? "Syncing…" : "Sync from portfolio"}
             </Button>
           )}
         </div>

@@ -231,7 +231,7 @@ function SearchEditor({ search, suggestedQuery, sort, sources, countries, profil
       <Toggle label="Enable this search" checked={enabled} onCheckedChange={setEnabled} />
        {error && <p role="alert" className="text-meta text-error">{error}</p>}
        <div className="flex flex-wrap gap-2">
-         <Button type="submit">{pending ? "Saving…" : "Save search"}</Button>
+         <Button type="submit" busy={pending}>{pending ? "Saving…" : "Save search"}</Button>
          <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
        </div>
     </fieldset>

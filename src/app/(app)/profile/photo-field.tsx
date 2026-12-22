@@ -254,7 +254,7 @@ function CropDialog({ image, onCancel, onUse }: { image: HTMLImageElement; onCan
           </label>
           <div className="flex justify-end gap-2">
             <Dialog.Close className={buttonClassName("secondary", "sm")}>Cancel</Dialog.Close>
-            <Button size="sm" disabled={saving} onClick={() => void use()}>
+            <Button size="sm" busy={saving} onClick={() => void use()}>
               {saving ? "Saving…" : "Use photo"}
             </Button>
           </div>

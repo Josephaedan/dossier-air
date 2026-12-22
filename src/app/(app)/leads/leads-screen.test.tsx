@@ -108,4 +108,13 @@ describe("LeadsScreen (#20)", () => {
     expect(removeLead).toHaveBeenCalledWith({ id: "lead-1" });
     await waitFor(() => expect(screen.queryByText("Northwind")).not.toBeInTheDocument());
   });
+
+  it("shows a Lead is being turned into an Application, on that button only (#86)", async () => {
+    vi.mocked(turnLeadIntoApplication).mockReturnValueOnce(new Promise(() => {}));
+    render(<LeadsScreen leads={[sampleLead({ seenAt: new Date("2026-12-21T10:00:00Z") })]} timeZone="UTC" />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Turn into application" }));
+    expect(screen.getByRole("button", { name: "Turning it into an application…" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete" })).not.toHaveAttribute("aria-busy");
+  });
 });

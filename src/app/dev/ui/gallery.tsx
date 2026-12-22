@@ -149,6 +149,13 @@ export function Gallery({ application }: { application: DemoApplication | null }
             </Button>
           ))}
         </Row>
+        <Row label="Busy (something slow is under way)">
+          {VARIANTS.map((variant) => (
+            <Button key={variant} variant={variant} busy>
+              Working…
+            </Button>
+          ))}
+        </Row>
         <Row label="aria-disabled (still focusable and clickable)">
           <Button aria-disabled>Read the posting →</Button>
         </Row>

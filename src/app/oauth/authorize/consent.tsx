@@ -35,7 +35,7 @@ export function Consent({ request }: { request: ConsentRequest }) {
         </p>
       )}
       <div className="flex flex-wrap gap-3">
-        <Button type="button" aria-disabled={pending || undefined} onClick={() => !pending && answer(true)}>
+        <Button type="button" busy={pending} onClick={() => !pending && answer(true)}>
           {pending ? "Connecting…" : "Allow"}
         </Button>
         <Button type="button" variant="secondary" aria-disabled={pending || undefined} onClick={() => !pending && answer(false)}>
