@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
+import { sessionUrl } from "@/lib/setup/connection";
 
 export const AGENT_SCAN_LOCK_ID = 621746003;
 
@@ -22,10 +23,11 @@ export async function isAgentScanRunning(): Promise<boolean> {
 /** A dedicated session lock, not an idle Prisma transaction with a timeout.
  * It spans provider calls and evaluation, and dies with the connection on a
  * process restart. A slow model must not outlive a transaction timeout and
- * silently lose the scan lock. The optional URL also isolates database tests.
+ * silently lose the scan lock. A transaction pooler would lose it too, so this
+ * connects past one. The optional URL also isolates database tests.
  * This serializes scans only, not imports/wipes or independent draft jobs.
  */
-export async function withAgentScanLock<T>(work: (signal: AbortSignal) => Promise<T>, connectionString = env.DATABASE_URL): Promise<T | null> {
+export async function withAgentScanLock<T>(work: (signal: AbortSignal) => Promise<T>, connectionString = sessionUrl(env.DATABASE_URL)): Promise<T | null> {
   const client = new Client({ connectionString });
   const controller = new AbortController();
   client.on("error", () => controller.abort());

@@ -52,6 +52,30 @@ export function takePassword(pasted: string): { connection: string; password: st
   return parts && password ? { connection: `${parts.before}:${PASSWORD_PLACEHOLDER}@${parts.after}`, password } : null;
 }
 
+const SUPABASE_POOLER = /\.pooler\.supabase\.com$/i;
+
+/**
+ * `url` for the running app. Supabase's pooler has two modes on one host, by
+ * port: in session mode (5432) each open connection holds one of 15 places,
+ * which two busy instances use up, so the app takes transaction mode (6543).
+ */
+export function appUrl(url: string): string {
+  const parsed = new URL(url);
+  if (!SUPABASE_POOLER.test(parsed.hostname) || !["", "5432"].includes(parsed.port)) return url;
+  parsed.port = "6543";
+  return parsed.toString();
+}
+
+/** `url` for work that needs one connection throughout, such as migrations and session locks: past Neon's pooler, or Supabase's in session mode. */
+export function sessionUrl(url: string): string {
+  const parsed = new URL(url);
+  // Neon's pooler is the same address with "-pooler" after the endpoint.
+  if (/\.neon\.tech$/i.test(parsed.hostname)) parsed.hostname = parsed.hostname.replace(/^([^.]+)-pooler\./, "$1.");
+  if (SUPABASE_POOLER.test(parsed.hostname) && parsed.port === "6543") parsed.port = "5432";
+  parsed.searchParams.delete("pgbouncer");
+  return parsed.toString();
+}
+
 /** The connection `pasted` describes, with `password` (as it is, not encoded) in it; without one, the string's own. */
 export function parseConnection(pasted: string, password = ""): DatabaseConnection {
   const text = unwrap(pasted);
@@ -77,7 +101,7 @@ export function parseConnection(pasted: string, password = ""): DatabaseConnecti
 
   if (!secret && !LOCAL_HOSTS.has(url.hostname)) throw new ConnectionProblem("Enter the database's password. If you don't have it, you can reset it where you made the database.");
 
-  const supabase = /\.pooler\.supabase\.com$/i.test(url.hostname);
+  const supabase = SUPABASE_POOLER.test(url.hostname);
   if (!LOCAL_HOSTS.has(url.hostname)) {
     const mode = url.searchParams.get("sslmode");
     // Supabase signs its certificates itself, so they can't be checked against the usual authorities: encrypted, not verified.
@@ -85,13 +109,7 @@ export function parseConnection(pasted: string, password = ""): DatabaseConnecti
     else if (mode === null || mode === "require" || mode === "prefer") url.searchParams.set("sslmode", "verify-full");
   }
 
-  const direct = new URL(url);
-  // Neon's pooler is the same address with "-pooler" after the endpoint; Supabase's is the same host on another port.
-  if (/\.neon\.tech$/i.test(direct.hostname)) direct.hostname = direct.hostname.replace(/^([^.]+)-pooler\./, "$1.");
-  if (supabase && direct.port === "6543") direct.port = "5432";
-  direct.searchParams.delete("pgbouncer");
-
-  return { url: url.toString(), directUrl: direct.toString() };
+  return { url: appUrl(url.toString()), directUrl: sessionUrl(url.toString()) };
 }
 
 /** `url` for Prisma's own command line, which only knows sslmode disable, prefer and require. */

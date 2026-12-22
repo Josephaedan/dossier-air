@@ -1,3 +1,4 @@
+import { appUrl } from "./connection";
 import type { SavedSetup } from "./saved-setup";
 
 // The saved setup once it's read, for env.ts. On globalThis, because Next.js
@@ -26,7 +27,8 @@ const isSet = (value: string | undefined) => Boolean(value?.trim());
 export function withSavedSetup(source: Record<string, string | undefined>, saved = rememberedSetup()): Record<string, string | undefined> {
   if (!saved) return source;
   const filled = { ...source };
-  const values = { DOSSIER_PASSWORD: saved.passwordHash, DOSSIER_SECRET: saved.secret, DATABASE_URL: saved.databaseUrl ?? undefined };
+  // appUrl(): setups saved before #82 can hold Supabase's session string.
+  const values = { DOSSIER_PASSWORD: saved.passwordHash, DOSSIER_SECRET: saved.secret, DATABASE_URL: saved.databaseUrl ? appUrl(saved.databaseUrl) : undefined };
   for (const name of REQUIRED_VARIABLES) if (!isSet(filled[name])) filled[name] = values[name];
   return filled;
 }

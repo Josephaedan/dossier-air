@@ -62,6 +62,12 @@ describe("setupStatus", () => {
 });
 
 describe("withSavedSetup", () => {
+  it("moves a site saved with Supabase's session string to transaction mode (#82)", () => {
+    const session = "postgresql://postgres.abc:p%40ss@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=no-verify";
+    expect(withSavedSetup({}, { ...saved, databaseUrl: session }).DATABASE_URL).toBe(session.replace(":5432", ":6543"));
+    expect(withSavedSetup({ DATABASE_URL: session }, saved).DATABASE_URL).toBe(session);
+  });
+
   it("lets environment variables win", () => {
     expect(withSavedSetup({ DATABASE_URL: "postgresql://env/db", DOSSIER_SECRET: " " }, saved)).toMatchObject({ DATABASE_URL: "postgresql://env/db", DOSSIER_SECRET: saved.secret, DOSSIER_PASSWORD: "hash" });
   });

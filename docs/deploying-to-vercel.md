@@ -27,7 +27,7 @@ Each provider gives you two connection strings. Which one you need depends on wh
 - **Pooled** (through a pooler such as PgBouncer, or the host name with `-pooler` on Neon). Many short connections share a few database connections. The app uses this one, in `DATABASE_URL`, because serverless functions open a new connection on every cold start.
 - **Direct** (the database's own host, with no pooler). Migrations need it, because a pooler can't run every migration. Put it in `DIRECT_URL`. Neon's integration adds an unpooled string to the project's variables, named `DATABASE_URL_UNPOOLED` in Neon's docs; if you enter it yourself, use that name. Supabase's is the **Direct connection** string.
 
-In onboarding, paste the pooled string. If you set the variables yourself, set both. If you set only `DATABASE_URL`, migrations use it too. That works with a direct string, and fails with some poolers.
+In onboarding, paste the pooled string. On Supabase, that's the **Session pooler** string: Dossier Air uses it for migrations, and its transaction mode (the same address on port 6543) for the app. If you set the variables yourself, set both, and on Supabase give `DATABASE_URL` the **Transaction pooler** string. If you set only `DATABASE_URL`, migrations use it too. That works with a direct string, and fails with some poolers.
 
 If you use the variables, set them for the **Production** environment. The build applies the migrations and seeds the built-in themes only in production builds.
 
@@ -222,6 +222,7 @@ Then turn the workflow on under the **Actions** tab if GitHub has left it off. G
 - **The site only shows the setup page**: it isn't set up yet. Finish step 3.
 - **"File storage is missing"**: create a private Blob store under **Storage**, connect it to the project and redeploy.
 - **"Can't reach the file storage"**: the store isn't answering, or it was disconnected from the project. The setup stays closed meanwhile.
+- **"Dossier Air didn't load", with "max clients reached in session mode" in the log**: `DATABASE_URL` is Supabase's Session pooler string, which allows 15 connections. Use the **Transaction pooler** string (port 6543), and put the session one in `DIRECT_URL`. If you set the site up in the browser, update Dossier Air instead: it does this itself.
 - **Migrations fail on a pooled URL**: set `DIRECT_URL` to the direct string.
 - **The smoke test can't sign in**: `SMOKE_PASSWORD` must be the password you sign in with, not the temporary one.
 - **Google sign-in redirects to the wrong address**: set `DOSSIER_PUBLIC_URL` to your production domain and add `<domain>/api/google/callback` to the Google client.
