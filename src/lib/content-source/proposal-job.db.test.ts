@@ -1,6 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CONTENT_SOURCE_TOKEN, encryptSecret } from "@/lib/secrets";
+import { STALLED_AFTER_MS } from "@/lib/jobs/runner";
+import { logServerError } from "@/lib/log";
 import { saveSettings } from "@/lib/settings-data";
 import { FakeGitHub } from "@/test/fake-github";
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
@@ -96,5 +98,40 @@ describe("sending Proposed changes in the background (#24)", () => {
     await until(() => expect(gh.pulls).toHaveLength(1));
     await until(() => expect(gh.files(ROLLING_BRANCH).get("content/experience/acme.md")).toContain("role: Staff Engineer"));
     expect((await loadProposalView(TEST_PROFILE_ID, prisma()))?.error).toBeNull();
+  });
+});
+
+describe("jobs that never finished (#24)", () => {
+  const stale = (id: string) => prisma().$executeRaw`UPDATE "Job" SET "updatedAt" = ${new Date(Date.now() - STALLED_AFTER_MS - 1000)} WHERE id = ${id}`;
+
+  it.each(["QUEUED", "RUNNING"] as const)("doesn't fold an edit into a %s job whose function died", async (status) => {
+    const dead = await prisma().job.create({ data: { key: "content-proposals", type: "push-proposed-changes", input: {}, status } });
+    await stale(dead.id);
+    const experience = await prisma().experience.findFirstOrThrow();
+
+    await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
+
+    // The edit is sent by a job of its own.
+    await until(() => expect(gh.pulls).toHaveLength(1));
+    expect(await prisma().job.count({ where: { type: "push-proposed-changes" } })).toBe(2);
+  });
+
+  it("still folds an edit into a job that's running and moving", async () => {
+    const live = await prisma().job.create({ data: { key: "content-proposals", type: "push-proposed-changes", input: {}, status: "QUEUED" } });
+    const experience = await prisma().experience.findFirstOrThrow();
+
+    await prisma().experience.update({ where: { id: experience.id }, data: { role: "Staff Engineer" } });
+
+    expect(await prisma().job.count({ where: { type: "push-proposed-changes" } })).toBe(1);
+    expect(live.id).toBeTruthy();
+  });
+
+  it("logs a failure to note an added entry, and the write still goes through", async () => {
+    vi.spyOn(prisma().portfolioEntry, "create").mockRejectedValueOnce(new Error("database is busy"));
+
+    const skill = await prisma().skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Rust" } });
+
+    expect(await prisma().skill.findUnique({ where: { id: skill.id } })).not.toBeNull();
+    await until(() => expect(logServerError).toHaveBeenCalledWith(expect.stringMatching(/Proposed change/), expect.objectContaining({ message: "database is busy" })));
   });
 });

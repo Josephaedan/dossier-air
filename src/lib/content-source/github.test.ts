@@ -293,3 +293,33 @@ describe("GitHubContentAdapter proposing changes (#24)", () => {
     await expect(adapterFor(gh).readContent()).rejects.toThrow(/Pull requests/);
   });
 });
+
+describe("GitHub not answering (#24)", () => {
+  const silent = (init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }));
+
+  it("gives up on a request after the time allowed, with an error the Owner can read", async () => {
+    const adapter = new GitHubContentAdapter({
+      repo: "octocat/portfolio",
+      branch: "main",
+      contentPath: "content",
+      token: "ghp_secret_token",
+      apiBaseUrl: "https://api.github.test",
+      timeoutMs: 30,
+      fetch: (_input, init) => silent(init),
+    });
+
+    const started = Date.now();
+    const error = await adapter.readContent().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ContentSourceError);
+    expect((error as Error).message).toBe("GitHub didn't answer in time. Try again in a moment.");
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("waits a time well below the push lease by default", async () => {
+    const { GITHUB_TIMEOUT_MS } = await import("./github");
+    expect(GITHUB_TIMEOUT_MS).toBeLessThanOrEqual(30_000);
+    expect(GITHUB_TIMEOUT_MS).toBeGreaterThan(0);
+  });
+});

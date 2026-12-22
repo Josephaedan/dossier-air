@@ -14,7 +14,12 @@ export type GitHubAdapterOptions = {
   apiBaseUrl?: string;
   /** Overridable for tests; defaults to global `fetch`. */
   fetch?: typeof globalThis.fetch;
+  /** How long one request may take; defaults to GITHUB_TIMEOUT_MS. */
+  timeoutMs?: number;
 };
+
+/** How long one request to GitHub may take: well below the lease a push holds (five minutes), so a hung request fails the push instead of outliving it. */
+export const GITHUB_TIMEOUT_MS = 20_000;
 
 /** Parses `owner/repo` or a GitHub URL into `{ owner, repo }`, or null when invalid. */
 export function parseRepoSlug(input: string): { owner: string; repo: string } | null {
@@ -53,6 +58,7 @@ export class GitHubContentAdapter implements GitContentAdapter {
   private readonly token: string;
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: typeof globalThis.fetch;
+  private readonly timeoutMs: number;
 
   constructor(options: GitHubAdapterOptions) {
     const slug = parseRepoSlug(options.repo);
@@ -65,6 +71,7 @@ export class GitHubContentAdapter implements GitContentAdapter {
     if (!this.token) throw new ContentSourceError("Add a GitHub token scoped to this repository first.");
     this.apiBaseUrl = (options.apiBaseUrl ?? "https://api.github.com").replace(/\/+$/, "");
     this.fetchImpl = options.fetch ?? globalThis.fetch;
+    this.timeoutMs = options.timeoutMs ?? GITHUB_TIMEOUT_MS;
   }
 
   private async request<T>(path: string, init: RequestInit = {}, allow404 = false): Promise<T | null> {
@@ -72,6 +79,7 @@ export class GitHubContentAdapter implements GitContentAdapter {
     try {
       response = await this.fetchImpl(`${this.apiBaseUrl}${path}`, {
         ...init,
+        signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs),
         headers: {
           Accept: "application/vnd.github+json",
           Authorization: `Bearer ${this.token}`,
@@ -81,7 +89,8 @@ export class GitHubContentAdapter implements GitContentAdapter {
           ...init.headers,
         },
       });
-    } catch {
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === "TimeoutError") throw new ContentSourceError("GitHub didn't answer in time. Try again in a moment.");
       throw new ContentSourceError("Couldn't reach GitHub. Check your network connection and try again.");
     }
 

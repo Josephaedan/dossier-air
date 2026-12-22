@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { JobStatus } from "@/generated/prisma/enums";
 import { lockForTransaction } from "@/lib/db-lock";
-import { defineJob, scheduleJob } from "@/lib/jobs/runner";
+import { defineJob, scheduleJob, STALLED_AFTER_MS } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
 
 import { loadGitHubContentAdapter } from "./load";
@@ -15,7 +15,7 @@ export const PROPOSAL_JOB_KEY = "content-proposals";
 /** The step a job names once it begins to talk to GitHub: an edit made after that needs a job of its own. */
 export const SENDING_STEP = "Sending";
 /** Makes callers queueing a push wait for each other, so a crowd of them queues one job. */
-const PROPOSAL_QUEUE_LOCK = 621746015;
+const PROPOSAL_QUEUE_LOCK = 621746502;
 
 /**
  * How long a job waits before it sends, so a burst of edits made meanwhile is one commit. Changed by tests.
@@ -61,7 +61,12 @@ export async function queueProposalPush(): Promise<void> {
   const where = { key: PROPOSAL_JOB_KEY, type: pushProposalsJob.type };
   const queued = await prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, PROPOSAL_QUEUE_LOCK);
-    const unfinished = await tx.job.findMany({ where: { ...where, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } }, select: { status: true, step: true } });
+    // A job that has made no progress for as long as the runner waits before it calls one stopped is one whose function died.
+    const alive = new Date(Date.now() - STALLED_AFTER_MS);
+    const unfinished = await tx.job.findMany({
+      where: { ...where, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] }, updatedAt: { gte: alive } },
+      select: { status: true, step: true },
+    });
     if (unfinished.some((job) => job.status === JobStatus.QUEUED || job.step !== SENDING_STEP)) return null;
     return (await tx.job.create({ data: { ...where, input: {} }, select: { id: true } })).id;
   });

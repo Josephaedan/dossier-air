@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { PortfolioEntryKind } from "@/generated/prisma/enums";
+import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 
 import { loadGitContext, slugOf, type GitContext } from "./proposals";
@@ -89,7 +90,7 @@ export async function onProposalWrite(write: { model: string; operation: string;
   const kind = ENTRY_KINDS[write.model];
   if (kind) {
     for (const row of asRows(write.operation, write.args, write.result)) {
-      await noteAddition(context, kind, row).catch(() => {});
+      await noteAddition(context, kind, row).catch((error: unknown) => logServerError("Noting an added entry as a Proposed change", error));
     }
   }
   await queueProposalPush();
