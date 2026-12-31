@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { toast } from "@/components/toast";
 import { upload } from "@vercel/blob/client";
 import { IMPORT_MAX_BYTES } from "@/lib/import-limits";
+import { PRIVACY_URL } from "@/lib/repository";
 
 import { deleteEverything, restoreFromBackup, startZippingPdfs, updateSettings } from "./actions";
 import { DataSection, type BackupStatus } from "./data-section";
@@ -50,6 +51,13 @@ describe("Your data (E10-4)", () => {
     await user.click(screen.getByRole("checkbox", { name: "Include my API keys" }));
     expect(exportLink).toHaveAttribute("href", "/api/export?apiKey=1");
     expect(screen.getByRole("checkbox")).toHaveAccessibleDescription(/in plain text/);
+  });
+
+  it("says what leaves depends on the services turned on, and links to the full list (#90)", () => {
+    render(<DataSection timeZone="UTC" jobRetentionHours={24} hasApiKey={false} exportName="dossier-export-2026-09-28.json" backups={backups} />);
+    expect(screen.queryByText(/usage ping|update check/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/depends on the services you turn on/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "privacy page" })).toHaveAttribute("href", PRIVACY_URL);
   });
 
   it("doesn't offer the API key without one", () => {
