@@ -17,6 +17,7 @@ import { useJob } from "@/hooks/use-job";
 import { IMPORT_MAX_BYTES } from "@/lib/import-limits";
 import { stagedImportPath } from "@/lib/import-staging";
 import type { JobView } from "@/lib/jobs/runner";
+import { PRIVACY_URL } from "@/lib/repository";
 import { downloadFrom } from "@/lib/save-file";
 import { JOB_RETENTION_OPTIONS } from "@/lib/settings";
 
@@ -230,8 +231,12 @@ export function DataSection({
   return (
     <>
       <SettingsSectionIntro title="Data and backups">
-        Everything you enter lives in one database on your server, and nothing is sold: there&apos;s no one to sell it to. What leaves it goes to
-        the AI provider and job source you choose, Google if you connect Gmail, and the daily usage ping and update check (see About).
+        Everything you enter lives in your own database, and nothing is sold: there&apos;s no one to sell it to. What leaves it depends on the
+        services you turn on, such as your AI provider, job sources and Google. The{" "}
+        <a href={PRIVACY_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+          privacy page
+        </a>{" "}
+        lists them all.
       </SettingsSectionIntro>
       <Card padding="none" className="flex flex-col px-7 pt-1.5 pb-2.5">
         <DataRow
