@@ -46,6 +46,7 @@ export function ContentSourceSection({ initial, proposals = null }: { initial: C
   const [lastSyncedAt, setLastSyncedAt] = useState(initial.lastSyncedAt);
   const [syncing, setSyncing] = useState(false);
   const [syncSummary, setSyncSummary] = useState<string | null>(null);
+  const [syncWarnings, setSyncWarnings] = useState<string[]>([]);
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const save = async (tokenChange?: SecretChange) => {
@@ -67,6 +68,7 @@ export function ContentSourceSection({ initial, proposals = null }: { initial: C
     setSyncing(true);
     setSyncError(null);
     setSyncSummary(null);
+    setSyncWarnings([]);
     try {
       const result = toastResult(await syncPortfolioNow({}));
       if (!result.ok) {
@@ -74,6 +76,7 @@ export function ContentSourceSection({ initial, proposals = null }: { initial: C
         return;
       }
       setLastSyncedAt(result.data.syncedAt);
+      setSyncWarnings(result.data.warnings);
       setSyncSummary(`Imported ${formatCounts(result.data)} (${result.data.added} added, ${result.data.updated} updated, ${result.data.removed} removed).`);
     } finally {
       setSyncing(false);
@@ -201,6 +204,15 @@ export function ContentSourceSection({ initial, proposals = null }: { initial: C
           <p role="status" className="text-meta text-ink">
             {syncSummary}
           </p>
+        )}
+        {syncWarnings.length > 0 && (
+          <ul aria-label="Sync warnings" className="flex list-disc flex-col gap-1 pl-5 text-meta text-warning">
+            {syncWarnings.map((warning) => (
+              <li key={warning} className="[overflow-wrap:anywhere]">
+                {warning}
+              </li>
+            ))}
+          </ul>
         )}
         {syncError && (
           <p role="alert" className="text-meta text-warning">

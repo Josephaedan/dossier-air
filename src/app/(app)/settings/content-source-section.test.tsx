@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -89,5 +89,26 @@ describe("Settings → Content source (#22)", () => {
     await user.click(screen.getByRole("button", { name: "Sync from portfolio" }));
     expect(syncPortfolioNow).toHaveBeenCalledWith({});
     expect(await screen.findByText(/2 experience, 1 project, 1 education, 1 achievement, 4 technologies/i)).toBeInTheDocument();
+  });
+
+  it("names each file the sync skipped and why, until the next sync (#93)", async () => {
+    const user = userEvent.setup();
+    const synced = await syncPortfolioNow({});
+    if (!synced.ok) throw new Error("The mock should have synced.");
+    const warnings = [
+      "Skipped content/experience/acme.md: missing required role or company.",
+      "Skipped content/technologies/go.json: invalid JSON.",
+    ];
+    vi.mocked(syncPortfolioNow).mockResolvedValueOnce({ ...synced, data: { ...synced.data, warnings } });
+    render(<ContentSourceSection initial={{ ...initial, source: "git", repo: "octocat/portfolio", tokenState: "set" }} />);
+
+    await user.click(screen.getByRole("button", { name: "Sync from portfolio" }));
+    const list = await screen.findByRole("list", { name: "Sync warnings" });
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual(warnings);
+
+    // Fixed in the repository: the next sync is clean.
+    await user.click(screen.getByRole("button", { name: "Sync from portfolio" }));
+    expect(await screen.findByText(/2 experience/)).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Sync warnings" })).not.toBeInTheDocument();
   });
 });

@@ -74,8 +74,8 @@ async function connectAndSync(page: Page) {
   // A token saved earlier is kept; otherwise enter one.
   if (await page.getByLabel("Repository token").count()) await page.getByLabel("Repository token").fill("github_pat_e2e_secret");
   await page.getByRole("button", { name: "Save content source" }).click();
-  // The sync button only shows once the repository is saved (a token saved earlier already says "Token saved").
-  await expect(page.getByRole("button", { name: "Sync from portfolio" })).toBeVisible();
+  // The sync button shows as soon as Git is chosen, so wait for the save itself: leaving the page sooner can lose it.
+  await expect(page.getByText("Content source saved.")).toBeVisible();
   await syncFromPortfolio(page);
 }
 
@@ -84,6 +84,27 @@ async function syncFromPortfolio(page: Page) {
   await page.getByRole("button", { name: "Sync from portfolio" }).click();
   await expect(page.getByRole("button", { name: "Sync from portfolio" })).toBeEnabled();
 }
+
+test("names a file the sync couldn't read, and drops the note once it's fixed (#93)", async ({ page }) => {
+  await connectAndSync(page);
+  await expect(page.getByRole("list", { name: "Sync warnings" })).toHaveCount(0);
+
+  // Neither a role nor a company: nothing to show for it.
+  const broken = ACME.replace("role: Senior Engineer\ncompany: Acme Corp\n", "");
+  await inFakeGitHub("reset", { files: { "content/experience/acme.md": ACME, "content/experience/globex.md": broken } });
+  await syncFromPortfolio(page);
+  const warnings = page.getByRole("list", { name: "Sync warnings" });
+  await expect(warnings.getByRole("listitem")).toHaveText(["Skipped content/experience/globex.md: missing required role or company."]);
+  await expect(page.getByText(/^Imported 1 experience/)).toBeVisible();
+  await expectAccessible(page);
+  await warnings.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/sync-warnings.png" });
+
+  await inFakeGitHub("reset", { files: { "content/experience/acme.md": ACME } });
+  await syncFromPortfolio(page);
+  await expect(page.getByText(/^Imported 1 experience/)).toBeVisible();
+  await expect(warnings).toHaveCount(0);
+});
 
 /** Changes the synced role's title in the profile editor. */
 async function editRole(page: Page, from: string, to: string) {
