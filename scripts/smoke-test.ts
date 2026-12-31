@@ -4,7 +4,9 @@
 //   SMOKE_PASSWORD='…' CRON_SECRET='…' yarn smoke-test https://dossier-air.example.com
 //
 // It signs in, adds a skill to the profile, downloads the resume as a PDF and
-// calls a schedule endpoint. It exits 1 at the first step that fails. Needs
+// calls a schedule endpoint. Then, as a Visitor, it downloads the Latest resume
+// and tailors a sample posting (#92), or says it skipped both while the Public
+// resume is off. It exits 1 at the first step that fails. Needs
 // Chromium for Playwright once: `yarn playwright install chromium`.
 // The password and the secret are never printed.
 
@@ -13,6 +15,7 @@ import { readFile } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
 
 import { deploymentOrigin, isPdf, scheduleFailure, scheduleRequest } from "./deploy/smoke";
+import { checkLatestResume, checkTailoring } from "./deploy/smoke-visitor";
 
 class SmokeFailure extends Error {}
 
@@ -73,6 +76,20 @@ async function callSchedule(origin: string, cronSecret: string): Promise<void> {
   step("ran a schedule endpoint with CRON_SECRET");
 }
 
+/** Steps 5 and 6: what a Visitor gets, without a session. False when the Public resume is off, so there's nothing to check. */
+async function checkVisitorSteps(origin: string): Promise<boolean> {
+  const latest = await checkLatestResume(origin);
+  if (latest.status === "failed") fail(latest.reason);
+  if (latest.status === "off") return false;
+  step("downloaded the Latest resume as a Visitor");
+
+  const tailored = await checkTailoring(origin);
+  if (tailored.status === "failed") fail(tailored.reason);
+  if (tailored.status === "off") fail("The Public resume went off during the smoke test.");
+  step("tailored a sample posting and downloaded its PDF (delete the Lead it left when you're done)");
+  return true;
+}
+
 async function main(): Promise<void> {
   const origin = deploymentOrigin(process.argv[2] ?? process.env.DOSSIER_URL ?? "");
   const password = process.env.SMOKE_PASSWORD;
@@ -93,7 +110,12 @@ async function main(): Promise<void> {
 
   await callSchedule(origin, cronSecret);
 
-  console.log("Smoke test passed.");
+  if (await checkVisitorSteps(origin)) {
+    console.log("Smoke test passed.");
+  } else {
+    console.log("- skipped the Latest resume and tailoring: the Public resume is off");
+    console.log("Smoke test passed, except for the Public resume, which wasn't checked. Turn it on in Settings → Public resume to check it too.");
+  }
 }
 
 main().catch((error: unknown) => {
