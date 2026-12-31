@@ -94,6 +94,7 @@ export function GoogleSection({
   const [calendarId, setCalendarId] = useState(initial.calendarId);
   const [confirming, setConfirming] = useState(false);
   const [checking, startChecking] = useTransition();
+  const [disconnecting, startDisconnecting] = useTransition();
 
   const change = (next: Partial<GoogleSettings>) => {
     const previous = settings;
@@ -106,9 +107,10 @@ export function GoogleSection({
   const toggleDay = (day: number) =>
     change({ workDays: settings.workDays.includes(day) ? settings.workDays.filter((entry) => entry !== day) : [...settings.workDays, day].sort((a, b) => a - b) });
 
-  const disconnect = async () => {
-    if (toastResult(await disconnectGoogleAccount({})).ok) router.refresh();
-  };
+  const disconnect = () =>
+    startDisconnecting(async () => {
+      if (toastResult(await disconnectGoogleAccount({})).ok) router.refresh();
+    });
 
   const checkNow = () =>
     startChecking(async () => {
@@ -133,8 +135,8 @@ export function GoogleSection({
                 <span aria-hidden className="size-2 flex-none rounded-full bg-success" />
                 Connected as <span className="font-medium">{connection.email}</span>
               </p>
-              <Button variant="danger-outline" size="sm" onClick={() => setConfirming(true)}>
-                Disconnect
+              <Button variant="danger-outline" size="sm" busy={disconnecting} onClick={() => setConfirming(true)}>
+                {disconnecting ? "Disconnecting…" : "Disconnect"}
               </Button>
             </div>
             {connection.signInProblem && (
@@ -212,7 +214,7 @@ export function GoogleSection({
                       </option>
                     ))}
                   </Select>
-                  <Button variant="secondary" onClick={checkNow} disabled={checking}>
+                  <Button variant="secondary" onClick={checkNow} busy={checking}>
                     {checking ? "Checking…" : "Check now"}
                   </Button>
                   <p role="status" className={cn("flex items-center gap-2 pb-2 text-control", connection.syncProblem ? "text-error" : "text-muted")}>

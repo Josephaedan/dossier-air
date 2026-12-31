@@ -25,7 +25,7 @@ export function LeadsScreen({ leads: initialLeads, timeZone }: { leads: LeadRow[
   const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [convertedIds, setConvertedIds] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [unseenIds] = useState(() => new Set(initialLeads.filter((lead) => lead.seenAt === null).map((lead) => lead.id)));
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyWith, setBusyWith] = useState<{ id: string; doing: "convert" | "remove" } | null>(null);
   const markedRef = useRef(false);
 
   const leads = initialLeads
@@ -44,26 +44,26 @@ export function LeadsScreen({ leads: initialLeads, timeZone }: { leads: LeadRow[
   }, [router, unseenIds]);
 
   const convert = async (id: string) => {
-    setBusyId(id);
+    setBusyWith({ id, doing: "convert" });
     try {
       const result = toastResult(await turnLeadIntoApplication({ id }));
       if (!result.ok) return;
       setConvertedIds((current) => new Map(current).set(id, result.data.applicationId));
       router.push(`/applications/${result.data.applicationId}`);
     } finally {
-      setBusyId(null);
+      setBusyWith(null);
     }
   };
 
   const remove = async (id: string) => {
-    setBusyId(id);
+    setBusyWith({ id, doing: "remove" });
     try {
       const result = toastResult(await removeLead({ id }));
       if (!result.ok) return;
       setRemovedIds((current) => new Set(current).add(id));
       router.refresh();
     } finally {
-      setBusyId(null);
+      setBusyWith(null);
     }
   };
 
@@ -86,7 +86,7 @@ export function LeadsScreen({ leads: initialLeads, timeZone }: { leads: LeadRow[
             {leads.map((lead) => {
               const isNew = unseenIds.has(lead.id);
               const details = [lead.location, lead.mode, lead.salary].filter(Boolean).join(" · ");
-              const busy = busyId === lead.id;
+              const doing = busyWith?.id === lead.id ? busyWith.doing : null;
 
               return (
                 <li key={lead.id}>
@@ -126,12 +126,12 @@ export function LeadsScreen({ leads: initialLeads, timeZone }: { leads: LeadRow[
                             Open application
                           </Link>
                         ) : (
-                          <Button variant="primary" size="sm" disabled={busy} onClick={() => void convert(lead.id)}>
-                            Turn into application
+                          <Button variant="primary" size="sm" busy={doing === "convert"} disabled={doing !== null} onClick={() => void convert(lead.id)}>
+                            {doing === "convert" ? "Turning it into an application…" : "Turn into application"}
                           </Button>
                         )}
-                        <Button variant="text" size="sm" disabled={busy} onClick={() => void remove(lead.id)}>
-                          Delete
+                        <Button variant="text" size="sm" busy={doing === "remove"} disabled={doing !== null} onClick={() => void remove(lead.id)}>
+                          {doing === "remove" ? "Deleting…" : "Delete"}
                         </Button>
                       </div>
                     </div>

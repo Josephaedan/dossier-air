@@ -168,7 +168,7 @@ function ChoicePanel({ choice, onConnected }: { choice: AiChoice; onConnected: (
           value={key}
           onChange={(event) => setKey(event.target.value)}
         />
-        <Button type="submit" className="self-start" aria-disabled={status.state === "checking" || undefined}>
+        <Button type="submit" className="self-start" busy={status.state === "checking"}>
           {status.state === "checking" ? "Checking…" : "Check it"}
         </Button>
       </form>

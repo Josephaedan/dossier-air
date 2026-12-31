@@ -91,7 +91,7 @@ export function ScoringStep({ initial }: { initial: ScoringView }) {
                 onChange={(event) => setModel(event.target.value)}
               />
             )}
-            <Button type="submit" className="self-start" aria-disabled={status.state === "checking" || undefined}>
+            <Button type="submit" className="self-start" busy={status.state === "checking"}>
               {status.state === "checking" ? "Checking…" : "Check it"}
             </Button>
           </form>

@@ -68,7 +68,8 @@ export function ProfileImport({
   // A reading that needs the Owner to allow reading Google Docs first (D1): what to say, and where to allow it.
   const [docsAsk, setDocsAsk] = useState<{ message: string; href: string } | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [applying, setApplying] = useState(false);
+  // Which of the two is under way: many rows are written, so it takes a while (#86).
+  const [applying, setApplying] = useState<ImportMode | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [chosenLevels, setLevels] = useState<LevelChoice | null>(null);
   // What the reading would change in this profile (D2), kept with the reading it's for.
@@ -151,10 +152,16 @@ export function ProfileImport({
     if (!jobId) return;
     const range = levelRange(levels.from, levels.to);
     if (needsLevels && !range) return void toast("Choose the levels this profile is for.");
-    setApplying(true);
-    const result = toastResult(await applyProfileImport({ profileId, jobId, mode, ...(needsLevels && range ? { levels: range } : {}) }));
-    setApplying(false);
-    if (result.ok) router.push(inGuide ? "/welcome?step=done" : `/profile?profile=${profileId}`);
+    setApplying(mode);
+    try {
+      const result = toastResult(await applyProfileImport({ profileId, jobId, mode, ...(needsLevels && range ? { levels: range } : {}) }));
+      if (!result.ok) return setApplying(null);
+    } catch {
+      setApplying(null);
+      return toast(messages.offline);
+    }
+    // Still under way until the profile opens in place of this page.
+    router.push(inGuide ? "/welcome?step=done" : `/profile?profile=${profileId}`);
   }
 
   return (
@@ -222,7 +229,7 @@ export function ProfileImport({
                 </p>
               )}
             </div>
-            <Button aria-disabled={!aiReady || (!file && !link.trim()) || uploading || undefined} onClick={() => void (aiReady && !uploading ? read() : undefined)}>
+            <Button busy={uploading} aria-disabled={!aiReady || (!file && !link.trim()) || undefined} onClick={() => void (aiReady && !uploading ? read() : undefined)}>
               {uploading ? "Sending…" : "Read my resume →"}
             </Button>
           </Card>
@@ -263,18 +270,27 @@ export function ProfileImport({
               <div className="flex flex-wrap items-center gap-3">
                 <Button
                   variant={previewMode === "merge" ? "primary" : "secondary"}
-                  aria-disabled={applying || undefined}
+                  busy={applying === "merge"}
+                  aria-disabled={applying !== null || undefined}
                   onClick={() => void (applying ? undefined : apply("merge"))}
                 >
-                  Merge into my profile
+                  {applying === "merge" ? "Merging…" : "Merge into my profile"}
                 </Button>
-                <Button variant={previewMode === "replace" ? "primary" : "secondary"} aria-disabled={applying || undefined} onClick={() => setConfirmReplace(true)}>
-                  Replace my profile…
+                <Button
+                  variant={previewMode === "replace" ? "primary" : "secondary"}
+                  busy={applying === "replace"}
+                  aria-disabled={applying !== null || undefined}
+                  onClick={() => !applying && setConfirmReplace(true)}
+                >
+                  {applying === "replace" ? "Replacing…" : "Replace my profile…"}
                 </Button>
-                <Button variant="text" onClick={startOver}>
+                <Button variant="text" aria-disabled={applying !== null || undefined} onClick={() => !applying && startOver()}>
                   Choose another file
                 </Button>
               </div>
+              <p role="status" className="text-meta text-muted empty:hidden">
+                {applying && `${applying === "merge" ? "Adding what was read to your profile" : "Clearing your profile and filling it from the resume"}. This can take up to a minute; keep this page open.`}
+              </p>
             </Card>
             <ConfirmDialog
               open={confirmReplace}

@@ -103,7 +103,7 @@ export function StartupsScreen({ filter, list, lastRefresh, refreshJobId, city, 
             )
           }
           actions={
-            <Button size="sm" aria-disabled={refreshing || starting || undefined} onClick={() => !refreshing && !starting && refresh()}>
+            <Button size="sm" busy={refreshing} aria-disabled={starting || undefined} onClick={() => !refreshing && !starting && refresh()}>
               {refreshing ? "Refreshing…" : "Refresh"}
             </Button>
           }
@@ -441,7 +441,7 @@ function StartupPreview({
           {profileName && <p className="text-meta text-muted">Best fit: your “{profileName}” profile</p>}
           <div className="flex flex-wrap items-center gap-3">
             <ScoreMenu profiles={profiles} disabled={scoreJob !== null} onScore={(profile) => void score(profile)}>
-              <Button variant="secondary" size="sm" className="self-start" aria-disabled={scoreJob !== null || undefined} onClick={scoreJob !== null || profiles.length > 1 ? undefined : () => void score()}>
+              <Button variant="secondary" size="sm" className="self-start" busy={scoreJob !== null} onClick={scoreJob !== null || profiles.length > 1 ? undefined : () => void score()}>
                 {scoreJob !== null ? "Scoring…" : startup.aiScored ? "Score again" : "Score"}
               </Button>
             </ScoreMenu>
@@ -463,11 +463,11 @@ function StartupPreview({
           />
           {startup.website && !blocked && (
             <div className="flex flex-wrap gap-x-3 gap-y-1">
-              <Button size="sm" variant="text" aria-disabled={busy !== null || undefined} onClick={() => void lookUp(false)}>
+              <Button size="sm" variant="text" busy={busy === "emails"} aria-disabled={busy !== null || undefined} onClick={() => void lookUp(false)}>
                 {busy === "emails" ? "Looking…" : startup.emailsCheckedAt ? "Look on their site again" : "Find addresses on their site"}
               </Button>
               {startup.emailsCheckedAt && (
-                <Button size="sm" variant="text" aria-disabled={busy !== null || undefined} onClick={() => void lookUp(true)}>
+                <Button size="sm" variant="text" busy={busy === "people"} aria-disabled={busy !== null || undefined} onClick={() => void lookUp(true)}>
                   {busy === "people" ? "Looking…" : "Look for people's addresses"}
                 </Button>
               )}

@@ -112,7 +112,7 @@ function Prompt({ prompt }: { prompt: PromptEntry }) {
           onChange={(event) => setText(event.target.value)}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={busy || !dirty || tooLong} onClick={() => void save()}>
+          <Button size="sm" busy={busy} disabled={!dirty || tooLong} onClick={() => void save()}>
             {busy ? "Saving…" : "Save"}
           </Button>
           {dirty && (

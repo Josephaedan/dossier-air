@@ -86,7 +86,7 @@ function EditorForm({
         <Button type="button" variant="secondary" size="sm" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={saving || !canSave}>
+        <Button type="submit" size="sm" busy={saving} disabled={!canSave}>
           {saving ? "Saving…" : save}
         </Button>
       </div>

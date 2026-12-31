@@ -135,7 +135,7 @@ export function PersonalTokens({ initial }: { initial: PersonalTokenView[] }) {
               </option>
             ))}
           </Select>
-          <Button type="submit" variant="secondary" aria-disabled={making || undefined}>
+          <Button type="submit" variant="secondary" busy={making}>
             {making ? "Making…" : "Make a token"}
           </Button>
         </div>

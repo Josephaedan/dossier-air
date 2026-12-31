@@ -67,7 +67,7 @@ export function LevelsField({ profileId, initial, onSaved }: { profileId: string
       </p>
       <LevelsPicker value={value} onChange={(next) => void change(next)} />
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" size="sm" aria-disabled={guessing || undefined} onClick={() => !guessing && void guess()}>
+        <Button variant="secondary" size="sm" busy={guessing} onClick={() => !guessing && void guess()}>
           {guessing ? "Guessing…" : "Guess with AI"}
         </Button>
         <p role="status" className="text-meta text-muted">

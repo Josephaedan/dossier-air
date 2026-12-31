@@ -62,7 +62,7 @@ export function InboxScreen({
               <span className={problem ? "text-meta text-error" : "text-meta text-muted"}>
                 {problem ?? (lastSync ? `Checked ${formatWhen(lastSync, timeZone)}` : "Not checked yet")}
               </span>
-              <Button variant="secondary" onClick={check} disabled={checking}>
+              <Button variant="secondary" onClick={check} busy={checking}>
                 {checking ? "Checking…" : "Check now"}
               </Button>
             </>

@@ -69,7 +69,7 @@ export function BrowsePortals({ onInstalled }: { onInstalled: (view: JobSearchSe
       variant="secondary"
       className="self-start"
       aria-expanded={catalog !== null}
-      aria-disabled={loading || undefined}
+      busy={loading}
       onClick={() => !loading && (catalog ? setCatalogState({ catalog: null }) : void open())}
     >
       {loading ? "Opening the catalog…" : catalog ? "Close the catalog" : "Browse portals"}
@@ -222,7 +222,7 @@ function CatalogCard({ portal, onInstalled }: { portal: CatalogPortalView; onIns
           </dl>
           <p className="text-meta text-muted">Your searches, and any key you give it, go to these hosts only.</p>
           <div className="flex flex-wrap gap-2.5">
-            <Button aria-disabled={adding || undefined} onClick={() => !adding && void add()}>
+            <Button busy={adding} onClick={() => !adding && void add()}>
               {adding ? "Adding…" : `Add ${portal.name}`}
             </Button>
             <Button variant="secondary" onClick={() => setConfirming(false)}>

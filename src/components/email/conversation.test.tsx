@@ -103,6 +103,19 @@ describe("Conversation (E15-3, E15-4)", () => {
     expect(sendReplyEmail).toHaveBeenCalledWith({ emailId: "e1", body: "Hi Anna, Tuesday works." });
   });
 
+  it("shows an answer is being sent (#86)", async () => {
+    const user = userEvent.setup();
+    let sent!: () => void;
+    vi.mocked(sendReplyEmail).mockReturnValueOnce(new Promise((resolve) => (sent = () => resolve({ ok: true, data: null }))) as never);
+    render(<Conversation emails={[email({ replyDraft: "Hi Anna, Tuesday works." })]} aiReady timeZone="Europe/Berlin" />);
+    await user.click(screen.getByRole("button", { name: "Send reply" }));
+    await user.click(screen.getByRole("button", { name: "Send now" }));
+    expect(await screen.findByRole("button", { name: "Sending…" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Write it again" })).not.toHaveAttribute("aria-busy");
+    await act(async () => sent());
+    expect(screen.getByRole("button", { name: "Send reply" })).not.toHaveAttribute("aria-busy");
+  });
+
   it("says so when the answer couldn't be saved", async () => {
     const user = userEvent.setup();
     const failed = { ok: false as const, error: "That email is no longer in Dossier Air." };

@@ -77,7 +77,7 @@ export function EmailTab({
             to. Copy it into your mail app or open it there, and attach the PDFs.
           </p>
           {aiReady ? (
-            <Button className="mt-1" aria-disabled={writing || undefined} onClick={() => !writing && onWrite()}>
+            <Button className="mt-1" busy={writing} onClick={() => !writing && onWrite()}>
               {writing ? "Writing the email…" : "Write the email"}
             </Button>
           ) : (
@@ -170,7 +170,7 @@ export function EmailTab({
 
       <div className="flex w-full max-w-[820px] flex-wrap items-center gap-3">
         {markAsSent}
-        <Button variant="text" className="ml-auto" aria-disabled={writing || undefined} onClick={() => !writing && onWrite()}>
+        <Button variant="text" className="ml-auto" busy={writing} onClick={() => !writing && onWrite()}>
           {writing ? "Writing it again…" : "Write it again"}
         </Button>
       </div>

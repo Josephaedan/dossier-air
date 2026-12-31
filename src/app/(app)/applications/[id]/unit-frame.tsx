@@ -298,7 +298,7 @@ function UnitEditor({
         <Button variant="secondary" size="sm" className="min-h-[calc(var(--px)*30)] bg-input" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
-        <Button size="sm" className="min-h-[calc(var(--px)*30)]" onClick={() => onSave(value)} disabled={saving}>
+        <Button size="sm" className="min-h-[calc(var(--px)*30)]" onClick={() => onSave(value)} busy={saving}>
           {saving ? "Saving…" : "Save"}
         </Button>
       </div>

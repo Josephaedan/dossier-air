@@ -90,7 +90,7 @@ export function PasteStep({
             />
           </label>
           {postingUrl.trim() && (
-            <Button variant="text" size="sm" title="Bring the posting's text in from its link" aria-disabled={fetching || undefined} onClick={() => !fetching && onFetch()}>
+            <Button variant="text" size="sm" title="Bring the posting's text in from its link" busy={fetching} onClick={() => !fetching && onFetch()}>
               {fetching ? "Fetching…" : "Fetch"}
             </Button>
           )}

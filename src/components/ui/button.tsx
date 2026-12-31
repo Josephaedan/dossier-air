@@ -2,6 +2,8 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/cn";
 
+import { Spinner } from "./spinner";
+
 export type ButtonVariant =
   | "primary"
   | "secondary"
@@ -46,6 +48,8 @@ export function buttonClassName(
 export type ButtonProps = ComponentProps<"button"> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** What it started is still running: a spinner shows, and clicks and submits do nothing until it's done. */
+  busy?: boolean;
 };
 
 /**
@@ -53,12 +57,18 @@ export type ButtonProps = ComponentProps<"button"> & {
  * it only submits a form when asked to. For a button that should look
  * disabled but still explain why when clicked (PRD NEW-1), use
  * `aria-disabled` instead of `disabled`.
+ *
+ * Anything slow (AI, a file, another service, many rows at once) sets `busy`
+ * while it runs, with a label that says what's happening ("Merging…"). A busy
+ * button keeps keyboard focus, which a `disabled` one would lose.
  */
 export function Button({
   variant = "primary",
   size = "md",
   type = "button",
+  busy = false,
   className,
+  children,
   ...props
 }: ButtonProps) {
   return (
@@ -66,6 +76,16 @@ export function Button({
       type={type}
       className={buttonClassName(variant, size, className)}
       {...props}
-    />
+      {...(busy && {
+        "aria-busy": true,
+        "aria-disabled": true,
+        disabled: false,
+        // Enter in a form's field clicks its submit button, so this stops that too.
+        onClick: (event) => event.preventDefault(),
+      })}
+    >
+      {busy && <Spinner />}
+      {children}
+    </button>
   );
 }

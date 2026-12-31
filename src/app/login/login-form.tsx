@@ -101,7 +101,7 @@ export function LoginForm({ next }: { next?: string }) {
         onChange={(event) => setRemember(event.target.checked)}
       />
 
-      <Button type="submit" size="lg" disabled={pending}>
+      <Button type="submit" size="lg" busy={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
     </form>

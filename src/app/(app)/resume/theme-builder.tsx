@@ -213,7 +213,7 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving }: Them
       </Group>
       <Choices label="Spacing" value={draft.density} options={options(DENSITIES)} onChange={set("density")} />
       <div className="flex gap-2 pt-1.5">
-        <Button type="submit" className="flex-1" disabled={saving}>
+        <Button type="submit" className="flex-1" busy={saving}>
           {saving ? "Saving…" : "Save theme"}
         </Button>
         <Button type="button" variant="secondary" onClick={onCancel}>

@@ -117,7 +117,7 @@ export function DataSection({
   const [starting, setStarting] = useState(false);
   // Issue #12: a backup chosen to restore, once confirmed, and the restore under way.
   const [replacing, setReplacing] = useState<BackupFile | null>(null);
-  const [restoring, setRestoring] = useState(false);
+  const [restoring, setRestoring] = useState<string | null>(null);
 
   // E10-5: follow the zip; when it's ready, offer it.
   const zip = useJob<ZipResult>(zipJob, 0, (job: JobView<ZipResult>) => {
@@ -165,10 +165,10 @@ export function DataSection({
 
   const restoreBackup = async (name: string) => {
     setReplacing(null);
-    setRestoring(true);
+    setRestoring(name);
     toast("Backing up your data, then restoring…");
     const result = await restoreFromBackup({ name });
-    setRestoring(false);
+    setRestoring(null);
     if (!result.ok) return toast(result.error);
     toast(`Restored. Your previous data is backed up as ${result.data.backup}.`);
     router.refresh();
@@ -267,7 +267,7 @@ export function DataSection({
           title="Download all PDFs"
           description="Every tailored resume and cover letter, zipped and sorted by company."
           action={
-            <Button variant="secondary" size="sm" aria-disabled={zipping || undefined} onClick={() => !zipping && void zipAll()}>
+            <Button variant="secondary" size="sm" busy={zipping} onClick={() => !zipping && void zipAll()}>
               {zipping ? "Zipping…" : "Download"}
             </Button>
           }
@@ -299,7 +299,7 @@ export function DataSection({
                 aria-hidden="true"
                 onChange={(event) => void chooseFile(event.target.files?.[0])}
               />
-              <Button variant="secondary" size="sm" aria-disabled={importing || undefined} onClick={() => !importing && fileInput.current?.click()}>
+              <Button variant="secondary" size="sm" busy={importing} onClick={() => !importing && fileInput.current?.click()}>
                 {importing ? "Importing…" : "Choose file"}
               </Button>
             </>
@@ -382,10 +382,11 @@ export function DataSection({
                       variant="text"
                       size="sm"
                       aria-label={`Restore ${file.name}`}
-                      aria-disabled={restoring || undefined}
+                      busy={restoring === file.name}
+                      aria-disabled={restoring !== null || undefined}
                       onClick={() => !restoring && setReplacing(file)}
                     >
-                      {restoring ? "Restoring…" : "Restore…"}
+                      {restoring === file.name ? "Restoring…" : "Restore…"}
                     </Button>
                   </div>
                 </li>
@@ -516,7 +517,7 @@ function DangerZone() {
           <Button
             variant="danger"
             size="sm"
-            aria-disabled={!ready || deleting || undefined}
+            busy={deleting} aria-disabled={!ready || undefined}
             onClick={() => !deleting && void deleteAll()}
             className={ready ? undefined : "bg-danger-disabled hover:bg-danger-disabled"}
           >

@@ -122,7 +122,7 @@ export function TrackIt({
             Cancel
           </Button>
         )}
-        <Button aria-disabled={adding || missing || undefined} onClick={() => void add()}>
+        <Button busy={adding} aria-disabled={missing || undefined} onClick={() => void add()}>
           {adding ? "Adding…" : "Add application"}
         </Button>
       </div>

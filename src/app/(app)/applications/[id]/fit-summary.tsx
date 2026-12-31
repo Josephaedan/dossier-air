@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 
 import { ScoreRing } from "@/components/score-ring";
 import { toast } from "@/components/toast";
+import { Spinner } from "@/components/ui/spinner";
 import { useJob } from "@/hooks/use-job";
 import { coverageBand, matchScore, type Match } from "@/lib/application-data";
 
@@ -63,7 +64,8 @@ export function FitSummary({
           {canCheck && (
             <>
               {" · "}
-              <button type="button" className="text-muted underline underline-offset-2 hover:text-ink disabled:no-underline" disabled={busy} onClick={check}>
+              <button type="button" className="inline-flex items-center gap-1.5 text-muted underline underline-offset-2 hover:text-ink aria-disabled:no-underline" aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => !busy && check()}>
+                {busy && <Spinner size={13} />}
                 {busy ? "Checking…" : total > 0 ? "Check again" : "Check now"}
               </button>
             </>

@@ -57,7 +57,7 @@ export function WriteMissingDocument({
             : `This application was created without a ${NAMES[kind]}.${aiReady ? "" : " Writing one needs an AI provider, in Settings → AI provider."}`}
         </p>
         {aiReady && (
-          <Button variant="secondary" disabled={busy} onClick={write}>
+          <Button variant="secondary" busy={busy} onClick={write}>
             {busy ? "Writing…" : `Write the ${NAMES[kind]}`}
           </Button>
         )}

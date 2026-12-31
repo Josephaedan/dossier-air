@@ -167,7 +167,7 @@ function ChosenModel({
         )}
         {model}
         <div className="flex flex-wrap items-center gap-3.5 pt-1">
-          <Button variant="secondary" onClick={onTest} disabled={connection.status === "testing"}>
+          <Button variant="secondary" onClick={onTest} busy={connection.status === "testing"}>
             {connection.status === "testing" ? "Testing…" : "Test connection"}
           </Button>
           <ConnectionStatus connection={connection} testing={info.testing} />

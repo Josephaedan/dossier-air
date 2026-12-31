@@ -6,6 +6,7 @@ import { toast, toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime, formatShortDay } from "@/lib/dates";
 import { upcomingRound, type Prep } from "@/lib/interview-rounds";
@@ -170,8 +171,8 @@ function RoundForm({ applicationId, round, onDone }: { applicationId: string; ro
       <Textarea label="With" hint="One person per line" rows={2} value={people} onChange={(event) => setPeople(event.target.value)} />
       <Textarea label="Notes" rows={3} value={notes} placeholder="How it went, or anything to remember" onChange={(event) => setNotes(event.target.value)} />
       <div className="flex gap-2">
-        <Button size="sm" aria-disabled={saving || undefined} onClick={() => !saving && save()}>
-          Save
+        <Button size="sm" busy={saving} onClick={() => !saving && save()}>
+          {saving ? "Saving…" : "Save"}
         </Button>
         <Button variant="text" size="sm" onClick={onDone}>
           Cancel
@@ -225,14 +226,15 @@ function GettingReady({
               </li>
             ))}
           </ul>
-          <button type="button" className="self-start text-meta text-muted underline-offset-2 hover:text-ink hover:underline" aria-disabled={preparing || undefined} onClick={() => !preparing && onPrepare()}>
+          <button type="button" className="inline-flex items-center gap-1.5 self-start text-meta text-muted underline-offset-2 hover:text-ink hover:underline" aria-busy={preparing || undefined} aria-disabled={preparing || undefined} onClick={() => !preparing && onPrepare()}>
+            {preparing && <Spinner size={13} />}
             {preparing ? "Writing it again…" : "Write it again"}
           </button>
         </>
       ) : (
         <>
           <p className="text-meta text-muted">A short checklist from the posting and this interview, written when you ask.</p>
-          <Button variant="secondary" size="sm" className="self-start" aria-disabled={preparing || !aiReady || undefined} onClick={() => !preparing && onPrepare()}>
+          <Button variant="secondary" size="sm" className="self-start" busy={preparing} aria-disabled={!aiReady || undefined} onClick={() => !preparing && onPrepare()}>
             {preparing ? "Getting you ready…" : "Prepare"}
           </Button>
         </>

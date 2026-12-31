@@ -80,6 +80,7 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
   const track = useTrackSave();
   const [view, setView] = useState(initial);
   const [draft, setDraft] = useState("");
+  const [rendering, setRendering] = useState(false);
   const [budget, setBudget] = useState(String(initial.budgetUsd));
 
   /** Saves a change, showing it at once; it goes back to what it was when the save fails. */
@@ -115,7 +116,9 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
   };
 
   const renderAgain = async () => {
+    setRendering(true);
     const result = toastResult(await track(renderLatestResumeNow({})));
+    setRendering(false);
     if (result.ok) setView({ ...view, renderedAt: result.data.renderedAt, budgetUsd: result.data.budgetUsd, spend: result.data.spend });
   };
 
@@ -261,8 +264,8 @@ export function PublicResumeSection({ initial, address }: { initial: PublicResum
               <span suppressHydrationWarning>
                 {view.renderedAt ? `Rendered ${new Date(view.renderedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.` : "Not rendered yet."}
               </span>
-              <Button variant="secondary" size="sm" onClick={() => void renderAgain()}>
-                Render again
+              <Button variant="secondary" size="sm" busy={rendering} onClick={() => void renderAgain()}>
+                {rendering ? "Rendering…" : "Render again"}
               </Button>
             </div>
             <p className="text-meta text-muted">

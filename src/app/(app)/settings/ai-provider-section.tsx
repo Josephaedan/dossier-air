@@ -487,7 +487,7 @@ function ConnectionStatus({ connection, onTest }: { connection: Connection; onTe
     const testing = connection.status === "testing";
     return (
       <div className="flex flex-wrap items-center gap-3.5 pt-1">
-        <Button variant="secondary" onClick={onTest} disabled={testing}>
+        <Button variant="secondary" onClick={onTest} busy={testing}>
           {testing ? "Testing…" : "Test connection"}
         </Button>
         <p role="status" className="text-control text-muted">

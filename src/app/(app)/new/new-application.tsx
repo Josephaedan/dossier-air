@@ -435,15 +435,16 @@ export function NewApplication({
 
   if (step === "paste") {
     const read = writeInClaude ? (
-      <Button aria-disabled={!draft.posting.trim() || starting || undefined} onClick={() => void (starting ? undefined : writeWithClaude())}>
-        Write it with Claude
+      <Button busy={starting} aria-disabled={!draft.posting.trim() || undefined} onClick={() => void (starting ? undefined : writeWithClaude())}>
+        {starting ? "Starting…" : "Write it with Claude"}
       </Button>
     ) : (
       <Button
-        aria-disabled={!aiReady || !draft.posting.trim() || starting || undefined}
+        busy={starting}
+        aria-disabled={!aiReady || !draft.posting.trim() || undefined}
         onClick={() => void (starting ? undefined : aiReady ? readPosting() : toast("Choose an AI provider in Settings first, or write it with Claude."))}
       >
-        Read the posting
+        {starting ? "Starting…" : "Read the posting"}
       </Button>
     );
     const link = "text-ink underline underline-offset-[3px] hover:text-ink";

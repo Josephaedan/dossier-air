@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "@/components/toast";
+import { messages } from "@/lib/messages";
 import type { ActionResult } from "@/lib/action";
 import { LanguageLevel } from "@/generated/prisma/enums";
 import { useJob } from "@/hooks/use-job";
@@ -179,6 +180,52 @@ describe("ProfileImport (E4-10)", () => {
     await user.click(screen.getByRole("button", { name: "Merge into my profile" }));
     expect(applyProfileImport).toHaveBeenCalledWith({ profileId: "p1", jobId: "job-1", mode: "merge" });
     expect(router.push).toHaveBeenCalledWith("/profile?profile=p1");
+  });
+
+  it.each([
+    { mode: "merge", start: "Merge into my profile", busy: "Merging…", other: "Replace my profile…", says: "Adding what was read to your profile" },
+    { mode: "replace", start: "Replace my profile…", busy: "Replacing…", other: "Merge into my profile", says: "Clearing your profile and filling it from the resume" },
+  ])("shows a $mode is under way, and holds the import's other buttons until it ends (#86)", async ({ mode, start, busy, other, says }) => {
+    const user = userEvent.setup();
+    vi.mocked(useJob).mockReturnValue(done as never);
+    let finish!: (result: ActionResult<null>) => void;
+    vi.mocked(applyProfileImport).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)) as never);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="AI_GATEWAY" initialJobId="job-1" />);
+
+    await user.click(screen.getByRole("button", { name: start }));
+    if (mode === "replace") await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Replace my profile" }));
+
+    expect(await screen.findByRole("button", { name: busy })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent(says);
+    await user.click(screen.getByRole("button", { name: busy }));
+    await user.click(screen.getByRole("button", { name: other }));
+    await user.click(screen.getByRole("button", { name: "Choose another file" }));
+    expect(applyProfileImport).toHaveBeenCalledOnce();
+    expect(applyProfileImport).toHaveBeenCalledWith(expect.objectContaining({ mode }));
+    expect(discardProfileImport).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    // A failure gives the buttons back, to try again.
+    await act(async () => finish({ ok: false, error: "That didn't work." }));
+    expect(screen.getByRole("button", { name: start })).not.toHaveAttribute("aria-busy");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("stays under way until the profile opens (#86)", async () => {
+    vi.mocked(useJob).mockReturnValue(done as never);
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="AI_GATEWAY" initialJobId="job-1" />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Merge into my profile" }));
+    expect(router.push).toHaveBeenCalledWith("/profile?profile=p1");
+    expect(screen.getByRole("button", { name: "Merging…" })).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("gives the buttons back when the connection drops (#86)", async () => {
+    vi.mocked(useJob).mockReturnValue(done as never);
+    vi.mocked(applyProfileImport).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    render(<ProfileImport profileId="p1" keptFor="24 hours" aiReady provider="AI_GATEWAY" initialJobId="job-1" />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Merge into my profile" }));
+    expect(toast).toHaveBeenCalledWith(messages.offline);
+    expect(screen.getByRole("button", { name: "Merge into my profile" })).not.toHaveAttribute("aria-busy");
   });
 
   it("shows what the import would change against the profile, entry by entry (D2)", async () => {
