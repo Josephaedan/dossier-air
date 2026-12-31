@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./record";
 import { extractText, getDocumentProxy } from "unpdf";
 
-import { FIRST_PROFILE, resetData, sql } from "./support";
+import { FIRST_PROFILE, resetData, saved, sql } from "./support";
 
 // A tailored resume part by part (E36): what it shows of the profile besides
 // its text can be changed on the resume itself, for that application alone.
@@ -16,16 +16,6 @@ const pdfText = async (page: Page, application: string) => {
   expect(pdf.ok()).toBe(true);
   return (await extractText(await getDocumentProxy(new Uint8Array(await pdf.body())), { mergePages: true })).text;
 };
-
-/**
- * Does `move`, and waits for the app to have saved it. A move shows at once and is saved after, and
- * waitForLoadState("networkidle") doesn't wait for that: it returns straight away on a page that has loaded.
- */
-async function saved(page: Page, move: () => Promise<void>): Promise<void> {
-  const answered = page.waitForResponse((response) => response.request().method() === "POST" && "next-action" in response.request().headers());
-  await move();
-  await (await answered).finished();
-}
 
 test("takes a change back with Undo, and a resume that was only looked at still follows the profile (E36-5)", async ({ page }) => {
   const copy = async () => (await sql<{ frozen: unknown }>(`SELECT frozen FROM "Application" WHERE id = $1`, [id]))[0].frozen;

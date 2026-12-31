@@ -313,3 +313,13 @@ export async function inFakeGitHub(action: "reset" | "push" | "fail" | `merge/${
 export async function fakeGitHub(): Promise<{ pulls: { number: number; state: string; merged: boolean; head: string; html_url: string }[]; files: Record<string, Record<string, string>> }> {
   return (await fetch(`${FAKE_GITHUB_URL}/_test/state`)).json() as never;
 }
+
+/**
+ * Does `move`, and waits for the app to have saved it. A move shows at once and is saved after, and
+ * waitForLoadState("networkidle") doesn't wait for that: it returns straight away on a page that has loaded.
+ */
+export async function saved(page: Page, move: () => Promise<void>): Promise<void> {
+  const answered = page.waitForResponse((response) => response.request().method() === "POST" && "next-action" in response.request().headers());
+  await move();
+  await (await answered).finished();
+}
