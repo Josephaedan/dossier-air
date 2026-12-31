@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Dossier doesn't work the way it should.
+description: Something in Dossier Air doesn't work the way it should.
 labels: ["bug"]
 body:
   - type: markdown
@@ -7,9 +7,9 @@ body:
       value: |
         Thanks for taking the time to report this. Before you do:
 
-        - Look in [Troubleshooting](https://github.com/AienTech/dossier/wiki/Troubleshooting): the fix may already be there.
-        - Search the [open and closed issues](https://github.com/AienTech/dossier/issues?q=is%3Aissue), in case someone has reported it.
-        - Found a security problem? Don't report it here: [report it privately](https://github.com/AienTech/dossier/security/advisories/new) instead.
+        - Look in [Troubleshooting](https://github.com/Josephaedan/dossier-air/blob/main/docs/deploying-to-vercel.md#troubleshooting): the fix may already be there.
+        - Search the [open and closed issues](https://github.com/Josephaedan/dossier-air/issues?q=is%3Aissue), in case someone has reported it.
+        - Found a security problem? Don't report it here: [report it privately](https://github.com/Josephaedan/dossier-air/security/advisories/new) instead.
 
         Everything you write here is public. Leave out passwords, API keys, values from your `.env`, and anything from your profile or applications you'd rather keep to yourself.
 
@@ -17,7 +17,7 @@ body:
     id: what-happened
     attributes:
       label: What happened?
-      description: What you did, and what Dossier did. Copy any error message word for word.
+      description: What you did, and what Dossier Air did. Copy any error message word for word.
       placeholder: When I press Download PDF on an application, the page says …
     validations:
       required: true
@@ -43,23 +43,20 @@ body:
   - type: input
     id: version
     attributes:
-      label: Dossier version
+      label: Dossier Air version
       description: Settings → About shows it.
-      placeholder: "1.7.0"
+      placeholder: "1.16.0"
     validations:
       required: true
 
   - type: dropdown
     id: install
     attributes:
-      label: How do you run Dossier?
+      label: How do you run Dossier Air?
       options:
-        - Docker Compose, as in the README
-        - docker run
-        - Node.js, built from source
-        - CapRover
-        - Coolify
-        - Dokploy
+        - Vercel
+        - Another host that runs Next.js
+        - On my own computer, from a clone
         - Another way (say which under Anything else)
     validations:
       required: true
@@ -79,7 +76,7 @@ body:
     id: model
     attributes:
       label: Model
-      placeholder: qwen2.5:7b
+      placeholder: The model Settings → AI provider shows
 
   - type: input
     id: portal
@@ -98,14 +95,14 @@ body:
     id: logs
     attributes:
       label: Server log
-      description: The lines from around the time it happened. With Docker Compose, `docker compose logs app --tail 100` shows the last 100; on CapRover, Coolify or Dokploy, the app's logs. Check them for anything private first.
+      description: The lines from around the time it happened. On Vercel, open your project and choose Logs. Check them for anything private first.
       render: text
 
   - type: textarea
     id: more
     attributes:
       label: Anything else
-      description: Screenshots, your reverse proxy, or anything else that might help. You can paste or drag images in here.
+      description: Screenshots, where your database is hosted, or anything else that might help. You can paste or drag images in here.
 
   - type: checkboxes
     id: checks
