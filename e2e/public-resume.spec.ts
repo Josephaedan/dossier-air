@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./record";
 
+import { checkLatestResume, checkTailoring } from "../scripts/deploy/smoke-visitor";
 import { resetData, sql } from "./support";
 
 // The Public resume (#15): off until the Owner turns it on in Settings; then a
@@ -100,4 +101,17 @@ test("turns the Public resume on, serves the Latest resume to a Visitor, re-rend
   await expect(page.getByRole("combobox", { name: "Public profile" })).toHaveCount(0);
   await expect.poll(async () => (await visitor.get("/api/public/resume")).status()).toBe(404);
   await visitor.dispose();
+});
+
+// The smoke test's Visitor steps (#92), against this production build. It runs last: tailoring counts towards the hourly limit.
+test("the smoke test's Visitor steps are skipped while the Public resume is off, and pass once it's on", async ({ page, baseURL }) => {
+  await resetData();
+  expect(await checkLatestResume(baseURL!)).toEqual({ status: "off" });
+  expect(await checkTailoring(baseURL!)).toEqual({ status: "off" });
+
+  await page.goto("/settings?section=public");
+  await page.getByRole("switch", { name: "Let Visitors get your resume" }).click();
+  await expect(page.getByText(/^Rendered /)).toBeVisible({ timeout: 30_000 });
+  expect(await checkLatestResume(baseURL!)).toEqual({ status: "passed" });
+  expect(await checkTailoring(baseURL!)).toEqual({ status: "passed" });
 });

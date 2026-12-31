@@ -193,7 +193,7 @@ These are for Dossier Air's own end-to-end tests. Never set them on a deployment
 
 ## 5. Check the deployment
 
-When the deployment is live, run the smoke test from a clone of the repository. It signs in, adds a skill to your profile, downloads the resume as a PDF and runs a schedule endpoint. It needs Chromium for Playwright, once:
+When the deployment is live, run the smoke test from a clone of the repository. It signs in, adds a skill to your profile, downloads the resume as a PDF and runs a schedule endpoint. If your Public resume is on, it also does what a Visitor would: it downloads the Latest resume, tailors it to a short sample posting and downloads that PDF. It needs Chromium for Playwright, once:
 
 ```bash
 npx corepack yarn playwright install chromium
@@ -202,7 +202,9 @@ SMOKE_PASSWORD='your sign-in password' CRON_SECRET='the CRON_SECRET value' npx c
 
 Use the production address, with no path after it. Use the password itself here, not its hash. The script never prints either secret. It adds one skill named "Dossier Air smoke test" to your profile. Delete it in the app afterwards.
 
-A passing run ends with `Smoke test passed.`. A failing step names what went wrong, and exits with status 1.
+Tailoring the sample posting calls your AI provider, so it costs a little of the monthly Visitor budget. It also counts towards the 3 an hour and 10 a day allowed from your address, and leaves a Lead you can delete.
+
+A passing run ends with `Smoke test passed.`. While your Public resume is off, the last line says that it wasn't checked. A failing step names what went wrong, and exits with status 1.
 
 ## 6. Optional: the frequent schedules on GitHub Actions
 
