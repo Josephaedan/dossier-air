@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Help installing Dossier
-    url: https://github.com/AienTech/dossier/wiki
-    about: Step-by-step guides for Docker, Docker Compose, Node.js, an Ubuntu server, CapRover, Coolify and Dokploy.
+  - name: Help deploying Dossier Air
+    url: https://github.com/Josephaedan/dossier-air/blob/main/docs/deploying-to-vercel.md
+    about: The step-by-step guide to deploying on Vercel and setting it up.
   - name: Troubleshooting
-    url: https://github.com/AienTech/dossier/wiki/Troubleshooting
+    url: https://github.com/Josephaedan/dossier-air/blob/main/docs/deploying-to-vercel.md#troubleshooting
     about: What to do about the problems people run into most.
   - name: Report a security problem
-    url: https://github.com/AienTech/dossier/security/advisories/new
+    url: https://github.com/Josephaedan/dossier-air/security/advisories/new
     about: Report it privately, never in a public issue. SECURITY.md says how.
