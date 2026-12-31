@@ -28,10 +28,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const params = await searchParams;
   const filters = libraryFromParams(params);
   const typed = queryFromParams(params);
-  const [config, timeZone, counts, scoreInClaude, settings, profiles] = await Promise.all([
+  const [config, timeZone, scoreInClaude, settings, profiles] = await Promise.all([
     loadJobSearchConfig(),
     userTimeZone(),
-    countLibrary(),
     isAiUsable().then(handsOffToClaude),
     loadSettings(),
     listProfiles(),
@@ -41,11 +40,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   // An agent run's several searches (E26-4) have no one search to show above the list.
   const ids = foundSearchIds(filters.found);
   const oneSearch = ids?.length === 1 ? ids[0] : null;
-  const [library, searches, foundSearch] = await Promise.all([
-    listLibrary(filters, { now }),
-    listSearches({ timeZone, now }),
-    oneSearch ? loadSearch(oneSearch, { timeZone, now }) : null,
-  ]);
+  // Before the library: once a search says it's done the page stops refreshing, so the list read after it must have everything it found.
+  const foundSearch = oneSearch ? await loadSearch(oneSearch, { timeZone, now }) : null;
+  const [library, counts, searches] = await Promise.all([listLibrary(filters, { now }), countLibrary(), listSearches({ timeZone, now })]);
   const enabled = enabledPortals(config);
 
   return (

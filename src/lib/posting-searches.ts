@@ -146,16 +146,33 @@ export async function runSearch(query: SearchQuery, { wait = false }: { wait?: b
   return { ok: true, id: search.id };
 }
 
+const isUnfinished = (portal: SearchPortal) => portal.status === "waiting" || portal.status === "searching";
+
+/**
+ * A kept search with the job searching for it, if any. The job is looked for
+ * first: were the search read before it, a job finishing in between would
+ * leave a portal "searching" with no job, as if a restart had stopped it. And
+ * again when a portal is unfinished without one: Try again may just have
+ * started it.
+ */
+async function readSearch(id: string) {
+  const unfinishedJob = async () => (await findUnfinishedJobs(`search:${id}`))[0]?.id ?? null;
+  let jobId = await unfinishedJob();
+  const search = await prisma.postingSearch.findUnique({ where: { id } });
+  if (!search) return null;
+  if (!jobId && portalsOf(search.portals).some(isUnfinished)) jobId = await unfinishedJob();
+  return { search, jobId };
+}
+
 /** A kept search with what it found, the latest one without an id; null when there's none. */
 export async function loadSearch(id?: string, { timeZone, now = new Date() }: { timeZone?: string; now?: Date } = {}): Promise<StoredSearch | null> {
-  const search = id
-    ? await prisma.postingSearch.findUnique({ where: { id } })
-    : await prisma.postingSearch.findFirst({ where: { agentSearchName: null }, orderBy: { createdAt: "desc" } });
-  if (!search) return null;
+  const searchId = id ?? (await prisma.postingSearch.findFirst({ where: { agentSearchName: null }, orderBy: { createdAt: "desc" }, select: { id: true } }))?.id;
+  const read = searchId ? await readSearch(searchId) : null;
+  if (!read) return null;
+  const { search, jobId } = read;
   await loadInstalledPortals();
   const portal = firstPortal(search);
   const source = portal?.id ?? search.source ?? "";
-  const jobId = (await findUnfinishedJobs(`search:${search.id}`))[0]?.id ?? null;
   const portals = portalsOf(search.portals);
   // Employers on the list in Settings (#236), as it is now, as Positions hides them: one stored before its name was added
   // is left out too. What the user saved or applied for stays.
@@ -201,15 +218,14 @@ export async function showMoreFor(id: string, { wait = false }: { wait?: boolean
 
 /** A portal still waiting or searching without a job to do it (Dossier restarted meanwhile): it failed. */
 function stopped(portal: SearchPortal): SearchPortal {
-  return portal.status === "waiting" || portal.status === "searching" ? { ...portal, status: "failed", message: "Dossier Air stopped before it answered. Try again." } : portal;
+  return isUnfinished(portal) ? { ...portal, status: "failed", message: "Dossier Air stopped before it answered. Try again." } : portal;
 }
 
 /** "Try again" on one portal that failed, or that a restart left waiting: asked again, in the background. */
 export async function retryPortal(searchId: string, portal: string): Promise<boolean> {
-  const search = await prisma.postingSearch.findUnique({ where: { id: searchId }, select: { portals: true } });
   await loadInstalledPortals();
-  const running = (await findUnfinishedJobs(`search:${searchId}`)).length > 0;
-  const portals = search ? portalsOf(search.portals).map((entry) => (running ? entry : stopped(entry))) : [];
+  const read = await readSearch(searchId);
+  const portals = read ? portalsOf(read.search.portals).map((entry) => (read.jobId ? entry : stopped(entry))) : [];
   if (!portals.some((entry) => entry.id === portal && entry.status === "failed") || !isJobSource(portal)) return false;
   await prisma.postingSearch.update({
     where: { id: searchId },

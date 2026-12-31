@@ -4,7 +4,7 @@ import { json, stubFetch } from "@/lib/ai/test-http";
 import { clearJobSearchCache } from "@/lib/job-search/cache";
 import { fullText } from "@/lib/job-search/find";
 import { EMPTY_QUERY, portalsLine } from "@/lib/job-search/search";
-import { startJob } from "@/lib/jobs/runner";
+import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { savePosting } from "@/lib/postings";
 import { encryptSecret, JOB_SOURCE_KEY } from "@/lib/secrets";
 import { saveSettings } from "@/lib/settings-data";
@@ -22,7 +22,10 @@ vi.mock("@/lib/prisma", async () => {
 });
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32) } }));
 // The background search is started, not run: the tests that want results wait for them (E22-4).
-vi.mock("@/lib/jobs/runner", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/jobs/runner")>()), startJob: vi.fn(async () => "job-1") }));
+vi.mock("@/lib/jobs/runner", async (importOriginal) => {
+  const runner = await importOriginal<typeof import("@/lib/jobs/runner")>();
+  return { ...runner, startJob: vi.fn(async () => "job-1"), findUnfinishedJobs: vi.fn(runner.findUnfinishedJobs) };
+});
 const prisma = () => db.client!;
 
 const query = { ...EMPTY_QUERY, keywords: "product designer", place: "Hamburg", country: "de" };
@@ -152,6 +155,26 @@ describe("runSearch (E22-4)", () => {
 });
 
 describe("loadSearch", () => {
+  const portal = { id: "JSEARCH", found: 0, next: null, message: null };
+  const setPortal = (id: string, state: object) => prisma().postingSearch.update({ where: { id }, data: { portals: [{ ...portal, ...state }] } });
+
+  it("shows what a portal answered when its job finishes while the search is being read (#102)", async () => {
+    const { id } = await prisma().postingSearch.create({ data: { query, portals: [{ ...portal, status: "searching" }] } });
+    vi.mocked(findUnfinishedJobs).mockImplementationOnce(async () => {
+      await setPortal(id, { status: "done", found: 3 });
+      return [];
+    });
+    expect(await loadSearch(id)).toMatchObject({ jobId: null, portals: [{ status: "done", found: 3, message: null }] });
+  });
+
+  it("shows a portal as waiting when Try again starts while the search is being read (#102)", async () => {
+    const { id } = await prisma().postingSearch.create({ data: { query, portals: [{ ...portal, status: "waiting" }] } });
+    vi.mocked(findUnfinishedJobs)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "job-2", type: "portal-search", input: {} }]);
+    expect(await loadSearch(id)).toMatchObject({ jobId: "job-2", portals: [{ status: "waiting", message: null }] });
+  });
+
   it("opens a kept search without asking the source, with where each posting stands now", async () => {
     await useJSearch();
     stubFetch(() => json(jsearchV2Page));
