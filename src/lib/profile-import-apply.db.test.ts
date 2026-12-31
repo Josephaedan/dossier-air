@@ -126,6 +126,25 @@ describe("applyImportedProfile (E4-10)", () => {
     expect(references[0]).toMatchObject({ relation: "Manager", company: "Fieldnote", email: "jane.doe@example.com" });
   });
 
+  it("takes as many queries for 40 skills and languages as for 2, so a distant database doesn't time out (#84)", async () => {
+    const queriesFor = async (count: number) => {
+      await resetDatabase(prisma());
+      let queries = 0;
+      const counting = prisma().$extends({ query: { $allModels: { $allOperations: ({ args, query }) => ((queries += 1), query(args)) } } });
+      const names = Array.from({ length: count }, (_, index) => `Item ${index}`);
+      const profile: ImportedProfile = {
+        ...imported,
+        skills: [...names, "ITEM 0"].map((name) => ({ name, found: true })),
+        languages: [...names, "ITEM 0"].map((name) => ({ name, level: LanguageLevel.B2, levelGiven: true })),
+      };
+      await applyImportedProfile(counting as unknown as ReturnType<typeof prisma>, TEST_PROFILE_ID, profile, "merge");
+      expect(await prisma().skill.count()).toBe(count);
+      expect(await prisma().language.count()).toBe(count);
+      return queries;
+    };
+    expect(await queriesFor(40)).toBe(await queriesFor(2));
+  });
+
   it("puts new entries first in a section ordered by hand", async () => {
     await existingProfile();
     await saveProfileSettings(TEST_PROFILE_ID, { experienceOrder: "manual" }, prisma());

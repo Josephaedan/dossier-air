@@ -23,14 +23,17 @@ const ENTRY_KINDS: Record<string, PortfolioEntryKind> = {
   CustomItem: "ACHIEVEMENT",
 };
 
+/** A write to one of PROPOSAL_MODELS, and when it was made. */
+export type ProposalWrite = { model: string; operation: string; args: unknown; result: unknown; profileId?: string; at: number };
+
 type Row = { id?: unknown; profileId?: unknown; sectionId?: unknown; name?: unknown; createdAt?: unknown };
 
-const asRows = (operation: string, args: unknown, result: unknown): Row[] => {
+const asRows = ({ operation, args, result, at }: ProposalWrite): Row[] => {
   if (operation === "create" || operation === "createManyAndReturn") return Array.isArray(result) ? (result as Row[]) : [result as Row];
   if (operation === "upsert") {
     // An upsert that found its row is an edit; one that made it is an addition.
     const row = result as Row;
-    const made = row.createdAt instanceof Date && Date.now() - row.createdAt.getTime() < 5000;
+    const made = row.createdAt instanceof Date && at - row.createdAt.getTime() < 5000;
     return made ? [row] : [];
   }
   if (operation === "createMany") {
@@ -78,18 +81,20 @@ async function noteAddition(context: GitContext, kind: PortfolioEntryKind, row: 
 }
 
 /**
- * Called after a write to one of PROPOSAL_MODELS. Does nothing while Git mode is off, for writes made
+ * Called after a write to one of PROPOSAL_MODELS, or with all of a transaction's. Does nothing while Git mode is off, for writes made
  * inside `withoutProposals` (a sync, an import of the whole account), or for another profile than the
  * Public profile; otherwise it notes what was added and queues the push, and never makes the write fail.
  */
-export async function onProposalWrite(write: { model: string; operation: string; args: unknown; result: unknown; profileId?: string }): Promise<void> {
+export async function onProposalWrites(writes: ProposalWrite[]): Promise<void> {
   if (proposalsSuppressed()) return;
   const context = await loadGitContext(prisma);
   if (!context) return;
-  if (write.profileId && write.profileId !== context.profileId) return;
-  const kind = ENTRY_KINDS[write.model];
-  if (kind) {
-    for (const row of asRows(write.operation, write.args, write.result)) {
+  const relevant = writes.filter((write) => !write.profileId || write.profileId === context.profileId);
+  if (relevant.length === 0) return;
+  for (const write of relevant) {
+    const kind = ENTRY_KINDS[write.model];
+    if (!kind) continue;
+    for (const row of asRows(write)) {
       await noteAddition(context, kind, row).catch((error: unknown) => logServerError("Noting an added entry as a Proposed change", error));
     }
   }

@@ -20,6 +20,8 @@ Any PostgreSQL works, as long as Dossier Air can reach it over the internet. Two
 - **Neon**, on its own or from the Vercel Marketplace. Its free tier is enough for one person. If you connect it to the project in Vercel, it sets `DATABASE_URL` for you; redeploy, and onboarding uses that database instead of asking for one.
 - **Supabase**, with its free project. Use its connection strings from the project's **Connect** panel.
 
+**Keep the site and its database in the same region.** Every page makes several queries, so a database on another continent makes the app slow. Create the database near you, then choose the matching region in Vercel under **Settings → Functions → Function Region** (it's Washington, D.C. unless you change it) and redeploy.
+
 Create the database and copy its connection string; onboarding (step 3) asks for it. That's all most people need.
 
 Each provider gives you two connection strings. Which one you need depends on where you enter it:
