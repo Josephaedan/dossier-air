@@ -1,4 +1,4 @@
-import { expect, test } from "./record";
+import { expect, test, type Page } from "./record";
 import { extractText, getDocumentProxy } from "unpdf";
 
 import { FIRST_PROFILE, resetData, sql } from "./support";
@@ -11,11 +11,21 @@ test.beforeAll(async () => {
   [{ id }] = await sql<{ id: string }>(`SELECT id FROM "Application" WHERE company = 'Ledgerly' LIMIT 1`);
 });
 
-const pdfText = async (page: import("@playwright/test").Page, application: string) => {
+const pdfText = async (page: Page, application: string) => {
   const pdf = await page.request.get(`/api/pdf?doc=resume&application=${application}`);
   expect(pdf.ok()).toBe(true);
   return (await extractText(await getDocumentProxy(new Uint8Array(await pdf.body())), { mergePages: true })).text;
 };
+
+/**
+ * Does `move`, and waits for the app to have saved it. A move shows at once and is saved after, and
+ * waitForLoadState("networkidle") doesn't wait for that: it returns straight away on a page that has loaded.
+ */
+async function saved(page: Page, move: () => Promise<void>): Promise<void> {
+  const answered = page.waitForResponse((response) => response.request().method() === "POST" && "next-action" in response.request().headers());
+  await move();
+  await (await answered).finished();
+}
 
 test("takes a change back with Undo, and a resume that was only looked at still follows the profile (E36-5)", async ({ page }) => {
   const copy = async () => (await sql<{ frozen: unknown }>(`SELECT frozen FROM "Application" WHERE id = $1`, [id]))[0].frozen;
@@ -132,11 +142,10 @@ test("chooses the skills on a role's line, and moves roles by keyboard and by dr
   // By keyboard: its ↓ moves it below the next role, and keeps focus for the next move.
   const down = first.getByRole("button", { name: /^Move “.+” down$/ });
   await down.focus();
-  await page.keyboard.press("Enter");
+  await saved(page, () => page.keyboard.press("Enter"));
   await expect(roles.nth(0)).toHaveAttribute("data-unit", secondId);
   await expect(roles.nth(1)).toHaveAttribute("data-unit", firstId);
   await expect(down).toBeFocused();
-  await page.waitForLoadState("networkidle");
 
   // By dragging: back above the role that's first now.
   await first.hover();
@@ -145,13 +154,12 @@ test("chooses the skills on a role's line, and moves roles by keyboard and by dr
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(handle.x + handle.width / 2, target.y + 4, { steps: 10 });
-  await page.mouse.up();
+  await saved(page, () => page.mouse.up());
   await expect(roles.nth(0)).toHaveAttribute("data-unit", firstId);
   // Saved, not only shown.
   await expect
     .poll(async () => (await sql<{ units: { id: string }[] }>(`SELECT units FROM "Document" WHERE "applicationId" = $1 AND kind = 'RESUME'`, [id]))[0].units.filter((unit) => unit.id.startsWith("experience:"))[0].id)
     .toBe(firstId);
-  await page.waitForLoadState("networkidle");
 
   // Both stay after a reload.
   await page.reload();
@@ -306,18 +314,16 @@ test("leaves out the date and a paragraph of the letter, adds a paragraph the AI
   const added = (await paragraphs.nth(0).getAttribute("data-unit"))!;
   const mine = letter.locator(`[data-unit="${added}"]`);
   await mine.getByRole("button", { name: /^Move “.+” down$/ }).focus();
-  await page.keyboard.press("Enter");
+  await saved(page, () => page.keyboard.press("Enter"));
   await expect(paragraphs.nth(1)).toHaveAttribute("data-unit", added);
-  await page.waitForLoadState("networkidle");
   await mine.hover();
   const handle = (await mine.getByTitle("Drag to move").boundingBox())!;
   const target = (await paragraphs.nth(0).boundingBox())!;
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(handle.x + handle.width / 2, target.y + 4, { steps: 10 });
-  await page.mouse.up();
+  await saved(page, () => page.mouse.up());
   await expect(paragraphs.nth(0)).toHaveAttribute("data-unit", added);
-  await page.waitForLoadState("networkidle");
 
   await page.reload();
   await expect(paragraphs.nth(0)).toHaveAttribute("data-unit", added);
@@ -347,8 +353,7 @@ test("goes back, from the history, to the resume as it was before parts were cha
   const mentor = resume.getByRole("group", { name: "Mentor role" });
   await expect(mentor).toBeVisible();
   await mentor.getByRole("button", { name: /^Move “.+” up$/ }).focus();
-  await page.keyboard.press("Enter");
-  await page.waitForLoadState("networkidle");
+  await saved(page, () => page.keyboard.press("Enter"));
   const summary = resume.locator('[data-unit="summary"]');
   await summary.hover();
   await summary.getByRole("button", { name: "Leave out" }).click();
